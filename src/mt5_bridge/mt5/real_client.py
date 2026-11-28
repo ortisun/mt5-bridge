@@ -255,8 +255,11 @@ class RealMt5Client:
         )
 
     def symbols(self, group: str | None = None) -> tuple[SymbolInfo, ...]:
-        raw = MetaTrader5.symbols_get(group)
-        if raw is None:
+        # ``symbols_get(None)`` is not "no filter": the terminal answers
+        # ``False`` with "Invalid 1st unnamed argument" (seen on the demo
+        # guest, November 2026). No filter is the call without an argument.
+        raw = MetaTrader5.symbols_get() if group is None else MetaTrader5.symbols_get(group)
+        if not raw:
             return ()
         return tuple(self._convert_symbol(item) for item in raw)
 
@@ -325,7 +328,16 @@ class RealMt5Client:
         )
         if raw is None:
             return ()
-        return self._convert_bars(symbol, timeframe, raw)
+        # Asked for a range older than its history, the terminal answers
+        # with its oldest bar instead of nothing (seen on the demo guest,
+        # November 2026: a 2012 range of WIN$N returned a bar of 2026). The
+        # port promises only bars inside the range.
+        inside = [
+            row
+            for row in raw
+            if date_from_epoch <= int(row["time"]) < date_to_epoch  # type: ignore[call-overload]
+        ]
+        return self._convert_bars(symbol, timeframe, inside)
 
     def _convert_bars(
         self, symbol: str, timeframe: Timeframe, raw: Sequence[MetaTrader5.BarRow]
