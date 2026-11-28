@@ -54,6 +54,7 @@ from mt5_bridge.mt5.models import (
     TerminalAttachment,
     TerminalInfo,
     Tick,
+    TickAggressor,
     Timeframe,
     TimeInForce,
 )
@@ -157,6 +158,20 @@ _TRADE_MODE: dict[int, AccountTradeMode] = {
     MetaTrader5.ACCOUNT_TRADE_MODE_REAL: AccountTradeMode.REAL,
 }
 
+
+def _aggressor(flags: int) -> TickAggressor | None:
+    """The side the terminal marks as the taker of a trade tick."""
+    buy = bool(flags & MetaTrader5.TICK_FLAG_BUY)
+    sell = bool(flags & MetaTrader5.TICK_FLAG_SELL)
+    if buy and sell:
+        return TickAggressor.BOTH
+    if buy:
+        return TickAggressor.BUY
+    if sell:
+        return TickAggressor.SELL
+    return None
+
+
 # A market-side entry (BOOK_TYPE_*_MARKET) is depth on the same side as its
 # limit counterpart; the contract only distinguishes BUY from SELL.
 _BOOK_TYPE_TO_SIDE: dict[int, BookSide] = {
@@ -255,8 +270,11 @@ class RealMt5Client:
         )
 
     def symbols(self, group: str | None = None) -> tuple[SymbolInfo, ...]:
-        raw = MetaTrader5.symbols_get(group)
-        if raw is None:
+        # ``symbols_get(None)`` is not "no filter": the terminal answers
+        # ``False`` with "Invalid 1st unnamed argument" (seen on the demo
+        # guest, November 2026). No filter is the call without an argument.
+        raw = MetaTrader5.symbols_get() if group is None else MetaTrader5.symbols_get(group)
+        if not raw:
             return ()
         return tuple(self._convert_symbol(item) for item in raw)
 
@@ -303,6 +321,7 @@ class RealMt5Client:
             ask=_dec(raw.ask),
             last=_dec(raw.last),
             volume=_dec(raw.volume),
+            aggressor=_aggressor(int(raw.flags)),
         )
 
     def copy_bars(
@@ -325,7 +344,16 @@ class RealMt5Client:
         )
         if raw is None:
             return ()
-        return self._convert_bars(symbol, timeframe, raw)
+        # Asked for a range older than its history, the terminal answers
+        # with its oldest bar instead of nothing (seen on the demo guest,
+        # November 2026: a 2012 range of WIN$N returned a bar of 2026). The
+        # port promises only bars inside the range.
+        inside = [
+            row
+            for row in raw
+            if date_from_epoch <= int(row["time"]) < date_to_epoch  # type: ignore[call-overload]
+        ]
+        return self._convert_bars(symbol, timeframe, inside)
 
     def _convert_bars(
         self, symbol: str, timeframe: Timeframe, raw: Sequence[MetaTrader5.BarRow]
@@ -368,9 +396,13 @@ class RealMt5Client:
         return int(datetime.now(UTC).timestamp())
 
     def copy_ticks(self, symbol: str, date_from_msc: int, count: int) -> tuple[Tick, ...]:
-        # flags=2 is COPY_TICKS_ALL in the real API; kept as a local literal
-        # since it is a wire-protocol constant, not a market/timeframe policy.
-        raw = MetaTrader5.copy_ticks_from(symbol, date_from_msc // 1000, count, 2)
+        # Trade ticks only (COPY_TICKS_TRADE): every tick of the answer is a
+        # deal, with the best bid and ask of that instant when the terminal
+        # has them. Quote changes without a deal (COPY_TICKS_INFO) are not
+        # read.
+        raw = MetaTrader5.copy_ticks_from(
+            symbol, date_from_msc // 1000, count, MetaTrader5.COPY_TICKS_TRADE
+        )
         if raw is None:
             return ()
         ticks: list[Tick] = []
@@ -383,6 +415,7 @@ class RealMt5Client:
                     ask=_dec(float(row["ask"])),  # type: ignore[call-overload]
                     last=_dec(float(row["last"])),  # type: ignore[call-overload]
                     volume=_dec(float(row["volume"])),  # type: ignore[call-overload]
+                    aggressor=_aggressor(int(row["flags"])),  # type: ignore[call-overload]
                 )
             )
         return tuple(ticks)

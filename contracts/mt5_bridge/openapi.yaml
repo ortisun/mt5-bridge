@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: mt5-bridge
-  version: "1.0.0"
+  version: "1.1.0"
   description: >
     REST v1 contract for the MT5 bridge (plan §114). The bridge is a thin,
     idempotent gateway between its clients and a Windows MetaTrader5 terminal:
@@ -177,10 +177,11 @@ paths:
   /v1/ticks:
     get:
       operationId: getTicks
-      summary: Ticks of a date range, one page at a time.
+      summary: Trade ticks of a date range, one page at a time.
       description: >
-        The ticks with from_time_msc <= time_msc < to_time_msc, oldest first,
-        read in pages of at most 1000 ticks. Ticks are asked for by date
+        The trade ticks with from_time_msc <= time_msc < to_time_msc, oldest
+        first, read in pages of at most 1000 ticks. Every tick is a deal;
+        a change of the quote without a deal is not returned. Ticks are asked for by date
         range, never by quantity. The number of ticks in a period is not
         known before reading them, so there is no page count: send the first
         request without cursor, then repeat it with the next_cursor of each
@@ -773,6 +774,15 @@ components:
         ask: { $ref: "#/components/schemas/Decimal" }
         last: { $ref: "#/components/schemas/Decimal" }
         volume: { $ref: "#/components/schemas/Decimal" }
+        aggressor:
+          description: >
+            The side that took liquidity in this trade, as the terminal marks
+            it: BUY, SELL, or BOTH when it marks the two at once. Null when
+            it marks neither. A broker's synthetic series (the continuous
+            series of a future, such as WIN$N) marks every tick BUY and
+            carries no bid or ask: read the aggressor of a real contract only.
+          type: ["string", "null"]
+          enum: [BUY, SELL, BOTH, null]
     BarsPage:
       type: object
       required:

@@ -374,6 +374,17 @@ message Tick {
   string ask = 4;
   string last = 5;
   string volume = 6;
+  // The side that took liquidity, as the terminal marks it; UNSPECIFIED when
+  // it marks neither. A broker's synthetic continuous series marks every tick
+  // BUY: read the aggressor of a real contract only.
+  TickAggressor aggressor = 7;
+}
+
+enum TickAggressor {
+  TICK_AGGRESSOR_UNSPECIFIED = 0;
+  TICK_AGGRESSOR_BUY = 1;
+  TICK_AGGRESSOR_SELL = 2;
+  TICK_AGGRESSOR_BOTH = 3;
 }
 
 message GetLatestTickResponse {

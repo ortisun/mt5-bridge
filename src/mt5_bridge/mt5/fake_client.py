@@ -38,6 +38,7 @@ from mt5_bridge.mt5.models import (
     TerminalAttachment,
     TerminalInfo,
     Tick,
+    TickAggressor,
     Timeframe,
 )
 
@@ -377,10 +378,23 @@ class FakeMt5Client:
         self._connected = True
 
     def set_tick(
-        self, symbol: str, *, bid: Decimal, ask: Decimal, last: Decimal, volume: Decimal
+        self,
+        symbol: str,
+        *,
+        bid: Decimal,
+        ask: Decimal,
+        last: Decimal,
+        volume: Decimal,
+        aggressor: TickAggressor | None = None,
     ) -> None:
         tick = Tick(
-            symbol=symbol, time_msc=self._clock.now_ms(), bid=bid, ask=ask, last=last, volume=volume
+            symbol=symbol,
+            time_msc=self._clock.now_ms(),
+            bid=bid,
+            ask=ask,
+            last=last,
+            volume=volume,
+            aggressor=aggressor,
         )
         self._ticks[symbol] = tick
         self._tick_history.setdefault(symbol, []).append(tick)

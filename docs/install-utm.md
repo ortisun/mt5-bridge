@@ -6,20 +6,24 @@ it, reaches the bridge over the network between host and guest.
 
 ## What has been tested and what has not
 
-- The scripts in `deploy/` were used to install the bridge on a Windows 11
-  guest with a Rico demo account in September 2026.
-- Nothing on this page was run again since then, and the install root, the
-  task names, the firewall rule name and the default secrets mount were
-  renamed after that run. The scripts need Windows and cannot run on macOS,
-  so the checks of this repository do not cover them.
-- `make package` (step 1) was run on macOS and produces the archive. Unpacking
-  it in the guest (step 4) is new and has not been tried there.
-- The certificate command in step 5 is a suggestion. How the certificate of
-  the current guest was made is not recorded.
+- On 2026-11-28 the bridge was installed from this repository on a Windows 11
+  guest with a Rico demo account, following steps 1, 2, 4, 7, 8, 9 and 10 of
+  this page, with the names it gives (`C:\mt5-bridge`, the tasks
+  `mt5-terminal` and `mt5-bridge`, the firewall rule `mt5-bridge`). The
+  health check answered and bars and ticks of B3 futures were read.
+- That install was run over OpenSSH, not from a PowerShell window in the
+  guest. It found that `install-windows.ps1` took the user from
+  `USERDOMAIN`, which is `WORKGROUP` in an SSH session; the script now reads
+  the user of the session itself.
+- The guest already had a certificate, so the command in step 5 was not run:
+  it is still a suggestion. Step 6 was not needed, since the bridge attached
+  to a terminal that was already logged in. Step 3 (a redeploy) is described
+  from the September 2026 install and was run again on 2026-11-28 for the
+  changes of contract 1.1.0.
+- The scripts need Windows and cannot run on macOS, so the checks of this
+  repository do not cover them.
 - The Windows job in CI installs the locked environment on a hosted Windows
-  x64 machine. That is not this guest, and the job has not run yet.
-
-Treat the first install from this repository as a test of this page.
+  x64 machine. That is not this guest.
 
 ## What ends up in the guest
 

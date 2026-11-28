@@ -385,6 +385,25 @@ TIME_BASIS_BRIDGE_OBSERVED: TimeBasis.ValueType  # 2
 """The instant the bridge observed the data; the source carries no time."""
 Global___TimeBasis: _TypeAlias = TimeBasis  # noqa: Y015
 
+class _TickAggressor:
+    ValueType = _typing.NewType("ValueType", _builtins.int)
+    V: _TypeAlias = ValueType  # noqa: Y015
+
+class _TickAggressorEnumTypeWrapper(_enum_type_wrapper._EnumTypeWrapper[_TickAggressor.ValueType], _builtins.type):
+    DESCRIPTOR: _descriptor.EnumDescriptor
+    TICK_AGGRESSOR_UNSPECIFIED: _TickAggressor.ValueType  # 0
+    TICK_AGGRESSOR_BUY: _TickAggressor.ValueType  # 1
+    TICK_AGGRESSOR_SELL: _TickAggressor.ValueType  # 2
+    TICK_AGGRESSOR_BOTH: _TickAggressor.ValueType  # 3
+
+class TickAggressor(_TickAggressor, metaclass=_TickAggressorEnumTypeWrapper): ...
+
+TICK_AGGRESSOR_UNSPECIFIED: TickAggressor.ValueType  # 0
+TICK_AGGRESSOR_BUY: TickAggressor.ValueType  # 1
+TICK_AGGRESSOR_SELL: TickAggressor.ValueType  # 2
+TICK_AGGRESSOR_BOTH: TickAggressor.ValueType  # 3
+Global___TickAggressor: _TypeAlias = TickAggressor  # noqa: Y015
+
 @_typing.final
 class Problem(_message.Message):
     """------------------------------------------------------------------ errors
@@ -951,6 +970,7 @@ class Tick(_message.Message):
     ASK_FIELD_NUMBER: _builtins.int
     LAST_FIELD_NUMBER: _builtins.int
     VOLUME_FIELD_NUMBER: _builtins.int
+    AGGRESSOR_FIELD_NUMBER: _builtins.int
     symbol: _builtins.str
     time_msc: _builtins.int
     """Epoch milliseconds."""
@@ -958,6 +978,11 @@ class Tick(_message.Message):
     ask: _builtins.str
     last: _builtins.str
     volume: _builtins.str
+    aggressor: Global___TickAggressor.ValueType
+    """The side that took liquidity, as the terminal marks it; UNSPECIFIED when
+    it marks neither. A broker's synthetic continuous series marks every tick
+    BUY: read the aggressor of a real contract only.
+    """
     def __init__(
         self,
         *,
@@ -967,10 +992,11 @@ class Tick(_message.Message):
         ask: _builtins.str = ...,
         last: _builtins.str = ...,
         volume: _builtins.str = ...,
+        aggressor: Global___TickAggressor.ValueType = ...,
     ) -> None: ...
     _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["ask", b"ask", "bid", b"bid", "last", b"last", "symbol", b"symbol", "time_msc", b"time_msc", "volume", b"volume"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["aggressor", b"aggressor", "ask", b"ask", "bid", b"bid", "last", b"last", "symbol", b"symbol", "time_msc", b"time_msc", "volume", b"volume"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
     def WhichOneof(self, oneof_group: _Never) -> None: ...
 

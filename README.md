@@ -27,7 +27,7 @@ server and for every client:
 
 | File | What it defines |
 | --- | --- |
-| [`contracts/mt5_bridge/openapi.yaml`](contracts/mt5_bridge/openapi.yaml) | REST v1 (OpenAPI 3.1), `info.version` `1.0.0` |
+| [`contracts/mt5_bridge/openapi.yaml`](contracts/mt5_bridge/openapi.yaml) | REST v1 (OpenAPI 3.1), `info.version` `1.1.0` |
 | [`contracts/mt5_bridge/ws_messages.schema.json`](contracts/mt5_bridge/ws_messages.schema.json) | `/v1/stream` messages (JSON Schema 2020-12) |
 | [`contracts/mt5_bridge/mt5_bridge.proto`](contracts/mt5_bridge/mt5_bridge.proto) | the same operations and stream over gRPC (proto3, package `mt5_bridge.v1`) |
 
@@ -53,7 +53,7 @@ Rules that hold for the contract:
 - Clients depend on these files and nothing else in this repository. A
   client that keeps a copy should record the commit or tag it copied from.
 
-`info.version` follows SemVer and covers the three files. It is `1.0.0`.
+`info.version` follows SemVer and covers the three files. It is `1.1.0`.
 
 ### gRPC
 
@@ -210,8 +210,7 @@ address. In short:
 
 [`docs/install-utm.md`](docs/install-utm.md) has every step, including TLS,
 the secret variables, redeploy and removal. The install scripts need Windows:
-they were used on the demo guest in September 2026 and have not been run
-again since.
+they were last used on the demo guest on 2026-11-28.
 
 The install root is `C:\mt5-bridge` (`-InstallRoot` overrides it), the
 scheduled tasks are `mt5-terminal` and `mt5-bridge`, and the firewall rule is
