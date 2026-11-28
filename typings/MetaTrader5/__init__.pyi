@@ -64,6 +64,7 @@ class Tick(NamedTuple):
     ask: float
     last: float
     volume: float
+    flags: int
 
 class TradeOrder(NamedTuple):
     ticket: int
@@ -188,6 +189,9 @@ TIMEFRAME_D1: int
 TIMEFRAME_W1: int
 TIMEFRAME_MN1: int
 
+COPY_TICKS_TRADE: int
+TICK_FLAG_BUY: int
+TICK_FLAG_SELL: int
 BOOK_TYPE_SELL: int
 BOOK_TYPE_BUY: int
 BOOK_TYPE_SELL_MARKET: int

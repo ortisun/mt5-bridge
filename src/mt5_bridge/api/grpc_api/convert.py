@@ -59,6 +59,7 @@ KILL_SWITCH_ACTION = EnumCodec(KillSwitchAction, pb.KillSwitchAction, "KILL_SWIT
 KILL_SWITCH_STATE = EnumCodec(KillSwitchState, pb.KillSwitchState, "KILL_SWITCH_STATE_")
 TIMEFRAME = EnumCodec(models.Timeframe, pb.Timeframe, "TIMEFRAME_")
 BOOK_SIDE = EnumCodec(models.BookSide, pb.BookSide, "BOOK_SIDE_")
+TICK_AGGRESSOR = EnumCodec(models.TickAggressor, pb.TickAggressor, "TICK_AGGRESSOR_")
 SOURCE_TIME_UNIT = EnumCodec(models.SourceTimeUnit, pb.SourceTimeUnit, "SOURCE_TIME_UNIT_")
 TIME_BASIS = EnumCodec(models.TimeBasis, pb.TimeBasis, "TIME_BASIS_")
 
@@ -101,6 +102,11 @@ def tick(source: models.Tick) -> pb.Tick:
         ask=str(source.ask),
         last=str(source.last),
         volume=str(source.volume),
+        aggressor=(
+            pb.TICK_AGGRESSOR_UNSPECIFIED
+            if source.aggressor is None
+            else TICK_AGGRESSOR.to_pb(source.aggressor)
+        ),
     )
 
 

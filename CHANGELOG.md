@@ -4,6 +4,17 @@ One section per release, newest first, written by `make bump` from the commit
 messages (docs/release.md). An entry with the scope **contract** changes the
 REST, WebSocket or gRPC contract.
 
+## v1.1.0 (2026-11-28)
+
+### Feat
+
+- **contract**: a tick carries the side that took liquidity
+
+### Fix
+
+- **mt5**: list every symbol and keep bars inside the range asked
+- **deploy**: take the install user from the session, not from USERDOMAIN
+
 ## v1.0.0 (2026-11-15)
 
 ### Feat
