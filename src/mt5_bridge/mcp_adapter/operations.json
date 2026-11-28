@@ -3,9 +3,11 @@
   "operations": [
     {
       "name": "get_health",
+      "title": "Get health",
       "operation_id": "getHealth",
       "method": "GET",
       "path": "/v1/health",
+      "access": "read",
       "description": "Bridge, terminal and broker-connection state; polling latencies. Call this first: it tells whether the terminal is connected to the broker.",
       "input_schema": {
         "type": "object",
@@ -13,15 +15,72 @@
         "required": [],
         "additionalProperties": false
       },
+      "output_schema": {
+        "type": "object",
+        "required": [
+          "status",
+          "terminal_connected",
+          "algo_trading_enabled",
+          "kill_switch_state",
+          "clock_drift_seconds",
+          "clock_drift_within_threshold",
+          "auction_participation_supported"
+        ],
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "terminal_connected": {
+            "type": "boolean"
+          },
+          "algo_trading_enabled": {
+            "type": "boolean"
+          },
+          "kill_switch_state": {
+            "type": "string"
+          },
+          "clock_drift_seconds": {
+            "type": "number"
+          },
+          "clock_drift_within_threshold": {
+            "type": "boolean"
+          },
+          "auction_participation_supported": {
+            "type": "boolean",
+            "description": "Bridge-wide capability declaration: whether this deployment supports positive auction-participation planning for a phase reported by /v1/symbols/{symbol}'s trading_phase. Real MT5 phase qualification against B3's own auction schedule remains external."
+          },
+          "tick_poll_latency_seconds": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "bar_poll_latency_seconds": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "execution_poll_latency_seconds": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        }
+      },
+      "wraps_result": false,
       "path_params": [],
       "query_params": [],
       "body_params": []
     },
     {
       "name": "get_terminal",
+      "title": "Get terminal",
       "operation_id": "getTerminal",
       "method": "GET",
       "path": "/v1/terminal",
+      "access": "read",
       "description": "Build, broker, server, algo-trading enabled, observed time contract.",
       "input_schema": {
         "type": "object",
@@ -29,15 +88,45 @@
         "required": [],
         "additionalProperties": false
       },
+      "output_schema": {
+        "type": "object",
+        "required": [
+          "connected",
+          "algo_trading_enabled",
+          "build",
+          "name",
+          "company"
+        ],
+        "properties": {
+          "connected": {
+            "type": "boolean"
+          },
+          "algo_trading_enabled": {
+            "type": "boolean"
+          },
+          "build": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "company": {
+            "type": "string"
+          }
+        }
+      },
+      "wraps_result": false,
       "path_params": [],
       "query_params": [],
       "body_params": []
     },
     {
       "name": "get_account",
+      "title": "Get account",
       "operation_id": "getAccount",
       "method": "GET",
       "path": "/v1/account",
+      "access": "read",
       "description": "Balance, equity, margin, position-accounting mode, currency.",
       "input_schema": {
         "type": "object",
@@ -45,15 +134,71 @@
         "required": [],
         "additionalProperties": false
       },
+      "output_schema": {
+        "type": "object",
+        "required": [
+          "login",
+          "balance",
+          "equity",
+          "margin",
+          "margin_free",
+          "currency",
+          "position_accounting",
+          "trade_allowed"
+        ],
+        "properties": {
+          "login": {
+            "type": "integer"
+          },
+          "balance": {
+            "$ref": "#/$defs/Decimal"
+          },
+          "equity": {
+            "$ref": "#/$defs/Decimal"
+          },
+          "margin": {
+            "$ref": "#/$defs/Decimal"
+          },
+          "margin_free": {
+            "$ref": "#/$defs/Decimal"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "position_accounting": {
+            "$ref": "#/$defs/PositionAccounting"
+          },
+          "trade_allowed": {
+            "type": "boolean"
+          }
+        },
+        "$defs": {
+          "Decimal": {
+            "type": "string",
+            "description": "A base-10 decimal amount, always transmitted as a string (never a bare JSON number) so a client's JSON parser cannot round a price or quantity through float.",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+          },
+          "PositionAccounting": {
+            "type": "string",
+            "enum": [
+              "NETTING",
+              "HEDGING"
+            ]
+          }
+        }
+      },
+      "wraps_result": false,
       "path_params": [],
       "query_params": [],
       "body_params": []
     },
     {
       "name": "list_symbols",
+      "title": "List symbols",
       "operation_id": "listSymbols",
       "method": "GET",
       "path": "/v1/symbols",
+      "access": "read",
       "description": "Available symbols.",
       "input_schema": {
         "type": "object",
@@ -65,6 +210,47 @@
         "required": [],
         "additionalProperties": false
       },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/SymbolSummary"
+            }
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "SymbolSummary": {
+            "type": "object",
+            "required": [
+              "name",
+              "description",
+              "is_continuous_series",
+              "trading_allowed"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "is_continuous_series": {
+                "type": "boolean"
+              },
+              "trading_allowed": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      },
+      "wraps_result": true,
       "path_params": [],
       "query_params": [
         "group"
@@ -73,9 +259,11 @@
     },
     {
       "name": "get_symbol",
+      "title": "Get symbol",
       "operation_id": "getSymbol",
       "method": "GET",
       "path": "/v1/symbols/{symbol}",
+      "access": "read",
       "description": "Tick size, step, min/max volume, filling modes, sessions, trading status. Read this before building an order: prices must be multiples of tick_size and volumes multiples of volume_step within volume_min and volume_max.",
       "input_schema": {
         "type": "object",
@@ -89,6 +277,115 @@
         ],
         "additionalProperties": false
       },
+      "output_schema": {
+        "type": "object",
+        "allOf": [
+          {
+            "$ref": "#/$defs/SymbolSummary"
+          },
+          {
+            "type": "object",
+            "required": [
+              "tick_size",
+              "volume_min",
+              "volume_max",
+              "volume_step",
+              "filling_modes",
+              "time_in_force_modes",
+              "trading_phase"
+            ],
+            "properties": {
+              "tick_size": {
+                "$ref": "#/$defs/Decimal"
+              },
+              "volume_min": {
+                "$ref": "#/$defs/Decimal"
+              },
+              "volume_max": {
+                "$ref": "#/$defs/Decimal"
+              },
+              "volume_step": {
+                "$ref": "#/$defs/Decimal"
+              },
+              "filling_modes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/FillingMode"
+                }
+              },
+              "time_in_force_modes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/TimeInForce"
+                }
+              },
+              "trading_phase": {
+                "$ref": "#/$defs/TradingPhase"
+              }
+            }
+          }
+        ],
+        "$defs": {
+          "Decimal": {
+            "type": "string",
+            "description": "A base-10 decimal amount, always transmitted as a string (never a bare JSON number) so a client's JSON parser cannot round a price or quantity through float.",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+          },
+          "FillingMode": {
+            "type": "string",
+            "enum": [
+              "FOK",
+              "IOC",
+              "RETURN"
+            ]
+          },
+          "SymbolSummary": {
+            "type": "object",
+            "required": [
+              "name",
+              "description",
+              "is_continuous_series",
+              "trading_allowed"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "is_continuous_series": {
+                "type": "boolean"
+              },
+              "trading_allowed": {
+                "type": "boolean"
+              }
+            }
+          },
+          "TimeInForce": {
+            "type": "string",
+            "enum": [
+              "DAY",
+              "GTC",
+              "IOC",
+              "FOK",
+              "GTD"
+            ]
+          },
+          "TradingPhase": {
+            "type": "string",
+            "description": "A bridge-side approximation from this symbol's own trading_allowed/sessions data, never a broker-confirmed exchange phase.",
+            "enum": [
+              "CONTINUOUS",
+              "PRE_OPEN_AUCTION",
+              "CLOSING_AUCTION",
+              "HALTED",
+              "CLOSED"
+            ]
+          }
+        }
+      },
+      "wraps_result": false,
       "path_params": [
         "symbol"
       ],
@@ -97,9 +394,11 @@
     },
     {
       "name": "get_bars",
+      "title": "Get bars",
       "operation_id": "getBars",
       "method": "GET",
       "path": "/v1/bars",
+      "access": "read",
       "description": "Closed bars of a date range, one page at a time. The closed bars with from_epoch <= time < to_epoch, read in pages. Bars are asked for by date range and timeframe, never by quantity. The range is cut into time windows of 1000 bar lengths, so total_pages follows from the dates and the timeframe alone and is the same on every page: read page 1, then every page up to total_pages (or follow next_page until it is null). A page holds the bars that exist in its window, oldest first: over a weekend or a holiday it is empty, and that is not the end of the range. Bars older than the terminal's own history (\"Max. bars in chart\") are absent, not an error.",
       "input_schema": {
         "type": "object",
@@ -146,6 +445,102 @@
         ],
         "additionalProperties": false
       },
+      "output_schema": {
+        "type": "object",
+        "required": [
+          "symbol",
+          "timeframe",
+          "from_epoch",
+          "to_epoch",
+          "page",
+          "total_pages",
+          "next_page",
+          "bars"
+        ],
+        "properties": {
+          "symbol": {
+            "type": "string"
+          },
+          "timeframe": {
+            "type": "string"
+          },
+          "from_epoch": {
+            "type": "integer"
+          },
+          "to_epoch": {
+            "type": "integer"
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "total_pages": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "How many pages the range has; the same on every page."
+          },
+          "next_page": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The page to read next; null on the last page."
+          },
+          "bars": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Bar"
+            }
+          }
+        },
+        "$defs": {
+          "Bar": {
+            "type": "object",
+            "required": [
+              "symbol",
+              "timeframe",
+              "time",
+              "open",
+              "high",
+              "low",
+              "close",
+              "volume"
+            ],
+            "properties": {
+              "symbol": {
+                "type": "string"
+              },
+              "timeframe": {
+                "type": "string"
+              },
+              "time": {
+                "type": "integer"
+              },
+              "open": {
+                "$ref": "#/$defs/Decimal"
+              },
+              "high": {
+                "$ref": "#/$defs/Decimal"
+              },
+              "low": {
+                "$ref": "#/$defs/Decimal"
+              },
+              "close": {
+                "$ref": "#/$defs/Decimal"
+              },
+              "volume": {
+                "$ref": "#/$defs/Decimal"
+              }
+            }
+          },
+          "Decimal": {
+            "type": "string",
+            "description": "A base-10 decimal amount, always transmitted as a string (never a bare JSON number) so a client's JSON parser cannot round a price or quantity through float.",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+          }
+        }
+      },
+      "wraps_result": false,
       "path_params": [],
       "query_params": [
         "symbol",
@@ -158,9 +553,11 @@
     },
     {
       "name": "get_latest_tick",
+      "title": "Get latest tick",
       "operation_id": "getLatestTick",
       "method": "GET",
       "path": "/v1/ticks/latest",
+      "access": "read",
       "description": "The terminal's current quote for one symbol. The terminal's current tick (symbol_info_tick) as a zero- or one-element array: what a stream client reloads after a gap on the ticks channel. Empty when the terminal has no quote for the symbol.",
       "input_schema": {
         "type": "object",
@@ -174,6 +571,74 @@
         ],
         "additionalProperties": false
       },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "array",
+            "maxItems": 1,
+            "items": {
+              "$ref": "#/$defs/Tick"
+            }
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "Decimal": {
+            "type": "string",
+            "description": "A base-10 decimal amount, always transmitted as a string (never a bare JSON number) so a client's JSON parser cannot round a price or quantity through float.",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+          },
+          "Tick": {
+            "type": "object",
+            "required": [
+              "symbol",
+              "time_msc",
+              "bid",
+              "ask",
+              "last",
+              "volume"
+            ],
+            "properties": {
+              "symbol": {
+                "type": "string"
+              },
+              "time_msc": {
+                "type": "integer"
+              },
+              "bid": {
+                "$ref": "#/$defs/Decimal"
+              },
+              "ask": {
+                "$ref": "#/$defs/Decimal"
+              },
+              "last": {
+                "$ref": "#/$defs/Decimal"
+              },
+              "volume": {
+                "$ref": "#/$defs/Decimal"
+              },
+              "aggressor": {
+                "description": "The side that took liquidity in this trade, as the terminal marks it: BUY, SELL, or BOTH when it marks the two at once. Null when it marks neither. A broker's synthetic series (the continuous series of a future, such as WIN$N) marks every tick BUY and carries no bid or ask: read the aggressor of a real contract only.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "BUY",
+                  "SELL",
+                  "BOTH",
+                  null
+                ]
+              }
+            }
+          }
+        }
+      },
+      "wraps_result": true,
       "path_params": [],
       "query_params": [
         "symbol"
@@ -182,9 +647,11 @@
     },
     {
       "name": "get_ticks",
+      "title": "Get ticks",
       "operation_id": "getTicks",
       "method": "GET",
       "path": "/v1/ticks",
+      "access": "read",
       "description": "Trade ticks of a date range, one page at a time. The trade ticks with from_time_msc <= time_msc < to_time_msc, oldest first, read in pages of at most 1000 ticks. Every tick is a deal; a change of the quote without a deal is not returned. Ticks are asked for by date range, never by quantity. The number of ticks in a period is not known before reading them, so there is no page count: send the first request without cursor, then repeat it with the next_cursor of each answer until next_cursor is null. A page can hold fewer than 1000 ticks, or none, and still have a next_cursor. Keep symbol, from_time_msc and to_time_msc the same for every page of one range.",
       "input_schema": {
         "type": "object",
@@ -214,6 +681,92 @@
         ],
         "additionalProperties": false
       },
+      "output_schema": {
+        "type": "object",
+        "required": [
+          "symbol",
+          "from_time_msc",
+          "to_time_msc",
+          "next_cursor",
+          "ticks"
+        ],
+        "properties": {
+          "symbol": {
+            "type": "string"
+          },
+          "from_time_msc": {
+            "type": "integer"
+          },
+          "to_time_msc": {
+            "type": "integer"
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What to send as cursor to read the next page; null when the range has been read to its end."
+          },
+          "ticks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Tick"
+            }
+          }
+        },
+        "$defs": {
+          "Decimal": {
+            "type": "string",
+            "description": "A base-10 decimal amount, always transmitted as a string (never a bare JSON number) so a client's JSON parser cannot round a price or quantity through float.",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+          },
+          "Tick": {
+            "type": "object",
+            "required": [
+              "symbol",
+              "time_msc",
+              "bid",
+              "ask",
+              "last",
+              "volume"
+            ],
+            "properties": {
+              "symbol": {
+                "type": "string"
+              },
+              "time_msc": {
+                "type": "integer"
+              },
+              "bid": {
+                "$ref": "#/$defs/Decimal"
+              },
+              "ask": {
+                "$ref": "#/$defs/Decimal"
+              },
+              "last": {
+                "$ref": "#/$defs/Decimal"
+              },
+              "volume": {
+                "$ref": "#/$defs/Decimal"
+              },
+              "aggressor": {
+                "description": "The side that took liquidity in this trade, as the terminal marks it: BUY, SELL, or BOTH when it marks the two at once. Null when it marks neither. A broker's synthetic series (the continuous series of a future, such as WIN$N) marks every tick BUY and carries no bid or ask: read the aggressor of a real contract only.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "BUY",
+                  "SELL",
+                  "BOTH",
+                  null
+                ]
+              }
+            }
+          }
+        }
+      },
+      "wraps_result": false,
       "path_params": [],
       "query_params": [
         "symbol",
@@ -225,9 +778,11 @@
     },
     {
       "name": "get_book",
+      "title": "Get book",
       "operation_id": "getBook",
       "method": "GET",
       "path": "/v1/book/{symbol}",
+      "access": "read",
       "description": "Depth, if supplied by the broker.",
       "input_schema": {
         "type": "object",
@@ -241,6 +796,52 @@
         ],
         "additionalProperties": false
       },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/BookLevel"
+            }
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "BookLevel": {
+            "type": "object",
+            "required": [
+              "side",
+              "price",
+              "volume"
+            ],
+            "properties": {
+              "side": {
+                "type": "string",
+                "enum": [
+                  "BUY",
+                  "SELL"
+                ]
+              },
+              "price": {
+                "$ref": "#/$defs/Decimal"
+              },
+              "volume": {
+                "$ref": "#/$defs/Decimal"
+              }
+            }
+          },
+          "Decimal": {
+            "type": "string",
+            "description": "A base-10 decimal amount, always transmitted as a string (never a bare JSON number) so a client's JSON parser cannot round a price or quantity through float.",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+          }
+        }
+      },
+      "wraps_result": true,
       "path_params": [
         "symbol"
       ],
@@ -249,9 +850,11 @@
     },
     {
       "name": "list_open_orders",
+      "title": "List open orders",
       "operation_id": "listOpenOrders",
       "method": "GET",
       "path": "/v1/orders",
+      "access": "read",
       "description": "Open orders (bridge journal view). This is the bridge's own journal; an order sent outside the bridge is not here.",
       "input_schema": {
         "type": "object",
@@ -259,15 +862,157 @@
         "required": [],
         "additionalProperties": false
       },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Order"
+            }
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "Decimal": {
+            "type": "string",
+            "description": "A base-10 decimal amount, always transmitted as a string (never a bare JSON number) so a client's JSON parser cannot round a price or quantity through float.",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+          },
+          "Order": {
+            "type": "object",
+            "required": [
+              "client_order_id",
+              "symbol",
+              "side",
+              "order_type",
+              "volume",
+              "time_in_force",
+              "state",
+              "ticket",
+              "mt5_retcode",
+              "mt5_last_error",
+              "reason"
+            ],
+            "properties": {
+              "client_order_id": {
+                "type": "string"
+              },
+              "symbol": {
+                "type": "string"
+              },
+              "side": {
+                "$ref": "#/$defs/OrderSide"
+              },
+              "order_type": {
+                "$ref": "#/$defs/OrderType"
+              },
+              "volume": {
+                "$ref": "#/$defs/Decimal"
+              },
+              "price": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Decimal"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "time_in_force": {
+                "$ref": "#/$defs/TimeInForce"
+              },
+              "state": {
+                "$ref": "#/$defs/OrderState"
+              },
+              "ticket": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "mt5_retcode": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "mt5_last_error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "OrderSide": {
+            "type": "string",
+            "enum": [
+              "BUY",
+              "SELL"
+            ]
+          },
+          "OrderState": {
+            "type": "string",
+            "description": "The bridge journal's order-lifecycle vocabulary.",
+            "enum": [
+              "RECEIVED",
+              "SUBMITTED",
+              "ACKNOWLEDGED",
+              "PARTIALLY_FILLED",
+              "FILLED",
+              "PENDING_CANCEL",
+              "PENDING_REPLACE",
+              "REPLACED",
+              "REJECTED",
+              "CANCELED",
+              "EXPIRED",
+              "UNKNOWN"
+            ]
+          },
+          "OrderType": {
+            "type": "string",
+            "enum": [
+              "MARKET",
+              "LIMIT",
+              "STOP",
+              "STOP_LIMIT"
+            ]
+          },
+          "TimeInForce": {
+            "type": "string",
+            "enum": [
+              "DAY",
+              "GTC",
+              "IOC",
+              "FOK",
+              "GTD"
+            ]
+          }
+        }
+      },
+      "wraps_result": true,
       "path_params": [],
       "query_params": [],
       "body_params": []
     },
     {
       "name": "submit_order",
+      "title": "Submit order",
       "operation_id": "submitOrder",
       "method": "POST",
       "path": "/v1/orders",
+      "access": "trade",
       "description": "Submit order — idempotent by client_order_id. Sends a real order to the broker account. Choose a fresh, unique client_order_id; repeating the call with the same id and the same payload returns the first order and never sends a second one. A state of UNKNOWN means the bridge could not confirm the outcome: do not resubmit under a new id, read the order with get_order and tell the operator. price is required for LIMIT, STOP and STOP_LIMIT orders.",
       "input_schema": {
         "type": "object",
@@ -339,6 +1084,131 @@
         ],
         "additionalProperties": false
       },
+      "output_schema": {
+        "type": "object",
+        "required": [
+          "client_order_id",
+          "symbol",
+          "side",
+          "order_type",
+          "volume",
+          "time_in_force",
+          "state",
+          "ticket",
+          "mt5_retcode",
+          "mt5_last_error",
+          "reason"
+        ],
+        "properties": {
+          "client_order_id": {
+            "type": "string"
+          },
+          "symbol": {
+            "type": "string"
+          },
+          "side": {
+            "$ref": "#/$defs/OrderSide"
+          },
+          "order_type": {
+            "$ref": "#/$defs/OrderType"
+          },
+          "volume": {
+            "$ref": "#/$defs/Decimal"
+          },
+          "price": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/Decimal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "time_in_force": {
+            "$ref": "#/$defs/TimeInForce"
+          },
+          "state": {
+            "$ref": "#/$defs/OrderState"
+          },
+          "ticket": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "mt5_retcode": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "mt5_last_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "$defs": {
+          "Decimal": {
+            "type": "string",
+            "description": "A base-10 decimal amount, always transmitted as a string (never a bare JSON number) so a client's JSON parser cannot round a price or quantity through float.",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+          },
+          "OrderSide": {
+            "type": "string",
+            "enum": [
+              "BUY",
+              "SELL"
+            ]
+          },
+          "OrderState": {
+            "type": "string",
+            "description": "The bridge journal's order-lifecycle vocabulary.",
+            "enum": [
+              "RECEIVED",
+              "SUBMITTED",
+              "ACKNOWLEDGED",
+              "PARTIALLY_FILLED",
+              "FILLED",
+              "PENDING_CANCEL",
+              "PENDING_REPLACE",
+              "REPLACED",
+              "REJECTED",
+              "CANCELED",
+              "EXPIRED",
+              "UNKNOWN"
+            ]
+          },
+          "OrderType": {
+            "type": "string",
+            "enum": [
+              "MARKET",
+              "LIMIT",
+              "STOP",
+              "STOP_LIMIT"
+            ]
+          },
+          "TimeInForce": {
+            "type": "string",
+            "enum": [
+              "DAY",
+              "GTC",
+              "IOC",
+              "FOK",
+              "GTD"
+            ]
+          }
+        }
+      },
+      "wraps_result": false,
       "path_params": [],
       "query_params": [],
       "body_params": [
@@ -356,9 +1226,11 @@
     },
     {
       "name": "check_order",
+      "title": "Check order",
       "operation_id": "checkOrder",
       "method": "POST",
       "path": "/v1/orders/check",
+      "access": "read",
       "description": "Validation (order_check) without sending. Asks the terminal whether the order would be accepted. Nothing is sent to the market.",
       "input_schema": {
         "type": "object",
@@ -430,6 +1302,45 @@
         ],
         "additionalProperties": false
       },
+      "output_schema": {
+        "type": "object",
+        "required": [
+          "retcode",
+          "comment",
+          "balance",
+          "equity",
+          "margin",
+          "margin_free"
+        ],
+        "properties": {
+          "retcode": {
+            "type": "integer"
+          },
+          "comment": {
+            "type": "string"
+          },
+          "balance": {
+            "$ref": "#/$defs/Decimal"
+          },
+          "equity": {
+            "$ref": "#/$defs/Decimal"
+          },
+          "margin": {
+            "$ref": "#/$defs/Decimal"
+          },
+          "margin_free": {
+            "$ref": "#/$defs/Decimal"
+          }
+        },
+        "$defs": {
+          "Decimal": {
+            "type": "string",
+            "description": "A base-10 decimal amount, always transmitted as a string (never a bare JSON number) so a client's JSON parser cannot round a price or quantity through float.",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+          }
+        }
+      },
+      "wraps_result": false,
       "path_params": [],
       "query_params": [],
       "body_params": [
@@ -447,9 +1358,11 @@
     },
     {
       "name": "get_order",
+      "title": "Get order",
       "operation_id": "getOrder",
       "method": "GET",
       "path": "/v1/orders/{client_order_id}",
+      "access": "read",
       "description": "Consolidated state (journal + terminal).",
       "input_schema": {
         "type": "object",
@@ -463,6 +1376,131 @@
         ],
         "additionalProperties": false
       },
+      "output_schema": {
+        "type": "object",
+        "required": [
+          "client_order_id",
+          "symbol",
+          "side",
+          "order_type",
+          "volume",
+          "time_in_force",
+          "state",
+          "ticket",
+          "mt5_retcode",
+          "mt5_last_error",
+          "reason"
+        ],
+        "properties": {
+          "client_order_id": {
+            "type": "string"
+          },
+          "symbol": {
+            "type": "string"
+          },
+          "side": {
+            "$ref": "#/$defs/OrderSide"
+          },
+          "order_type": {
+            "$ref": "#/$defs/OrderType"
+          },
+          "volume": {
+            "$ref": "#/$defs/Decimal"
+          },
+          "price": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/Decimal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "time_in_force": {
+            "$ref": "#/$defs/TimeInForce"
+          },
+          "state": {
+            "$ref": "#/$defs/OrderState"
+          },
+          "ticket": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "mt5_retcode": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "mt5_last_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "$defs": {
+          "Decimal": {
+            "type": "string",
+            "description": "A base-10 decimal amount, always transmitted as a string (never a bare JSON number) so a client's JSON parser cannot round a price or quantity through float.",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+          },
+          "OrderSide": {
+            "type": "string",
+            "enum": [
+              "BUY",
+              "SELL"
+            ]
+          },
+          "OrderState": {
+            "type": "string",
+            "description": "The bridge journal's order-lifecycle vocabulary.",
+            "enum": [
+              "RECEIVED",
+              "SUBMITTED",
+              "ACKNOWLEDGED",
+              "PARTIALLY_FILLED",
+              "FILLED",
+              "PENDING_CANCEL",
+              "PENDING_REPLACE",
+              "REPLACED",
+              "REJECTED",
+              "CANCELED",
+              "EXPIRED",
+              "UNKNOWN"
+            ]
+          },
+          "OrderType": {
+            "type": "string",
+            "enum": [
+              "MARKET",
+              "LIMIT",
+              "STOP",
+              "STOP_LIMIT"
+            ]
+          },
+          "TimeInForce": {
+            "type": "string",
+            "enum": [
+              "DAY",
+              "GTC",
+              "IOC",
+              "FOK",
+              "GTD"
+            ]
+          }
+        }
+      },
+      "wraps_result": false,
       "path_params": [
         "client_order_id"
       ],
@@ -471,9 +1509,11 @@
     },
     {
       "name": "amend_order",
+      "title": "Amend order",
       "operation_id": "amendOrder",
       "method": "PATCH",
       "path": "/v1/orders/{client_order_id}",
+      "access": "trade",
       "description": "Amend supported price/protections/expiry; does not change volume/type. Send only the fields that change.",
       "input_schema": {
         "type": "object",
@@ -505,6 +1545,131 @@
         ],
         "additionalProperties": false
       },
+      "output_schema": {
+        "type": "object",
+        "required": [
+          "client_order_id",
+          "symbol",
+          "side",
+          "order_type",
+          "volume",
+          "time_in_force",
+          "state",
+          "ticket",
+          "mt5_retcode",
+          "mt5_last_error",
+          "reason"
+        ],
+        "properties": {
+          "client_order_id": {
+            "type": "string"
+          },
+          "symbol": {
+            "type": "string"
+          },
+          "side": {
+            "$ref": "#/$defs/OrderSide"
+          },
+          "order_type": {
+            "$ref": "#/$defs/OrderType"
+          },
+          "volume": {
+            "$ref": "#/$defs/Decimal"
+          },
+          "price": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/Decimal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "time_in_force": {
+            "$ref": "#/$defs/TimeInForce"
+          },
+          "state": {
+            "$ref": "#/$defs/OrderState"
+          },
+          "ticket": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "mt5_retcode": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "mt5_last_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "$defs": {
+          "Decimal": {
+            "type": "string",
+            "description": "A base-10 decimal amount, always transmitted as a string (never a bare JSON number) so a client's JSON parser cannot round a price or quantity through float.",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+          },
+          "OrderSide": {
+            "type": "string",
+            "enum": [
+              "BUY",
+              "SELL"
+            ]
+          },
+          "OrderState": {
+            "type": "string",
+            "description": "The bridge journal's order-lifecycle vocabulary.",
+            "enum": [
+              "RECEIVED",
+              "SUBMITTED",
+              "ACKNOWLEDGED",
+              "PARTIALLY_FILLED",
+              "FILLED",
+              "PENDING_CANCEL",
+              "PENDING_REPLACE",
+              "REPLACED",
+              "REJECTED",
+              "CANCELED",
+              "EXPIRED",
+              "UNKNOWN"
+            ]
+          },
+          "OrderType": {
+            "type": "string",
+            "enum": [
+              "MARKET",
+              "LIMIT",
+              "STOP",
+              "STOP_LIMIT"
+            ]
+          },
+          "TimeInForce": {
+            "type": "string",
+            "enum": [
+              "DAY",
+              "GTC",
+              "IOC",
+              "FOK",
+              "GTD"
+            ]
+          }
+        }
+      },
+      "wraps_result": false,
       "path_params": [
         "client_order_id"
       ],
@@ -518,9 +1683,11 @@
     },
     {
       "name": "cancel_order",
+      "title": "Cancel order",
       "operation_id": "cancelOrder",
       "method": "DELETE",
       "path": "/v1/orders/{client_order_id}",
+      "access": "trade",
       "description": "Cancel. The returned state can be FILLED when the cancellation lost the race.",
       "input_schema": {
         "type": "object",
@@ -534,6 +1701,131 @@
         ],
         "additionalProperties": false
       },
+      "output_schema": {
+        "type": "object",
+        "required": [
+          "client_order_id",
+          "symbol",
+          "side",
+          "order_type",
+          "volume",
+          "time_in_force",
+          "state",
+          "ticket",
+          "mt5_retcode",
+          "mt5_last_error",
+          "reason"
+        ],
+        "properties": {
+          "client_order_id": {
+            "type": "string"
+          },
+          "symbol": {
+            "type": "string"
+          },
+          "side": {
+            "$ref": "#/$defs/OrderSide"
+          },
+          "order_type": {
+            "$ref": "#/$defs/OrderType"
+          },
+          "volume": {
+            "$ref": "#/$defs/Decimal"
+          },
+          "price": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/Decimal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "time_in_force": {
+            "$ref": "#/$defs/TimeInForce"
+          },
+          "state": {
+            "$ref": "#/$defs/OrderState"
+          },
+          "ticket": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "mt5_retcode": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "mt5_last_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "$defs": {
+          "Decimal": {
+            "type": "string",
+            "description": "A base-10 decimal amount, always transmitted as a string (never a bare JSON number) so a client's JSON parser cannot round a price or quantity through float.",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+          },
+          "OrderSide": {
+            "type": "string",
+            "enum": [
+              "BUY",
+              "SELL"
+            ]
+          },
+          "OrderState": {
+            "type": "string",
+            "description": "The bridge journal's order-lifecycle vocabulary.",
+            "enum": [
+              "RECEIVED",
+              "SUBMITTED",
+              "ACKNOWLEDGED",
+              "PARTIALLY_FILLED",
+              "FILLED",
+              "PENDING_CANCEL",
+              "PENDING_REPLACE",
+              "REPLACED",
+              "REJECTED",
+              "CANCELED",
+              "EXPIRED",
+              "UNKNOWN"
+            ]
+          },
+          "OrderType": {
+            "type": "string",
+            "enum": [
+              "MARKET",
+              "LIMIT",
+              "STOP",
+              "STOP_LIMIT"
+            ]
+          },
+          "TimeInForce": {
+            "type": "string",
+            "enum": [
+              "DAY",
+              "GTC",
+              "IOC",
+              "FOK",
+              "GTD"
+            ]
+          }
+        }
+      },
+      "wraps_result": false,
       "path_params": [
         "client_order_id"
       ],
@@ -542,9 +1834,11 @@
     },
     {
       "name": "replace_order",
+      "title": "Replace order",
       "operation_id": "replaceOrder",
       "method": "POST",
       "path": "/v1/orders/{client_order_id}/replace",
+      "access": "trade",
       "description": "Explicit cancel-replace with operation_id and new_client_order_id. Idempotent by operation_id: repeating the same request returns the stored outcome; a different payload under the same operation_id is a conflict (mirrors client_order_id idempotency). Choose a fresh operation_id; repeating the call with the same operation_id returns the stored outcome. Read the outcome field: both orders can end open, or neither.",
       "input_schema": {
         "type": "object",
@@ -625,6 +1919,284 @@
         ],
         "additionalProperties": false
       },
+      "output_schema": {
+        "type": "object",
+        "oneOf": [
+          {
+            "$ref": "#/$defs/ReplaceOutcomeReplaced"
+          },
+          {
+            "$ref": "#/$defs/ReplaceOutcomeCancelFailed"
+          },
+          {
+            "$ref": "#/$defs/ReplaceOutcomeCanceledNewRejected"
+          },
+          {
+            "$ref": "#/$defs/ReplaceOutcomeBothOpen"
+          },
+          {
+            "$ref": "#/$defs/ReplaceOutcomeAmended"
+          },
+          {
+            "$ref": "#/$defs/ReplaceOutcomeUnknown"
+          }
+        ],
+        "$defs": {
+          "Decimal": {
+            "type": "string",
+            "description": "A base-10 decimal amount, always transmitted as a string (never a bare JSON number) so a client's JSON parser cannot round a price or quantity through float.",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+          },
+          "Order": {
+            "type": "object",
+            "required": [
+              "client_order_id",
+              "symbol",
+              "side",
+              "order_type",
+              "volume",
+              "time_in_force",
+              "state",
+              "ticket",
+              "mt5_retcode",
+              "mt5_last_error",
+              "reason"
+            ],
+            "properties": {
+              "client_order_id": {
+                "type": "string"
+              },
+              "symbol": {
+                "type": "string"
+              },
+              "side": {
+                "$ref": "#/$defs/OrderSide"
+              },
+              "order_type": {
+                "$ref": "#/$defs/OrderType"
+              },
+              "volume": {
+                "$ref": "#/$defs/Decimal"
+              },
+              "price": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Decimal"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "time_in_force": {
+                "$ref": "#/$defs/TimeInForce"
+              },
+              "state": {
+                "$ref": "#/$defs/OrderState"
+              },
+              "ticket": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "mt5_retcode": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "mt5_last_error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "OrderSide": {
+            "type": "string",
+            "enum": [
+              "BUY",
+              "SELL"
+            ]
+          },
+          "OrderState": {
+            "type": "string",
+            "description": "The bridge journal's order-lifecycle vocabulary.",
+            "enum": [
+              "RECEIVED",
+              "SUBMITTED",
+              "ACKNOWLEDGED",
+              "PARTIALLY_FILLED",
+              "FILLED",
+              "PENDING_CANCEL",
+              "PENDING_REPLACE",
+              "REPLACED",
+              "REJECTED",
+              "CANCELED",
+              "EXPIRED",
+              "UNKNOWN"
+            ]
+          },
+          "OrderType": {
+            "type": "string",
+            "enum": [
+              "MARKET",
+              "LIMIT",
+              "STOP",
+              "STOP_LIMIT"
+            ]
+          },
+          "ReplaceOutcomeAmended": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/ReplaceOutcomeBase"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "outcome": {
+                    "const": "AMENDED"
+                  },
+                  "new": {
+                    "type": "null"
+                  }
+                }
+              }
+            ]
+          },
+          "ReplaceOutcomeBase": {
+            "type": "object",
+            "required": [
+              "operation_id",
+              "outcome",
+              "original",
+              "new"
+            ],
+            "properties": {
+              "operation_id": {
+                "type": "string"
+              },
+              "original": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Order"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "new": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Order"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          },
+          "ReplaceOutcomeBothOpen": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/ReplaceOutcomeBase"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "outcome": {
+                    "const": "BOTH_OPEN"
+                  }
+                }
+              }
+            ]
+          },
+          "ReplaceOutcomeCancelFailed": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/ReplaceOutcomeBase"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "outcome": {
+                    "const": "CANCEL_FAILED"
+                  },
+                  "new": {
+                    "type": "null"
+                  }
+                }
+              }
+            ]
+          },
+          "ReplaceOutcomeCanceledNewRejected": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/ReplaceOutcomeBase"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "outcome": {
+                    "const": "CANCELED_NEW_REJECTED"
+                  }
+                }
+              }
+            ]
+          },
+          "ReplaceOutcomeReplaced": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/ReplaceOutcomeBase"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "outcome": {
+                    "const": "REPLACED"
+                  }
+                }
+              }
+            ]
+          },
+          "ReplaceOutcomeUnknown": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/ReplaceOutcomeBase"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "outcome": {
+                    "const": "UNKNOWN"
+                  }
+                }
+              }
+            ]
+          },
+          "TimeInForce": {
+            "type": "string",
+            "enum": [
+              "DAY",
+              "GTC",
+              "IOC",
+              "FOK",
+              "GTD"
+            ]
+          }
+        }
+      },
+      "wraps_result": false,
       "path_params": [
         "client_order_id"
       ],
@@ -645,9 +2217,11 @@
     },
     {
       "name": "reconcile_order",
+      "title": "Reconcile order",
       "operation_id": "reconcileOrder",
       "method": "POST",
       "path": "/v1/orders/{client_order_id}/reconcile",
+      "access": "operator",
       "description": "Re-examine one UNKNOWN order against the terminal. Audited. A known ticket takes the terminal's state; an entry without a ticket resolves to a unique magic+tag candidate, or to REJECTED only when the terminal holds no order or deal with this bridge's magic in a window covering the entry. Anything else stays UNKNOWN and keeps its symbol blocked. For an operator resolving an order stuck in UNKNOWN.",
       "input_schema": {
         "type": "object",
@@ -661,6 +2235,131 @@
         ],
         "additionalProperties": false
       },
+      "output_schema": {
+        "type": "object",
+        "required": [
+          "client_order_id",
+          "symbol",
+          "side",
+          "order_type",
+          "volume",
+          "time_in_force",
+          "state",
+          "ticket",
+          "mt5_retcode",
+          "mt5_last_error",
+          "reason"
+        ],
+        "properties": {
+          "client_order_id": {
+            "type": "string"
+          },
+          "symbol": {
+            "type": "string"
+          },
+          "side": {
+            "$ref": "#/$defs/OrderSide"
+          },
+          "order_type": {
+            "$ref": "#/$defs/OrderType"
+          },
+          "volume": {
+            "$ref": "#/$defs/Decimal"
+          },
+          "price": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/Decimal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "time_in_force": {
+            "$ref": "#/$defs/TimeInForce"
+          },
+          "state": {
+            "$ref": "#/$defs/OrderState"
+          },
+          "ticket": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "mt5_retcode": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "mt5_last_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "$defs": {
+          "Decimal": {
+            "type": "string",
+            "description": "A base-10 decimal amount, always transmitted as a string (never a bare JSON number) so a client's JSON parser cannot round a price or quantity through float.",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+          },
+          "OrderSide": {
+            "type": "string",
+            "enum": [
+              "BUY",
+              "SELL"
+            ]
+          },
+          "OrderState": {
+            "type": "string",
+            "description": "The bridge journal's order-lifecycle vocabulary.",
+            "enum": [
+              "RECEIVED",
+              "SUBMITTED",
+              "ACKNOWLEDGED",
+              "PARTIALLY_FILLED",
+              "FILLED",
+              "PENDING_CANCEL",
+              "PENDING_REPLACE",
+              "REPLACED",
+              "REJECTED",
+              "CANCELED",
+              "EXPIRED",
+              "UNKNOWN"
+            ]
+          },
+          "OrderType": {
+            "type": "string",
+            "enum": [
+              "MARKET",
+              "LIMIT",
+              "STOP",
+              "STOP_LIMIT"
+            ]
+          },
+          "TimeInForce": {
+            "type": "string",
+            "enum": [
+              "DAY",
+              "GTC",
+              "IOC",
+              "FOK",
+              "GTD"
+            ]
+          }
+        }
+      },
+      "wraps_result": false,
       "path_params": [
         "client_order_id"
       ],
@@ -669,9 +2368,11 @@
     },
     {
       "name": "list_positions",
+      "title": "List positions",
       "operation_id": "listPositions",
       "method": "GET",
       "path": "/v1/positions",
+      "access": "read",
       "description": "",
       "input_schema": {
         "type": "object",
@@ -679,15 +2380,74 @@
         "required": [],
         "additionalProperties": false
       },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Position"
+            }
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "Decimal": {
+            "type": "string",
+            "description": "A base-10 decimal amount, always transmitted as a string (never a bare JSON number) so a client's JSON parser cannot round a price or quantity through float.",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+          },
+          "OrderSide": {
+            "type": "string",
+            "enum": [
+              "BUY",
+              "SELL"
+            ]
+          },
+          "Position": {
+            "type": "object",
+            "required": [
+              "symbol",
+              "side",
+              "volume",
+              "price_open",
+              "price_current"
+            ],
+            "properties": {
+              "symbol": {
+                "type": "string"
+              },
+              "side": {
+                "$ref": "#/$defs/OrderSide"
+              },
+              "volume": {
+                "$ref": "#/$defs/Decimal"
+              },
+              "price_open": {
+                "$ref": "#/$defs/Decimal"
+              },
+              "price_current": {
+                "$ref": "#/$defs/Decimal"
+              }
+            }
+          }
+        }
+      },
+      "wraps_result": true,
       "path_params": [],
       "query_params": [],
       "body_params": []
     },
     {
       "name": "list_history_orders",
+      "title": "List history orders",
       "operation_id": "listHistoryOrders",
       "method": "GET",
       "path": "/v1/history/orders",
+      "access": "read",
       "description": "from_epoch and to_epoch bound the search window.",
       "input_schema": {
         "type": "object",
@@ -705,6 +2465,98 @@
         ],
         "additionalProperties": false
       },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/HistoryOrder"
+            }
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "Decimal": {
+            "type": "string",
+            "description": "A base-10 decimal amount, always transmitted as a string (never a bare JSON number) so a client's JSON parser cannot round a price or quantity through float.",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+          },
+          "HistoryOrder": {
+            "type": "object",
+            "required": [
+              "ticket",
+              "symbol",
+              "side",
+              "order_type",
+              "volume_initial",
+              "volume_current",
+              "price_open",
+              "time_setup",
+              "time_in_force"
+            ],
+            "properties": {
+              "ticket": {
+                "type": "integer"
+              },
+              "symbol": {
+                "type": "string"
+              },
+              "side": {
+                "$ref": "#/$defs/OrderSide"
+              },
+              "order_type": {
+                "$ref": "#/$defs/OrderType"
+              },
+              "volume_initial": {
+                "$ref": "#/$defs/Decimal"
+              },
+              "volume_current": {
+                "$ref": "#/$defs/Decimal"
+              },
+              "price_open": {
+                "$ref": "#/$defs/Decimal"
+              },
+              "time_setup": {
+                "type": "integer"
+              },
+              "time_in_force": {
+                "$ref": "#/$defs/TimeInForce"
+              }
+            }
+          },
+          "OrderSide": {
+            "type": "string",
+            "enum": [
+              "BUY",
+              "SELL"
+            ]
+          },
+          "OrderType": {
+            "type": "string",
+            "enum": [
+              "MARKET",
+              "LIMIT",
+              "STOP",
+              "STOP_LIMIT"
+            ]
+          },
+          "TimeInForce": {
+            "type": "string",
+            "enum": [
+              "DAY",
+              "GTC",
+              "IOC",
+              "FOK",
+              "GTD"
+            ]
+          }
+        }
+      },
+      "wraps_result": true,
       "path_params": [],
       "query_params": [
         "from_epoch",
@@ -714,9 +2566,11 @@
     },
     {
       "name": "list_history_deals",
+      "title": "List history deals",
       "operation_id": "listHistoryDeals",
       "method": "GET",
       "path": "/v1/history/deals",
+      "access": "read",
       "description": "from_epoch and to_epoch bound the search window.",
       "input_schema": {
         "type": "object",
@@ -734,6 +2588,83 @@
         ],
         "additionalProperties": false
       },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Deal"
+            }
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "Deal": {
+            "type": "object",
+            "required": [
+              "ticket",
+              "order_ticket",
+              "symbol",
+              "side",
+              "volume",
+              "price",
+              "commission",
+              "swap",
+              "profit",
+              "time_msc"
+            ],
+            "properties": {
+              "ticket": {
+                "type": "integer"
+              },
+              "order_ticket": {
+                "type": "integer"
+              },
+              "symbol": {
+                "type": "string"
+              },
+              "side": {
+                "$ref": "#/$defs/OrderSide"
+              },
+              "volume": {
+                "$ref": "#/$defs/Decimal"
+              },
+              "price": {
+                "$ref": "#/$defs/Decimal"
+              },
+              "commission": {
+                "$ref": "#/$defs/Decimal"
+              },
+              "swap": {
+                "$ref": "#/$defs/Decimal"
+              },
+              "profit": {
+                "$ref": "#/$defs/Decimal"
+              },
+              "time_msc": {
+                "type": "integer"
+              }
+            }
+          },
+          "Decimal": {
+            "type": "string",
+            "description": "A base-10 decimal amount, always transmitted as a string (never a bare JSON number) so a client's JSON parser cannot round a price or quantity through float.",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+          },
+          "OrderSide": {
+            "type": "string",
+            "enum": [
+              "BUY",
+              "SELL"
+            ]
+          }
+        }
+      },
+      "wraps_result": true,
       "path_params": [],
       "query_params": [
         "from_epoch",
@@ -743,9 +2674,11 @@
     },
     {
       "name": "activate_kill_switch",
+      "title": "Activate kill switch",
       "operation_id": "activateKillSwitch",
       "method": "POST",
       "path": "/v1/kill-switch",
+      "access": "trade",
       "description": "{action: HALT_NEW_ORDERS | CANCEL_ALL | FLATTEN} Emergency stop, and it only escalates: HALT_NEW_ORDERS blocks new orders, CANCEL_ALL also cancels every open order, FLATTEN also closes every position at market. Only rearm_kill_switch returns it to NORMAL.",
       "input_schema": {
         "type": "object",
@@ -764,6 +2697,36 @@
         ],
         "additionalProperties": false
       },
+      "output_schema": {
+        "type": "object",
+        "required": [
+          "state",
+          "reason",
+          "updated_at"
+        ],
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "NORMAL",
+              "HALTED",
+              "CANCELED_ALL",
+              "FLATTENED"
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "wraps_result": false,
       "path_params": [],
       "query_params": [],
       "body_params": [
@@ -772,9 +2735,11 @@
     },
     {
       "name": "rearm_kill_switch",
+      "title": "Rearm kill switch",
       "operation_id": "rearmKillSwitch",
       "method": "DELETE",
       "path": "/v1/kill-switch",
+      "access": "operator",
       "description": "Rearm — return the kill switch to NORMAL. Orders are accepted again afterwards. An operator's decision: do not call it unless the user asked for exactly this.",
       "input_schema": {
         "type": "object",
@@ -782,15 +2747,47 @@
         "required": [],
         "additionalProperties": false
       },
+      "output_schema": {
+        "type": "object",
+        "required": [
+          "state",
+          "reason",
+          "updated_at"
+        ],
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "NORMAL",
+              "HALTED",
+              "CANCELED_ALL",
+              "FLATTENED"
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "wraps_result": false,
       "path_params": [],
       "query_params": [],
       "body_params": []
     },
     {
       "name": "heartbeat",
+      "title": "Heartbeat",
       "operation_id": "heartbeat",
       "method": "POST",
       "path": "/v1/heartbeat",
+      "access": "trade",
       "description": "Feed the dead-man switch. Every call (re)establishes the lease. Once a lease exists and no heartbeat arrives within the timeout, the bridge cancels all open orders. The first heartbeat arms the dead-man switch: from then on, open orders are canceled when heartbeats stop for longer than the bridge's timeout. Do not call it unless you will keep calling it.",
       "input_schema": {
         "type": "object",
@@ -798,6 +2795,8 @@
         "required": [],
         "additionalProperties": false
       },
+      "output_schema": null,
+      "wraps_result": false,
       "path_params": [],
       "query_params": [],
       "body_params": []

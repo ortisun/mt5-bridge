@@ -116,12 +116,15 @@ docs/                   install guide, release procedure, runbook, errors and no
 `mt5-bridge-mcp` exposes the REST contract to AI agents as
 [Model Context Protocol](https://modelcontextprotocol.io/) tools, one per
 operation. It runs beside the agent on macOS, Linux or Windows and calls the
-bridge over HTTP. Like the bridge, it has no access control of its own:
-whoever can run the adapter can do everything the bridge allows. Setup, the
-trading rules and what has been tried are in [`docs/mcp.md`](docs/mcp.md).
+bridge over HTTP. Each tool returns a structured result that conforms to
+the contract. `MT5_BRIDGE_MCP_TOOLS=read` offers the agent the reading tools
+only. That is a choice of what the agent sees, not access control: like the
+bridge, the adapter has none, and whoever can reach the bridge can do
+everything it allows. Setup, the trading rules and what has been tried are in
+[`docs/mcp.md`](docs/mcp.md).
 
 ```bash
-uv run --locked --extra mcp mt5-bridge-mcp
+MT5_BRIDGE_MCP_TOOLS=read uv run --locked --extra mcp mt5-bridge-mcp
 ```
 
 The adapter imports nothing from the service and the service does not import

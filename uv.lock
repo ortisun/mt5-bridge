@@ -806,6 +806,7 @@ dependencies = [
 [package.optional-dependencies]
 mcp = [
     { name = "httpx2" },
+    { name = "jsonschema" },
     { name = "mcp" },
 ]
 
@@ -834,6 +835,7 @@ requires-dist = [
     { name = "fastapi", specifier = "==0.141.1" },
     { name = "grpcio", specifier = "==1.85.1" },
     { name = "httpx2", marker = "extra == 'mcp'", specifier = "==2.16.0" },
+    { name = "jsonschema", marker = "extra == 'mcp'", specifier = "==4.26.0" },
     { name = "mcp", marker = "extra == 'mcp'", specifier = "==2.3.0" },
     { name = "metatrader5", marker = "sys_platform == 'win32'", specifier = "==5.0.6180" },
     { name = "opentelemetry-api", specifier = "==1.45.1" },
