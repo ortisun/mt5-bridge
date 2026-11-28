@@ -152,9 +152,10 @@ after the bump.
 The whole procedure was rehearsed on 2026-11-15 in a throwaway local clone:
 a first release, then a second one that changed the contract, including the
 three failures of the contract rules and the refusal of `make bump` on
-`develop`. Not tried: anything on GitHub. The `Release` workflow, the
-`CI` workflow and the protection of `main` have never run. No release
-exists yet; the first `make bump` computes `v0.2.0`.
+`develop`. Since then the procedure has made the releases `v1.0.0`
+(2026-11-15) and `v1.1.0` (2026-11-28) on GitHub, and the `CI` and `Release`
+workflows ran for them. Not tried: the protection of `main`, which is not
+configured.
 
 Branch protection is not configured. To make these rules binding on GitHub,
 protect `main` and `develop`: require a pull request and the `Quality` check,

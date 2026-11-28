@@ -11,10 +11,22 @@ import copy
 import json
 import re
 from dataclasses import dataclass
+from enum import StrEnum
 from importlib import resources
 from typing import Any, cast
 
 _HTTP_METHODS = ("get", "post", "patch", "delete", "put")
+
+_SCHEMA_REF = "#/components/schemas/"
+
+# OpenAPI keywords that are not JSON Schema: a tool's schema stands alone, so a
+# discriminator mapping would point at components it does not carry.
+_OPENAPI_ONLY_KEYWORDS = frozenset({"discriminator", "xml", "externalDocs"})
+
+# The member that holds a result which is not a JSON object. Structured content
+# must be an object before protocol revision 2026-07-28, and the MCP SDK wraps
+# such results under the same name.
+RESULT_MEMBER = "result"
 
 # The contract cites design rules by number (docs/design-rules.md); an agent has no use for them.
 _CITATION_IN_PARENS = re.compile(r"\s*\((?:plan|ADR|rule|audit)\b[^)]*\)")
@@ -62,24 +74,75 @@ AGENT_NOTES: dict[str, str] = {
 }
 
 
+class Access(StrEnum):
+    """What a tool can do to the account, from least to most."""
+
+    READ = "read"
+    """Reads the terminal or the journal; sends nothing to the market."""
+    TRADE = "trade"
+    """Sends, changes or cancels orders, or stops trading."""
+    OPERATOR = "operator"
+    """Undoes a safety control or settles an order by hand: the operator's call."""
+
+
+# The access of every operation that is not a GET; a GET is always READ. An
+# operation added to the contract without an entry here fails the generator, so
+# its access is a decision, never a default.
+TOOL_ACCESS: dict[str, Access] = {
+    "checkOrder": Access.READ,
+    "submitOrder": Access.TRADE,
+    "amendOrder": Access.TRADE,
+    "cancelOrder": Access.TRADE,
+    "replaceOrder": Access.TRADE,
+    "activateKillSwitch": Access.TRADE,
+    "heartbeat": Access.TRADE,
+    "rearmKillSwitch": Access.OPERATOR,
+    "reconcileOrder": Access.OPERATOR,
+}
+
+
 @dataclass(frozen=True, slots=True)
 class Operation:
     """One contract operation, shaped as an MCP tool."""
 
     name: str
+    title: str
     operation_id: str
     method: str
     path: str
+    access: Access
     description: str
     input_schema: dict[str, Any]
+    output_schema: dict[str, Any] | None
+    """The schema of the structured result; ``None`` when the bridge answers
+    without a body."""
+    wraps_result: bool
+    """The bridge's body is not an object and is carried under ``RESULT_MEMBER``."""
     path_params: tuple[str, ...]
     query_params: tuple[str, ...]
     body_params: tuple[str, ...]
+
+    def structured(self, body: Any) -> Any:
+        """The structured content for the bridge's body."""
+        return {RESULT_MEMBER: body} if self.wraps_result else body
 
 
 def tool_name(operation_id: str) -> str:
     """``listOpenOrders`` -> ``list_open_orders``."""
     return re.sub(r"(?<!^)(?=[A-Z])", "_", operation_id).lower()
+
+
+def tool_title(operation_id: str) -> str:
+    """``listOpenOrders`` -> ``List open orders``: the name a host shows a person."""
+    return tool_name(operation_id).replace("_", " ").capitalize()
+
+
+def _lookup(document: dict[str, Any], ref: str) -> Any:
+    """The target of a local reference such as ``#/components/schemas/Order``."""
+    target: Any = document
+    for part in ref.removeprefix("#/").split("/"):
+        target = target[part]
+    return target
 
 
 def _resolve(node: Any, document: dict[str, Any]) -> Any:
@@ -88,10 +151,7 @@ def _resolve(node: Any, document: dict[str, Any]) -> Any:
         mapping = cast("dict[str, Any]", node)
         ref = mapping.get("$ref")
         if isinstance(ref, str):
-            target: Any = document
-            for part in ref.removeprefix("#/").split("/"):
-                target = target[part]
-            return _resolve(target, document)
+            return _resolve(_lookup(document, ref), document)
         return {key: _resolve(value, document) for key, value in mapping.items()}
     if isinstance(node, list):
         return [_resolve(item, document) for item in cast("list[Any]", node)]
@@ -102,6 +162,118 @@ def _clean(text: str) -> str:
     text = _CITATION_IN_PARENS.sub("", text)
     text = _CITATION_INLINE.sub("", text)
     return " ".join(text.split())
+
+
+def _json_schema(node: Any) -> Any:
+    """A resolved contract schema as plain JSON Schema 2020-12: OpenAPI-only
+    keywords dropped and every description cleaned of citations."""
+    if isinstance(node, dict):
+        mapping = cast("dict[str, Any]", node)
+        return {
+            key: _clean(value)
+            if key == "description" and isinstance(value, str)
+            else _json_schema(value)
+            for key, value in mapping.items()
+            if key not in _OPENAPI_ONLY_KEYWORDS
+        }
+    if isinstance(node, list):
+        return [_json_schema(item) for item in cast("list[Any]", node)]
+    return node
+
+
+def _with_defs(node: Any, document: dict[str, Any], defs: dict[str, Any]) -> Any:
+    """``node`` with each schema it references moved to ``defs`` and its
+    ``$ref`` pointed there, so a schema used many times is written once."""
+    if isinstance(node, dict):
+        mapping = cast("dict[str, Any]", node)
+        ref = mapping.get("$ref")
+        if isinstance(ref, str):
+            if not ref.startswith(_SCHEMA_REF):
+                raise ValueError(f"unsupported reference in a response schema: {ref}")
+            name = ref.removeprefix(_SCHEMA_REF)
+            if name not in defs:
+                defs[name] = {}  # reserved first, so that a cycle ends here
+                defs[name] = _with_defs(_lookup(document, ref), document, defs)
+            return {"$ref": f"#/$defs/{name}"}
+        return {key: _with_defs(value, document, defs) for key, value in mapping.items()}
+    if isinstance(node, list):
+        return [_with_defs(item, document, defs) for item in cast("list[Any]", node)]
+    return node
+
+
+def _is_object(schema: dict[str, Any], defs: dict[str, Any]) -> bool:
+    """Whether every value ``schema`` accepts is a JSON object."""
+    ref = schema.get("$ref")
+    if isinstance(ref, str):
+        return _is_object(defs[ref.removeprefix("#/$defs/")], defs)
+    if "type" in schema:
+        return schema["type"] == "object"
+    branches: list[dict[str, Any]] = schema.get("oneOf") or schema.get("anyOf") or []
+    if branches:
+        return all(_is_object(branch, defs) for branch in branches)
+    parts: list[dict[str, Any]] = schema.get("allOf", [])
+    return any(_is_object(part, defs) for part in parts)
+
+
+def _output_schema(
+    document: dict[str, Any], operation_id: str, raw: dict[str, Any]
+) -> tuple[dict[str, Any] | None, bool]:
+    """The tool's output schema, from the operation's success answer, and
+    whether the body is wrapped under ``RESULT_MEMBER`` to make it an object.
+
+    ``None`` when the bridge answers without a body. Every 2xx answer of one
+    operation must carry the same schema (submitOrder answers 201 for a new
+    order and 200 for a replay, both an Order).
+    """
+    responses: dict[str, Any] = raw["responses"]
+    bodies: list[Any] = []
+    for status, answer in sorted(responses.items()):
+        if not str(status).startswith("2"):
+            continue
+        response: dict[str, Any] = answer
+        if "$ref" in response:
+            response = _lookup(document, str(response["$ref"]))
+        schema = response.get("content", {}).get("application/json", {}).get("schema")
+        if schema is not None:
+            bodies.append(schema)
+    if not bodies:
+        return None, False
+    if any(body != bodies[0] for body in bodies[1:]):
+        raise ValueError(f"{operation_id}: the success answers have different schemas")
+
+    root: Any = bodies[0]
+    if "$ref" in root:
+        root = _lookup(document, str(root["$ref"]))
+    collected: dict[str, Any] = {}
+    body: dict[str, Any] = _json_schema(_with_defs(root, document, collected))
+    defs = {name: _json_schema(schema) for name, schema in sorted(collected.items())}
+
+    output: dict[str, Any]
+    wraps = not _is_object(body, defs)
+    if wraps:
+        output = {
+            "type": "object",
+            "properties": {RESULT_MEMBER: body},
+            "required": [RESULT_MEMBER],
+            "additionalProperties": False,
+        }
+    else:
+        # The root of an output schema states its type (required through 2025-11-25).
+        output = {"type": "object", **body}
+    if defs:
+        output["$defs"] = defs
+    return output, wraps
+
+
+def _access(operation_id: str, method: str) -> Access:
+    access = TOOL_ACCESS.get(operation_id)
+    if method == "get":
+        if access is not None:
+            raise ValueError(f"{operation_id}: a GET is always read; drop it from TOOL_ACCESS")
+        return Access.READ
+    if access is None:
+        raise ValueError(f"{operation_id}: add its access to TOOL_ACCESS")
+    return access
 
 
 def _description(operation: dict[str, Any]) -> str:
@@ -136,7 +308,7 @@ def _build_operation(
         where = str(parameter["in"])
         if where not in ("path", "query"):
             raise ValueError(f"{operation_id}: unsupported parameter location {where!r}")
-        schema: dict[str, Any] = dict(parameter["schema"])
+        schema: dict[str, Any] = _json_schema(parameter["schema"])
         if parameter.get("description"):
             schema["description"] = _clean(str(parameter["description"]))
         add(
@@ -156,15 +328,18 @@ def _build_operation(
         body_required: set[str] = set(body_schema.get("required", []))
         body_properties: dict[str, dict[str, Any]] = body_schema.get("properties", {})
         for name, property_schema in body_properties.items():
-            if "description" in property_schema:
-                property_schema["description"] = _clean(str(property_schema["description"]))
-            add(name, property_schema, where="body", is_required=name in body_required)
+            add(
+                name, _json_schema(property_schema), where="body", is_required=name in body_required
+            )
 
+    output_schema, wraps_result = _output_schema(document, operation_id, raw)
     return {
         "name": tool_name(operation_id),
+        "title": tool_title(operation_id),
         "operation_id": operation_id,
         "method": method.upper(),
         "path": path,
+        "access": _access(operation_id, method).value,
         "description": _description(raw),
         "input_schema": {
             "type": "object",
@@ -172,6 +347,8 @@ def _build_operation(
             "required": required,
             "additionalProperties": False,
         },
+        "output_schema": output_schema,
+        "wraps_result": wraps_result,
         "path_params": params["path"],
         "query_params": params["query"],
         "body_params": params["body"],
@@ -188,9 +365,10 @@ def build_operations(document: dict[str, Any]) -> dict[str, Any]:
         if method in item
     ]
     known = {str(operation["operation_id"]) for operation in operations}
-    orphans = set(AGENT_NOTES) - known
-    if orphans:
-        raise ValueError(f"AGENT_NOTES names operations the contract lacks: {sorted(orphans)}")
+    for table, entries in (("AGENT_NOTES", AGENT_NOTES), ("TOOL_ACCESS", TOOL_ACCESS)):
+        orphans = set(entries) - known
+        if orphans:
+            raise ValueError(f"{table} names operations the contract lacks: {sorted(orphans)}")
     return {"contract_version": str(document["info"]["version"]), "operations": operations}
 
 
@@ -214,11 +392,15 @@ def load_operations() -> tuple[str, tuple[Operation, ...]]:
     operations = tuple(
         Operation(
             name=item["name"],
+            title=item["title"],
             operation_id=item["operation_id"],
             method=item["method"],
             path=item["path"],
+            access=Access(item["access"]),
             description=item["description"],
             input_schema=item["input_schema"],
+            output_schema=item["output_schema"],
+            wraps_result=item["wraps_result"],
             path_params=tuple(item["path_params"]),
             query_params=tuple(item["query_params"]),
             body_params=tuple(item["body_params"]),

@@ -20,6 +20,10 @@ The bridge has no strategy, signal or portfolio logic. It does four things:
 - streams ticks, bars, book, executions, account and status with durable,
   resumable sequence numbers for executions.
 
+AI agents (Claude Code, Claude Desktop, any MCP host) use it through
+`mt5-bridge-mcp`, an MCP server in this repository; see
+[AI agents (MCP)](#ai-agents-mcp).
+
 ## The contract
 
 The contract is part of this repository and is the source of truth for the
@@ -90,7 +94,8 @@ notes of every release start by saying whether the contract changed, and
 from which version to which. The release version and the contract version
 are separate numbers; the release gate refuses a release whose contract
 files changed without a higher contract version. The procedure is in
-[`docs/release.md`](docs/release.md). No release exists yet.
+[`docs/release.md`](docs/release.md). The releases are on the
+[GitHub Releases](https://github.com/ortisun/mt5-bridge/releases) page.
 
 ## Layout
 
@@ -116,13 +121,28 @@ docs/                   install guide, release procedure, runbook, errors and no
 `mt5-bridge-mcp` exposes the REST contract to AI agents as
 [Model Context Protocol](https://modelcontextprotocol.io/) tools, one per
 operation. It runs beside the agent on macOS, Linux or Windows and calls the
-bridge over HTTP. Like the bridge, it has no access control of its own:
-whoever can run the adapter can do everything the bridge allows. Setup, the
-trading rules and what has been tried are in [`docs/mcp.md`](docs/mcp.md).
+bridge over HTTP. Each tool returns a structured result that conforms to
+the contract.
+
+To add it to Claude Code from a checkout of this repository, with the
+reading tools only:
 
 ```bash
-uv run --locked --extra mcp mt5-bridge-mcp
+claude mcp add mt5-bridge \
+  -e MT5_BRIDGE_MCP_URL=http://192.168.64.5:8765 \
+  -e MT5_BRIDGE_MCP_TOOLS=read \
+  -- uv run --locked --extra mcp --directory /path/to/mt5-bridge mt5-bridge-mcp
 ```
+
+`MT5_BRIDGE_MCP_URL` is the bridge's address. `MT5_BRIDGE_MCP_TOOLS` is
+`read`, `trade` (adds the order tools and the kill switch) or `all` (adds
+rearming and reconciling; the default). That is a choice of what the agent
+sees, not access control: like the bridge, the adapter has none, and whoever
+can reach the bridge can do everything it allows.
+
+[`docs/mcp.md`](docs/mcp.md) has the quick start for Claude Code, Claude
+Desktop and other hosts, the list of tools, the settings, the errors, what to
+do when something fails, and what has been tried.
 
 The adapter imports nothing from the service and the service does not import
 it or the MCP SDK; import-linter enforces both. The Windows install does not
