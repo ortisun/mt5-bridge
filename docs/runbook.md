@@ -139,6 +139,33 @@ after its CANCEL_ALL the switch stays disarmed until the next heartbeat,
 so the rearm holds. Rearming does not restart pollers or
 clear `UNKNOWN` orders; it only allows new submissions again.
 
+## AI agents (MCP)
+
+Agents reach the bridge through `mt5-bridge-mcp`, which runs on the agent's
+machine ([mcp.md](mcp.md)). For the bridge it is one more HTTP client: the
+limits, the kill switch and the dead-man switch apply to it as to any other.
+Its write calls are in the audit log, from the address of the machine the
+adapter runs on; the bridge does not tell one client from another.
+
+- **What an agent may do** is the adapter's `MT5_BRIDGE_MCP_TOOLS`, set where
+  the host starts it: `read` sends nothing to the market, `trade` adds the
+  order tools and the kill switch, `all` adds rearming the kill switch and
+  reconciling an order. Give an agent `trade` at most, so that both stay
+  with the operator. This narrows what the agent is offered; it does not stop
+  anyone who can reach the bridge.
+- **To stop an agent at once**, activate the kill switch from outside the
+  agent: `curl -X POST http://<bridge>:8765/v1/kill-switch -H 'content-type:
+  application/json' -d '{"action": "CANCEL_ALL"}'` halts new orders and
+  cancels the open ones. Then remove the server from the host (in Claude
+  Code, `claude mcp remove mt5-bridge`). Rearm only after reading
+  [Rearming the kill switch](#rearming-the-kill-switch).
+- **An order an agent left `UNKNOWN`** is handled as any other
+  ([An order is UNKNOWN](#an-order-is-unknown)); the agent is told not to
+  resubmit it under a new id.
+- **The dead-man switch** does not protect orders an agent leaves open: an
+  agent cannot send heartbeats between its turns. Once an agent calls
+  `heartbeat`, its open orders are canceled when its calls stop.
+
 ## Traces, metrics and logs
 
 [observability.md](observability.md) lists the variables, the span names and
