@@ -29,7 +29,10 @@ param(
 # terminating error under a global 'Stop' preference.
 $ErrorActionPreference = 'Continue'
 
-$user = "$env:USERDOMAIN\$env:USERNAME"
+# Not "$env:USERDOMAIN\$env:USERNAME": in an OpenSSH session of a machine
+# outside a domain USERDOMAIN is WORKGROUP, a name icacls and the task
+# scheduler cannot resolve (seen on the demo guest, November 2026).
+$user = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
 $app = Join-Path $InstallRoot 'app'
 if (-not (Test-Path (Join-Path $app 'pyproject.toml'))) { throw "application tree not found in $app" }
 foreach ($dir in 'config', 'data', 'logs', 'tls') { New-Item -ItemType Directory -Force (Join-Path $InstallRoot $dir) -ErrorAction Stop | Out-Null }
