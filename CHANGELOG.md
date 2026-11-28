@@ -4,6 +4,12 @@ One section per release, newest first, written by `make bump` from the commit
 messages (docs/release.md). An entry with the scope **contract** changes the
 REST, WebSocket or gRPC contract.
 
+## v1.2.0 (2026-11-28)
+
+### Feat
+
+- **mcp**: return structured results and let the operator choose the tool set (#4)
+
 ## v1.1.0 (2026-11-28)
 
 ### Feat
