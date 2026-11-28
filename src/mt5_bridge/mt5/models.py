@@ -224,6 +224,18 @@ class TradingPhase(StrEnum):
     CLOSED = "CLOSED"
 
 
+class TickAggressor(StrEnum):
+    """Which side took liquidity in a trade tick, as the terminal marks it
+    (``TICK_FLAG_BUY`` / ``TICK_FLAG_SELL``). ``BOTH`` is a tick the
+    terminal marks with the two flags at once. A broker's synthetic series
+    (the continuous ``WIN$N`` of B3 brokers) marks every tick ``BUY``: there
+    the mark carries no information, and only a real contract's does."""
+
+    BUY = "BUY"
+    SELL = "SELL"
+    BOTH = "BOTH"
+
+
 @dataclass(frozen=True, slots=True)
 class Tick:
     symbol: str
@@ -239,6 +251,9 @@ class Tick:
     """The terminal's own, unconverted epoch — set only by
     ``ServerWallClockTerminal`` (``mt5/terminal_time.py``), never inferred.
     ``None`` when no wall-clock conversion happened (module docstring)."""
+    aggressor: TickAggressor | None = None
+    """``None`` when the terminal marks neither side (a quote change, or a
+    venue that does not report it)."""
 
 
 @dataclass(frozen=True, slots=True)

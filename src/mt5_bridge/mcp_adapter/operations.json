@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.0.0",
+  "contract_version": "1.1.0",
   "operations": [
     {
       "name": "get_health",
@@ -185,7 +185,7 @@
       "operation_id": "getTicks",
       "method": "GET",
       "path": "/v1/ticks",
-      "description": "Ticks of a date range, one page at a time. The ticks with from_time_msc <= time_msc < to_time_msc, oldest first, read in pages of at most 1000 ticks. Ticks are asked for by date range, never by quantity. The number of ticks in a period is not known before reading them, so there is no page count: send the first request without cursor, then repeat it with the next_cursor of each answer until next_cursor is null. A page can hold fewer than 1000 ticks, or none, and still have a next_cursor. Keep symbol, from_time_msc and to_time_msc the same for every page of one range.",
+      "description": "Trade ticks of a date range, one page at a time. The trade ticks with from_time_msc <= time_msc < to_time_msc, oldest first, read in pages of at most 1000 ticks. Every tick is a deal; a change of the quote without a deal is not returned. Ticks are asked for by date range, never by quantity. The number of ticks in a period is not known before reading them, so there is no page count: send the first request without cursor, then repeat it with the next_cursor of each answer until next_cursor is null. A page can hold fewer than 1000 ticks, or none, and still have a next_cursor. Keep symbol, from_time_msc and to_time_msc the same for every page of one range.",
       "input_schema": {
         "type": "object",
         "properties": {

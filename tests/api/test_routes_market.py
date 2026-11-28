@@ -3,6 +3,7 @@
 from decimal import Decimal
 
 from mt5_bridge.mt5.fake_client import FakeMt5Client
+from mt5_bridge.mt5.models import TickAggressor
 
 from testkit.app_builder import build_test_app
 from testkit.clock import FixedClock
@@ -36,6 +37,27 @@ def test_latest_tick_of_a_symbol_without_quotes_is_empty() -> None:
 
     assert latest.status_code == 200
     assert latest.json() == []
+
+
+def test_a_tick_carries_the_aggressor_the_terminal_marks_and_null_without_one() -> None:
+    clock = FixedClock(NOW_MS)
+    app, fake_client, _state = build_test_app(clock=clock)
+    fake_client.set_tick(
+        WINZ25,
+        bid=Decimal(10),
+        ask=Decimal(11),
+        last=Decimal(10),
+        volume=Decimal(3),
+        aggressor=TickAggressor.SELL,
+    )
+    with TypedTestClient(app) as http:
+        marked = http.get(f"/v1/ticks/latest?symbol={WINZ25}")
+        clock.advance(1)
+        push_tick(fake_client, price=Decimal(11))
+        unmarked = http.get(f"/v1/ticks/latest?symbol={WINZ25}")
+
+    assert [row["aggressor"] for row in marked.json()] == ["SELL"]
+    assert [row["aggressor"] for row in unmarked.json()] == [None]
 
 
 _SESSION_OPEN_MS = 1_700_060_400_000

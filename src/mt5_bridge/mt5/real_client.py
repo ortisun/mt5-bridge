@@ -54,6 +54,7 @@ from mt5_bridge.mt5.models import (
     TerminalAttachment,
     TerminalInfo,
     Tick,
+    TickAggressor,
     Timeframe,
     TimeInForce,
 )
@@ -156,6 +157,20 @@ _TRADE_MODE: dict[int, AccountTradeMode] = {
     MetaTrader5.ACCOUNT_TRADE_MODE_CONTEST: AccountTradeMode.CONTEST,
     MetaTrader5.ACCOUNT_TRADE_MODE_REAL: AccountTradeMode.REAL,
 }
+
+
+def _aggressor(flags: int) -> TickAggressor | None:
+    """The side the terminal marks as the taker of a trade tick."""
+    buy = bool(flags & MetaTrader5.TICK_FLAG_BUY)
+    sell = bool(flags & MetaTrader5.TICK_FLAG_SELL)
+    if buy and sell:
+        return TickAggressor.BOTH
+    if buy:
+        return TickAggressor.BUY
+    if sell:
+        return TickAggressor.SELL
+    return None
+
 
 # A market-side entry (BOOK_TYPE_*_MARKET) is depth on the same side as its
 # limit counterpart; the contract only distinguishes BUY from SELL.
@@ -306,6 +321,7 @@ class RealMt5Client:
             ask=_dec(raw.ask),
             last=_dec(raw.last),
             volume=_dec(raw.volume),
+            aggressor=_aggressor(int(raw.flags)),
         )
 
     def copy_bars(
@@ -380,9 +396,13 @@ class RealMt5Client:
         return int(datetime.now(UTC).timestamp())
 
     def copy_ticks(self, symbol: str, date_from_msc: int, count: int) -> tuple[Tick, ...]:
-        # flags=2 is COPY_TICKS_ALL in the real API; kept as a local literal
-        # since it is a wire-protocol constant, not a market/timeframe policy.
-        raw = MetaTrader5.copy_ticks_from(symbol, date_from_msc // 1000, count, 2)
+        # Trade ticks only (COPY_TICKS_TRADE): every tick of the answer is a
+        # deal, with the best bid and ask of that instant when the terminal
+        # has them. Quote changes without a deal (COPY_TICKS_INFO) are not
+        # read.
+        raw = MetaTrader5.copy_ticks_from(
+            symbol, date_from_msc // 1000, count, MetaTrader5.COPY_TICKS_TRADE
+        )
         if raw is None:
             return ()
         ticks: list[Tick] = []
@@ -395,6 +415,7 @@ class RealMt5Client:
                     ask=_dec(float(row["ask"])),  # type: ignore[call-overload]
                     last=_dec(float(row["last"])),  # type: ignore[call-overload]
                     volume=_dec(float(row["volume"])),  # type: ignore[call-overload]
+                    aggressor=_aggressor(int(row["flags"])),  # type: ignore[call-overload]
                 )
             )
         return tuple(ticks)
