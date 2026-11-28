@@ -4,12 +4,18 @@ The bridge is a gateway to one MetaTrader 5 terminal logged in to one broker
 account. These tools call its REST API. The bridge has no strategy: it reads
 the terminal and sends the orders it is told to send.
 
+The operator chooses which tools you are offered. If a tool this guide names
+is missing, you were not given it: say so instead of looking for another way
+to do the same thing.
+
 ## Reading
 
 - Start with `get_health`. If the terminal is not connected, market data and
   orders will fail; say so instead of retrying.
 - Prices, volumes and money are decimal strings (`"128.50"`), in results and
   in arguments. Never convert them to floating point; pass them back exactly.
+- Every tool that returns data declares the schema of its result. A list
+  comes in the structured result under `result`.
 - `get_symbol` gives the rules of one instrument: `tick_size`, `volume_step`,
   `volume_min`, `volume_max`, the allowed filling modes and the trading phase.
   Read it before building an order.

@@ -12,8 +12,8 @@ from fastapi import FastAPI
 from mcp import Client, types
 from mcp.client.streamable_http import streamable_http_client
 
-from mt5_bridge.mcp_adapter.config import AdapterConfig
-from mt5_bridge.mcp_adapter.contract_tools import load_operations
+from mt5_bridge.mcp_adapter.config import AdapterConfig, ToolSet
+from mt5_bridge.mcp_adapter.contract_tools import RESULT_MEMBER, load_operations
 from mt5_bridge.mcp_adapter.server import GUIDE_URI, build_http_app, build_server
 from mt5_bridge.mt5.fake_client import FakeMt5Client
 
@@ -30,18 +30,26 @@ def bridge_http(app: FastAPI) -> httpx2.AsyncClient:
     return httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app), base_url=BRIDGE_URL)
 
 
+# The two eras of the protocol: the initialize handshake (2025-11-25) and the
+# stateless per-request envelope (2026-07-28).
+PROTOCOL_MODES = pytest.mark.parametrize("mode", ["legacy", "2026-07-28"])
+
+
 @asynccontextmanager
-async def agent_and_terminal() -> AsyncGenerator[tuple[Client, FakeMt5Client]]:
+async def agent_and_terminal(
+    tools: ToolSet = ToolSet.ALL, mode: str = "auto"
+) -> AsyncGenerator[tuple[Client, FakeMt5Client]]:
     """An MCP client connected in-process to an adapter in front of a fresh bridge."""
     app, terminal, _state = build_test_app()
+    config = AdapterConfig(bridge_url=BRIDGE_URL, ca_file=None, timeout_seconds=5, tools=tools)
     async with bridge_http(app) as http:
-        async with Client(build_server(CONFIG, http)) as client:
+        async with Client(build_server(config, http), mode=mode) as client:
             yield client, terminal
 
 
 @asynccontextmanager
-async def agent() -> AsyncGenerator[Client]:
-    async with agent_and_terminal() as (client, _terminal):
+async def agent(tools: ToolSet = ToolSet.ALL, mode: str = "auto") -> AsyncGenerator[Client]:
+    async with agent_and_terminal(tools, mode) as (client, _terminal):
         yield client
 
 
@@ -86,7 +94,22 @@ class TestOfferedTools:
         assert submit.read_only_hint is False
         assert submit.destructive_hint is True
         assert submit.idempotent_hint is True
+        assert check.read_only_hint is True
         assert check.destructive_hint is False
+
+    async def test_a_tool_has_a_title_and_the_schema_of_its_result(self) -> None:
+        async with agent() as client:
+            tools = {tool.name: tool for tool in (await client.list_tools()).tools}
+
+        assert tools["list_open_orders"].title == "List open orders"
+        assert tools["get_account"].output_schema is not None
+        assert tools["heartbeat"].output_schema is None
+
+    async def test_the_tool_list_and_the_guide_may_be_cached_by_any_caller(self) -> None:
+        async with agent(mode="2026-07-28") as client:
+            listing = await client.list_tools()
+
+        assert (listing.ttl_ms, listing.cache_scope) == (300_000, "public")
 
     async def test_the_server_gives_instructions_and_a_guide(self) -> None:
         async with agent() as client:
@@ -120,6 +143,120 @@ class TestReading:
         assert payload(symbol)["name"] == PETR4
         assert bars.is_error is False
         assert (payload(bars)["total_pages"], payload(bars)["bars"]) == (1, [])
+
+
+class TestStructuredResults:
+    @PROTOCOL_MODES
+    async def test_an_object_is_the_structured_result_and_the_text_alike(self, mode: str) -> None:
+        async with agent(mode=mode) as client:
+            result = await client.call_tool("get_account", {})
+
+        assert result.structured_content == payload(result)
+        assert result.structured_content["balance"] == "100000.00"
+
+    @PROTOCOL_MODES
+    async def test_a_list_is_wrapped_in_the_structured_result_only(self, mode: str) -> None:
+        async with agent(mode=mode) as client:
+            await client.call_tool("submit_order", order())
+            result = await client.call_tool("list_open_orders", {})
+
+        assert isinstance(payload(result), list)
+        assert result.structured_content == {RESULT_MEMBER: payload(result)}
+        assert result.structured_content[RESULT_MEMBER][0]["client_order_id"] == "agent-1"
+
+    async def test_a_union_result_conforms_to_its_schema(self) -> None:
+        async with agent() as client:
+            await client.call_tool("submit_order", order())
+            result = await client.call_tool(
+                "replace_order",
+                {
+                    **order("agent-2"),
+                    "client_order_id": "agent-1",
+                    "operation_id": "replace-1",
+                    "new_client_order_id": "agent-2",
+                    "price": "29.50",
+                },
+            )
+
+        assert result.is_error is False
+        assert result.structured_content is not None
+        assert result.structured_content["operation_id"] == "replace-1"
+        assert result.structured_content["outcome"] == payload(result)["outcome"]
+
+    async def test_a_tool_without_a_body_has_no_structured_result(self) -> None:
+        async with agent() as client:
+            result = await client.call_tool("heartbeat", {})
+
+        assert result.is_error is False
+        assert result.structured_content is None
+
+    @pytest.mark.parametrize(
+        ("tool", "answer"),
+        [
+            ("submit_order", httpx2.Response(200, text="<html>sign in</html>")),
+            ("submit_order", httpx2.Response(200, json={"status": "ok"})),
+            ("list_open_orders", httpx2.Response(200, json={"orders": []})),
+        ],
+        ids=["not-json", "another-object", "an-object-for-a-list"],
+    )
+    async def test_a_success_the_contract_does_not_describe_is_an_error(
+        self, tool: str, answer: httpx2.Response
+    ) -> None:
+        def portal(request: httpx2.Request) -> httpx2.Response:
+            return answer
+
+        async with httpx2.AsyncClient(
+            transport=httpx2.MockTransport(portal), base_url=BRIDGE_URL
+        ) as http:
+            async with Client(build_server(CONFIG, http)) as client:
+                result = await client.call_tool(tool, order() if tool == "submit_order" else {})
+
+        assert result.is_error is True
+        assert result.structured_content is None
+        assert "the outcome is not known" in text(result)
+
+
+class TestToolSets:
+    async def test_the_reading_set_offers_no_tool_that_reaches_the_market(self) -> None:
+        _version, operations = load_operations()
+        reading = {o.name for o in operations if o.method == "GET"} | {"check_order"}
+
+        async with agent(ToolSet.READ) as client:
+            tools = {tool.name: tool for tool in (await client.list_tools()).tools}
+            instructions = client.instructions
+
+        assert set(tools) == reading
+        assert all(tool.annotations and tool.annotations.read_only_hint for tool in tools.values())
+        assert instructions is not None and "reading tools only" in instructions
+
+    async def test_a_tool_outside_the_set_is_unknown_and_never_reaches_the_bridge(self) -> None:
+        requests: list[httpx2.Request] = []
+
+        def record(request: httpx2.Request) -> httpx2.Response:
+            requests.append(request)
+            return httpx2.Response(500, request=request)
+
+        read_only = AdapterConfig(
+            bridge_url=BRIDGE_URL, ca_file=None, timeout_seconds=5, tools=ToolSet.READ
+        )
+        async with httpx2.AsyncClient(
+            transport=httpx2.MockTransport(record), base_url=BRIDGE_URL
+        ) as http:
+            async with Client(build_server(read_only, http)) as client:
+                result = await client.call_tool("submit_order", order())
+
+        assert result.is_error is True
+        assert text(result) == "unknown tool: submit_order"
+        assert requests == []
+
+    async def test_the_trading_set_leaves_out_the_operator_tools(self) -> None:
+        async with agent(ToolSet.TRADE) as client:
+            names = {tool.name for tool in (await client.list_tools()).tools}
+            instructions = client.instructions
+
+        assert {"submit_order", "cancel_order", "activate_kill_switch"} <= names
+        assert names.isdisjoint({"rearm_kill_switch", "reconcile_order"})
+        assert instructions is not None and "rearm_kill_switch" in instructions
 
 
 class TestErrors:

@@ -22,6 +22,7 @@ dependencies = [
 [project.optional-dependencies]
 mcp = [
     "httpx2==2.16.0",
+    "jsonschema==4.26.0",
     "mcp==2.3.0",
 ]
 
