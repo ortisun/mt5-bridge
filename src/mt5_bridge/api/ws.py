@@ -21,6 +21,7 @@ and the gRPC stream (``api.grpc_api.streaming``) runs the same two functions.
 
 import asyncio
 import json
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any, Protocol
@@ -118,7 +119,7 @@ class ConnectionState:
     last_status_sent: tuple[str, bool] | None = None
     last_phase_sent: dict[str, str] = field(default_factory=_empty_phase_map)
     account_subscribed: bool = False
-    last_account_sent: tuple[str, str, str, str] | None = None
+    last_account_sent: tuple[int, str, str, str, str] | None = None
     positions_subscribed: bool = False
     last_position_keys: dict[int, PositionKey] = field(default_factory=_empty_position_keys)
     last_position_payloads: dict[int, dict[str, object]] = field(
@@ -326,7 +327,7 @@ def _status_envelope(
 
 
 def _account_envelope(
-    *, balance: str, equity: str, margin: str, margin_free: str, seq: int, clock: Clock
+    *, login: int, balance: str, equity: str, margin: str, margin_free: str, seq: int, clock: Clock
 ) -> dict[str, object]:
     now = clock.now_utc()
     envelope = StreamEnvelope(
@@ -339,6 +340,7 @@ def _account_envelope(
         time_basis=TimeBasis.BRIDGE_OBSERVED,
         received_at=now,
         payload={
+            "login": login,
             "balance": balance,
             "equity": equity,
             "margin": margin,
@@ -554,7 +556,10 @@ async def _publish_account(
     if not state.account_subscribed:
         return
     account = await run_on_worker(worker, CommandPriority.MARKET_POLL, lambda c: c.account_info())
+    # The login is part of the snapshot: an account switch publishes the
+    # new account even when its figures equal the old one's.
     snapshot = (
+        account.login,
         str(account.balance),
         str(account.equity),
         str(account.margin),
@@ -562,9 +567,10 @@ async def _publish_account(
     )
     if snapshot == state.last_account_sent:
         return
-    balance, equity, margin, margin_free = snapshot
+    login, balance, equity, margin, margin_free = snapshot
     await sink.send_json(
         _account_envelope(
+            login=login,
             balance=balance,
             equity=equity,
             margin=margin,
@@ -638,7 +644,7 @@ async def publish_once(
 async def run_stream_connection(
     websocket: WebSocket,
     *,
-    account_id: str,
+    account_id: Callable[[], str],
     worker: BridgeWorker,
     sequence_log: SequenceLog,
     kill_switch: KillSwitch,
@@ -673,7 +679,7 @@ async def _serve_connection(
     websocket: WebSocket,
     state: ConnectionState,
     *,
-    account_id: str,
+    account_id: Callable[[], str],
     worker: BridgeWorker,
     sequence_log: SequenceLog,
     kill_switch: KillSwitch,
@@ -684,13 +690,16 @@ async def _serve_connection(
     poll_interval: float,
 ) -> None:
     client = websocket.client
-    peer = StreamPeer(
-        account_id=account_id,
-        host=client.host if client is not None else None,
-        port=client.port if client is not None else None,
-    )
     try:
         while True:
+            # Read on every pass: the bound account moves with an account
+            # switch (core.account_switch), and the actor of a control reply
+            # names the account of the moment.
+            peer = StreamPeer(
+                account_id=account_id(),
+                host=client.host if client is not None else None,
+                port=client.port if client is not None else None,
+            )
             try:
                 raw = await asyncio.wait_for(websocket.receive_json(), timeout=poll_interval)
                 with stream_operation_span(raw):

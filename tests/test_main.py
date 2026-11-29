@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from mt5_bridge.accounts import InMemoryAccountCatalogue
 from mt5_bridge.api.app import create_app
 from mt5_bridge.api.grpc_api.server import GrpcServeOptions
 from mt5_bridge.clock import SystemClock
@@ -298,3 +299,111 @@ def test_an_unusable_grpc_port_stops_startup(port: str) -> None:
 
     with pytest.raises(RuntimeError, match="MT5_BRIDGE_GRPC_PORT"):
         grpc_serve_options(env, serve_options(env))
+
+
+class TestBootWithAnAccountCatalogue:
+    def catalogue(self) -> InMemoryAccountCatalogue:
+        return InMemoryAccountCatalogue(
+            {
+                "main": Mt5Credentials(login=111, password="main-pw", server="Demo"),
+                "other": Mt5Credentials(login=222, password="other-pw", server="Demo"),
+            }
+        )
+
+    def test_the_first_boot_logs_in_to_the_configured_account(self, tmp_path: Path) -> None:
+        result = boot(
+            env(tmp_path, MT5_BRIDGE_ACCOUNT="main"), NO_SECRETS, catalogue=self.catalogue()
+        )
+        try:
+            assert result.state.expected_account_id == "111"
+            assert result.state.active_account.alias == "main"
+            assert result.state.account_switcher is not None
+            assert "main-pw" in result.log_secrets
+        finally:
+            result.state.worker.stop()
+
+    def test_a_restart_stays_on_the_account_last_activated(self, tmp_path: Path) -> None:
+        import asyncio
+
+        catalogue = self.catalogue()
+        first = boot(env(tmp_path, MT5_BRIDGE_ACCOUNT="main"), NO_SECRETS, catalogue=catalogue)
+        try:
+            switcher = first.state.account_switcher
+            assert switcher is not None
+            assert asyncio.run(switcher.activate("other")).switched is True
+        finally:
+            first.state.worker.stop()
+            first.state.journal.db.close()
+
+        second = boot(env(tmp_path, MT5_BRIDGE_ACCOUNT="main"), NO_SECRETS, catalogue=catalogue)
+        try:
+            assert second.state.expected_account_id == "222"
+            assert second.state.equity_tracker.evidence_unavailable_reason is None
+        finally:
+            second.state.worker.stop()
+
+    def test_an_alias_the_catalogue_lacks_refuses_to_boot(self, tmp_path: Path) -> None:
+        with pytest.raises(RuntimeError, match="no account 'nobody'"):
+            boot(env(tmp_path, MT5_BRIDGE_ACCOUNT="nobody"), NO_SECRETS, catalogue=self.catalogue())
+
+    def test_a_first_boot_without_an_account_refuses(self, tmp_path: Path) -> None:
+        with pytest.raises(RuntimeError, match="MT5_BRIDGE_ACCOUNT"):
+            boot(env(tmp_path), NO_SECRETS, catalogue=self.catalogue())
+
+
+class TestSecretBackend:
+    def test_env_is_the_default_and_has_no_catalogue(self) -> None:
+        from mt5_bridge.main import account_catalogue_from_env
+
+        assert account_catalogue_from_env({}) is None
+        assert account_catalogue_from_env({"MT5_BRIDGE_SECRET_BACKEND": "env"}) is None
+
+    def test_openbao_needs_an_address(self) -> None:
+        from mt5_bridge.main import account_catalogue_from_env
+
+        with pytest.raises(RuntimeError, match="MT5_BRIDGE_OPENBAO_ADDR"):
+            account_catalogue_from_env({"MT5_BRIDGE_SECRET_BACKEND": "openbao"})
+
+    def test_openbao_hands_its_token_to_the_log_redaction(self) -> None:
+        from mt5_bridge.main import account_catalogue_from_env
+
+        source = account_catalogue_from_env(
+            {
+                "MT5_BRIDGE_SECRET_BACKEND": "openbao",
+                "MT5_BRIDGE_OPENBAO_ADDR": "https://bao.internal:8200",
+                "MT5_BRIDGE_OPENBAO_TOKEN": "s.bao-token",
+            }
+        )
+
+        assert source is not None
+        assert source.secrets == {"s.bao-token"}
+
+    def test_an_unknown_backend_is_refused(self) -> None:
+        from mt5_bridge.main import account_catalogue_from_env
+
+        with pytest.raises(ValueError, match="vault"):
+            account_catalogue_from_env({"MT5_BRIDGE_SECRET_BACKEND": "vault"})
+
+
+class TestARotatedSecret:
+    def test_a_secret_that_now_names_another_login_refuses_to_boot(self, tmp_path: Path) -> None:
+        catalogue = InMemoryAccountCatalogue(
+            {"main": Mt5Credentials(login=111, password="pw", server="Demo")}
+        )
+        first = boot(env(tmp_path, MT5_BRIDGE_ACCOUNT="main"), NO_SECRETS, catalogue=catalogue)
+        first.state.worker.stop()
+        first.state.journal.db.close()
+        catalogue.accounts["main"] = Mt5Credentials(login=333, password="pw", server="Demo")
+
+        with pytest.raises(RuntimeError, match="MT5_BRIDGE_ACCOUNT_REBIND=main"):
+            boot(env(tmp_path, MT5_BRIDGE_ACCOUNT="main"), NO_SECRETS, catalogue=catalogue)
+
+        accepted = boot(
+            env(tmp_path, MT5_BRIDGE_ACCOUNT="main", MT5_BRIDGE_ACCOUNT_REBIND="main"),
+            NO_SECRETS,
+            catalogue=catalogue,
+        )
+        try:
+            assert accepted.state.expected_account_id == "333"
+        finally:
+            accepted.state.worker.stop()

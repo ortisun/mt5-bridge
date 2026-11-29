@@ -12,8 +12,10 @@ from fastapi import Request
 from opentelemetry.metrics import Meter, NoOpMeter
 from prometheus_client import CollectorRegistry
 
+from mt5_bridge.accounts import ActiveAccount, SecretRegistry
 from mt5_bridge.api.audit import AuditLog
 from mt5_bridge.clock import Clock
+from mt5_bridge.core.account_switch import AccountSwitcher
 from mt5_bridge.core.book_subscriptions import BookSubscriptions
 from mt5_bridge.core.clock_drift import ClockDriftState
 from mt5_bridge.core.daily_loss_baseline import TradingDayPolicy
@@ -63,7 +65,8 @@ class AppState:
     execution_poller: ExecutionPoller
     clock_drift_state: ClockDriftState
     equity_tracker: AccountEquityTracker
-    expected_account_id: str
+    active_account: ActiveAccount
+    """The account the process is bound to now (``mt5_bridge.accounts``)."""
     trading_day_policy: TradingDayPolicy
     terminal_watchdog_state: TerminalWatchdogState
     auction_participation_supported: bool
@@ -85,6 +88,17 @@ class AppState:
     # The meter behind the same registry, for instruments the Port does not
     # cover (api.telemetry: HTTP server metrics); records nothing by default.
     meter: Meter = field(default_factory=lambda: NoOpMeter("mt5_bridge"))
+    # Switches the terminal between the accounts of the operator's catalogue
+    # (core.account_switch); None when no catalogue is configured.
+    account_switcher: AccountSwitcher | None = None
+    # Every literal secret the process holds, for log redaction.
+    secret_registry: SecretRegistry = field(default_factory=SecretRegistry)
+
+    @property
+    def expected_account_id(self) -> str:
+        """The bound account as the audit trail and the OCSF actor name it;
+        it moves with an account switch."""
+        return self.active_account.account_id
 
 
 def get_state(request: Request) -> AppState:

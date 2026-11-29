@@ -128,6 +128,8 @@ forbidden_modules = [
     "mt5_bridge.main",
     "mt5_bridge.settings",
     "mt5_bridge.secrets",
+    "mt5_bridge.accounts",
+    "mt5_bridge.openbao",
 ]
 
 [[tool.importlinter.contracts]]
@@ -140,5 +142,7 @@ source_modules = [
     "mt5_bridge.main",
     "mt5_bridge.settings",
     "mt5_bridge.secrets",
+    "mt5_bridge.accounts",
+    "mt5_bridge.openbao",
 ]
 forbidden_modules = ["mt5_bridge.mcp_adapter", "mcp"]

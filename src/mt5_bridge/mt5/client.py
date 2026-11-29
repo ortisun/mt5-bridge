@@ -55,6 +55,12 @@ class Mt5Client(Protocol):
         """Attach to the already logged-in terminal (``initialize`` without a login)."""
         ...
 
+    def login(self, credentials: Mt5Credentials) -> None:
+        """Log the running terminal in to another account (``login``),
+        keeping the session. Raises ``Mt5ConnectionLost`` when the terminal
+        refuses; the terminal is then on no known account."""
+        ...
+
     def disconnect(self) -> None:
         """Tear down the terminal session (``shutdown``)."""
         ...
@@ -125,9 +131,15 @@ class Mt5Client(Protocol):
         """``order_calc_profit``: the profit of one trade between two prices."""
         ...
 
-    def orders(self) -> tuple[Mt5Order, ...]: ...
+    def orders(self, *, strict: bool = False) -> tuple[Mt5Order, ...]:
+        """The open orders. ``strict`` raises ``Mt5ConnectionLost`` when the
+        terminal could not answer, instead of reading the failure as "none":
+        for a caller that acts on "nothing is open"."""
+        ...
 
-    def positions(self) -> tuple[Mt5Position, ...]: ...
+    def positions(self, *, strict: bool = False) -> tuple[Mt5Position, ...]:
+        """The open positions; ``strict`` as for ``orders``."""
+        ...
 
     def history_orders(self, date_from_epoch: int, date_to_epoch: int) -> tuple[Mt5Order, ...]: ...
 

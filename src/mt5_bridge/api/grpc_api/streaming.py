@@ -128,11 +128,6 @@ class StreamingService(Service, pb_grpc.StreamingServicer):
     ) -> AsyncIterator[pb.StreamEvent]:
         state = self.state
         address = peer_address(context)
-        peer = StreamPeer(
-            account_id=state.expected_account_id,
-            host=address[0] if address is not None else None,
-            port=address[1] if address is not None else None,
-        )
         connection = ConnectionState(book_subscriptions=state.book_subscriptions)
         outbox = _Outbox()
         # ``None`` marks the end of the client's messages (a half-close).
@@ -149,6 +144,12 @@ class StreamingService(Service, pb_grpc.StreamingServicer):
         client_sending = True
         try:
             while True:
+                # The bound account moves with an account switch.
+                peer = StreamPeer(
+                    account_id=state.expected_account_id,
+                    host=address[0] if address is not None else None,
+                    port=address[1] if address is not None else None,
+                )
                 if client_sending:
                     try:
                         request = await asyncio.wait_for(inbox.get(), timeout=self._poll_interval)

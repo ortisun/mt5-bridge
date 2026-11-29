@@ -127,6 +127,8 @@ async def account_info(*, request: Request) -> AccountResponse:
         state.worker, CommandPriority.MARKET_POLL, lambda c: c.account_info()
     )
     return AccountResponse(
+        alias=state.active_account.alias,
+        server=account.server,
         login=account.login,
         balance=account.balance,
         equity=account.equity,

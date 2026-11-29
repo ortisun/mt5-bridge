@@ -9,6 +9,7 @@ selects ``fake`` (default; local development/demo only) or ``real``
 terminal unless explicit credentials are set, see ``resolve_terminal_connection``).
 """
 
+import dataclasses
 import logging
 import os
 import sys
@@ -17,12 +18,19 @@ from dataclasses import dataclass
 from datetime import time, timedelta
 from decimal import Decimal
 
+from mt5_bridge.accounts import (
+    AccountCatalogue,
+    ActiveAccount,
+    SecretRegistry,
+    StoreAccountCatalogue,
+)
 from mt5_bridge.api.app import create_app
 from mt5_bridge.api.app_state import AppState, HealthState
 from mt5_bridge.api.audit import AuditLog
 from mt5_bridge.api.grpc_api.server import GrpcServeOptions
 from mt5_bridge.clock import Clock, SystemClock
 from mt5_bridge.core import ocsf
+from mt5_bridge.core.account_switch import AccountSwitcher, ActiveAccountStore
 from mt5_bridge.core.book_subscriptions import BookSubscriptions
 from mt5_bridge.core.clock_drift import ClockDriftState
 from mt5_bridge.core.daily_loss_baseline import DailyLossBaseline, TradingDayPolicy
@@ -58,6 +66,7 @@ from mt5_bridge.mt5.models import (
     TimeInForce,
 )
 from mt5_bridge.mt5.terminal_time import ServerWallClock, ServerWallClockTerminal
+from mt5_bridge.openbao import OpenBaoClient, OpenBaoSecretReader, OpenBaoSettings
 from mt5_bridge.secrets import EnvironmentSecretReader, SecretReader, terminal_credentials
 from mt5_bridge.settings import BridgeSettings
 
@@ -162,9 +171,7 @@ def build_mt5_client(*, env: Mapping[str, str], clock: Clock, secrets: SecretRea
     terminal reports as epochs (a proven deviation, ``mt5.terminal_time``);
     unset keeps the documented UTC contract.
     """
-    client = _build_terminal_client(env=env, clock=clock, secrets=secrets)
-    zone = env.get("MT5_BRIDGE_TERMINAL_TIME_ZONE")
-    return ServerWallClockTerminal(client, ServerWallClock(zone)) if zone else client
+    return _wall_clock(env, _build_terminal_client(env=env, clock=clock, secrets=secrets))
 
 
 def terminal_reconnect_for(env: Mapping[str, str], secrets: SecretReader) -> TerminalReconnect:
@@ -181,6 +188,19 @@ def terminal_reconnect_for(env: Mapping[str, str], secrets: SecretReader) -> Ter
     if isinstance(connection, Mt5Credentials):
         return lambda client: client.connect(connection)
     return lambda client: client.attach(connection)
+
+
+def _catalogue_reconnect(active: ActiveAccount) -> TerminalReconnect:
+    """The watchdog logs back in to whichever account is active at the time
+    of the drop, not the one boot started with (``core.account_switch``)."""
+
+    def reconnect(client: Mt5Client) -> None:
+        credentials = active.credentials
+        if credentials is None:  # pragma: no cover - a catalogue binding always has them
+            raise RuntimeError("the active catalogue account has no credentials")
+        client.connect(credentials)
+
+    return reconnect
 
 
 def _build_terminal_client(
@@ -277,10 +297,87 @@ def _load_limits_config(env: Mapping[str, str]) -> LimitsConfig:
     )
 
 
+@dataclass(frozen=True, slots=True)
+class CatalogueSource:
+    """The account catalogue and the literal secrets reaching it needs."""
+
+    catalogue: AccountCatalogue
+    secrets: frozenset[str]
+
+
+def account_catalogue_from_env(env: Mapping[str, str]) -> CatalogueSource | None:
+    """``MT5_BRIDGE_SECRET_BACKEND``: ``env`` (the default) reads one terminal
+    account from environment variables and cannot switch; ``openbao`` reads
+    the accounts from OpenBao (``mt5_bridge.openbao``, ``MT5_BRIDGE_OPENBAO_*``)."""
+    backend = env.get("MT5_BRIDGE_SECRET_BACKEND", "env").strip() or "env"
+    if backend == "env":
+        return None
+    if backend != "openbao":
+        raise ValueError(f"unknown MT5_BRIDGE_SECRET_BACKEND={backend!r}")
+    settings = OpenBaoSettings.from_env(env)
+    if settings is None:
+        raise RuntimeError("MT5_BRIDGE_SECRET_BACKEND=openbao requires MT5_BRIDGE_OPENBAO_ADDR")
+    catalogue = StoreAccountCatalogue(
+        OpenBaoSecretReader(OpenBaoClient(settings)),
+        terminal_path=env.get("MT5_BRIDGE_TERMINAL_PATH"),
+    )
+    return CatalogueSource(catalogue=catalogue, secrets=settings.secrets())
+
+
+def _wall_clock(env: Mapping[str, str], client: Mt5Client) -> Mt5Client:
+    zone = env.get("MT5_BRIDGE_TERMINAL_TIME_ZONE")
+    return ServerWallClockTerminal(client, ServerWallClock(zone)) if zone else client
+
+
+def _catalogue_terminal_client(
+    *,
+    env: Mapping[str, str],
+    clock: Clock,
+    credentials: Mt5Credentials,
+    catalogue: AccountCatalogue,
+    position_accounting: PositionAccounting,
+) -> Mt5Client:
+    """Log the terminal in to the catalogue account ``credentials``. The
+    ``fake`` backend registers every catalogue account as a demo account, so
+    switching can be tried without a terminal."""
+    backend = env.get("MT5_BRIDGE_CLIENT_BACKEND", "fake")
+    if backend == "real":
+        if sys.platform != "win32":
+            raise RuntimeError(
+                "MT5_BRIDGE_CLIENT_BACKEND=real requires Windows (sys.platform == 'win32')"
+            )
+        from mt5_bridge.mt5.real_client import RealMt5Client  # noqa: PLC0415 - Windows-only import
+
+        client: Mt5Client = RealMt5Client()
+        client.connect(credentials)
+        return _wall_clock(env, client)
+    if backend != "fake":
+        raise ValueError(f"unknown MT5_BRIDGE_CLIENT_BACKEND={backend!r}")
+    logger.warning(
+        "MT5_BRIDGE_CLIENT_BACKEND=fake: local development/demo data only, never production"
+    )
+
+    def demo(login: int, server: str) -> AccountInfo:
+        return dataclasses.replace(
+            _demo_account(), login=login, server=server, position_accounting=position_accounting
+        )
+
+    fake = FakeMt5Client(
+        symbols=_demo_symbols(), account=demo(credentials.login, credentials.server), clock=clock
+    )
+    for alias in catalogue.aliases():
+        known = catalogue.credentials(alias)
+        if known is not None:
+            fake.add_account(demo(known.login, known.server), password=known.password)
+    fake.connect(credentials)
+    return fake
+
+
 def boot(
     env: Mapping[str, str],
     secrets: SecretReader | None = None,
     observability: Observability | None = None,
+    catalogue: AccountCatalogue | None = None,
 ) -> BootResult:
     """Build every dependency, run boot checks, and return a ready ``AppState``.
 
@@ -289,21 +386,95 @@ def boot(
     ``InMemorySecretReader``; production reads the secret variables).
     ``main()`` passes the ``Observability`` it already installed process-wide;
     without one, boot builds its own, registered nowhere.
+
+    With an account catalogue (``catalogue``, or ``MT5_BRIDGE_SECRET_BACKEND=
+    openbao``) the terminal logs in to the catalogue account the database
+    last bound (``core.account_switch``), or to ``MT5_BRIDGE_ACCOUNT`` on
+    the first boot, and the account can be switched through the API.
     """
     settings = BridgeSettings.from_env(env)
     trading_day_policy = TradingDayPolicy(settings.trading_day_time_zone)
     reader = secrets if secrets is not None else EnvironmentSecretReader(env)
     clock: Clock = SystemClock()
-    client = build_mt5_client(env=env, clock=clock, secrets=reader)
+    secret_registry = SecretRegistry()
+    if catalogue is None:
+        source = account_catalogue_from_env(env)
+        if source is not None:
+            catalogue = source.catalogue
+            secret_registry.add(source.secrets)
+
+    db = BridgeDatabase(settings.db_path)
+    active_store = ActiveAccountStore(db)
+    if catalogue is not None:
+        record = active_store.get()
+        alias = record.alias if record is not None else env.get("MT5_BRIDGE_ACCOUNT", "").strip()
+        if not alias:
+            raise RuntimeError("an account catalogue requires MT5_BRIDGE_ACCOUNT on first boot")
+        bound = catalogue.credentials(alias)
+        if bound is None:
+            raise RuntimeError(f"the account catalogue has no account {alias!r}")
+        if (
+            record is not None
+            and (bound.login, bound.server) != (record.login, record.server)
+            and env.get("MT5_BRIDGE_ACCOUNT_REBIND", "").strip() != alias
+        ):
+            # The secret now names another account than the one the journal,
+            # the positions and the daily-loss baseline belong to: never
+            # follow it silently (plan §114 binding, audit F1).
+            raise RuntimeError(
+                f"the catalogue account {alias!r} now names login {bound.login} on "
+                f"{bound.server!r}, but the bridge was bound to login {record.login} on "
+                f"{record.server!r}; restore the secret, or set "
+                f"MT5_BRIDGE_ACCOUNT_REBIND={alias} once the old account holds nothing"
+            )
+        if record is not None and record.alias != env.get("MT5_BRIDGE_ACCOUNT", record.alias):
+            logger.warning(
+                "booting on account %r, the one last activated; MT5_BRIDGE_ACCOUNT names "
+                "only the first account",
+                alias,
+            )
+        secret_registry.add((bound.password,))
+        client = _catalogue_terminal_client(
+            env=env,
+            clock=clock,
+            credentials=bound,
+            catalogue=catalogue,
+            position_accounting=settings.expected_position_accounting,
+        )
+        expected_login: int | None = bound.login
+        expected_server: str | None = bound.server
+    else:
+        alias = None
+        bound = None
+        client = build_mt5_client(env=env, clock=clock, secrets=reader)
+        expected_login, expected_server = settings.expected_login, settings.expected_server
 
     verify_netting_mode(client, expected=settings.expected_position_accounting)
     verify_account_binding(
         client,
         environment=settings.environment,
-        expected_login=settings.expected_login,
-        expected_server=settings.expected_server,
+        expected_login=expected_login,
+        expected_server=expected_server,
     )
     account = client.account_info()
+    if catalogue is not None and alias is not None and bound is not None:
+        active_store.set(
+            alias=alias, login=account.login, server=account.server, now=clock.now_utc()
+        )
+        active_account = ActiveAccount(
+            login=account.login, server=account.server, alias=alias, credentials=bound
+        )
+    else:
+        connection = (
+            resolve_terminal_connection(env, reader)
+            if env.get("MT5_BRIDGE_CLIENT_BACKEND", "fake") == "real"
+            else None
+        )
+        active_account = ActiveAccount(
+            login=account.login,
+            server=account.server,
+            credentials=connection if isinstance(connection, Mt5Credentials) else None,
+        )
 
     # Telemetry (plan §84, ADR-095): available before anything that records
     # a metric (KillSwitch, OrderService) is constructed. The metrics
@@ -312,7 +483,6 @@ def boot(
     observability = observability or configure_observability(env)
     metrics = observability.metrics
 
-    db = BridgeDatabase(settings.db_path)
     journal = OrderJournal(db)
     sequence_log = SequenceLog(db)
     kill_switch = KillSwitch(db, now=clock.now_utc(), metrics=metrics)
@@ -339,6 +509,7 @@ def boot(
         trading_day_policy=trading_day_policy,
         now=boot_time,
         current_equity=account.equity,
+        new_account_allowed=catalogue is not None,
     )
     if baseline.stale:
         # Never silently reset: a foreign baseline is neither trusted nor
@@ -351,7 +522,11 @@ def boot(
     equity_tracker.record(account.equity, now=boot_time)  # current reading either way
 
     terminal_watchdog_state = TerminalWatchdogState(connected=True)
-    terminal_reconnect = terminal_reconnect_for(env, reader)
+    terminal_reconnect = (
+        terminal_reconnect_for(env, reader)
+        if catalogue is None
+        else _catalogue_reconnect(active_account)
+    )
     order_service = OrderService(
         db=db,
         journal=journal,
@@ -376,7 +551,10 @@ def boot(
         terminal_watchdog_state=terminal_watchdog_state,
         position_accounting=settings.expected_position_accounting,
     )
-    log_secrets = collect_bridge_secrets(terminal_password=_resolve_terminal_password(env, reader))
+    secret_registry.add(
+        collect_bridge_secrets(terminal_password=_resolve_terminal_password(env, reader))
+    )
+    log_secrets = secret_registry.values()
     execution_poller = ExecutionPoller(
         db=db,
         journal=journal,
@@ -408,7 +586,7 @@ def boot(
         execution_poller=execution_poller,
         clock_drift_state=clock_drift_state,
         equity_tracker=equity_tracker,
-        expected_account_id=str(account.login),
+        active_account=active_account,
         trading_day_policy=trading_day_policy,
         terminal_watchdog_state=terminal_watchdog_state,
         auction_participation_supported=settings.auction_participation_supported,
@@ -419,6 +597,26 @@ def boot(
         metrics_registry=observability.registry,
         metrics=metrics,
         meter=observability.meter,
+        account_switcher=None
+        if catalogue is None
+        else AccountSwitcher(
+            catalogue=catalogue,
+            active=active_account,
+            store=active_store,
+            db=db,
+            worker=worker,
+            journal=journal,
+            order_service=order_service,
+            kill_switch=kill_switch,
+            equity_tracker=equity_tracker,
+            trading_day_policy=trading_day_policy,
+            clock=clock,
+            environment=settings.environment,
+            position_accounting=settings.expected_position_accounting,
+            secrets=secret_registry,
+            terminal_watchdog_state=terminal_watchdog_state,
+        ),
+        secret_registry=secret_registry,
     )
     return BootResult(
         state=state,
@@ -447,8 +645,16 @@ def main() -> None:  # pragma: no cover - exercised via boot()/create_app() in t
     observability.install()
     options = serve_options(os.environ)
     result = boot(os.environ, observability=observability)
-    install_log_redaction(secrets=result.log_secrets)
+    redactor = install_log_redaction(secrets=result.log_secrets)
     observability.redact(result.log_secrets)
+
+    # A password first read after boot (an account switched to later) is
+    # hidden from the logs as soon as it is read.
+    def hide(values: frozenset[str]) -> None:
+        redactor.add_secrets(values)
+        observability.redact(values)
+
+    result.state.secret_registry.attach(hide)
     app = create_app(
         result.state,
         start_background_loops_on_startup=True,

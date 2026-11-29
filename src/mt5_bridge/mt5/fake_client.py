@@ -70,6 +70,7 @@ class FakeMt5Client:
     ) -> None:
         self._symbols: dict[str, SymbolInfo] = {symbol.name: symbol for symbol in symbols}
         self._account = account
+        self._accounts: dict[int, tuple[AccountInfo, str]] = {}
         self._clock: Clock = clock or SystemClock()
         self._connected = False
 
@@ -103,6 +104,24 @@ class FakeMt5Client:
     def connect(self, credentials: Mt5Credentials) -> None:
         del credentials  # the fake never checks a password
         self._connected = True
+
+    def login(self, credentials: Mt5Credentials) -> None:
+        """Switch to an account registered with ``add_account``, checking its
+        password and server as the trade server would."""
+        self._ensure_connected()
+        known = self._accounts.get(credentials.login)
+        if (
+            known is None
+            or known[1] != credentials.password
+            or (known[0].server != credentials.server)
+        ):
+            self._last_error = Mt5ErrorInfo(code=-6, description="Authorization failed")
+            raise Mt5ConnectionLost("login failed: mt5_error=(-6, 'Authorization failed')")
+        self._account = known[0]
+
+    def add_account(self, account: AccountInfo, *, password: str) -> None:
+        """Make ``account`` one ``login`` can switch to (test control)."""
+        self._accounts[account.login] = (account, password)
 
     def attach(self, attachment: TerminalAttachment) -> None:
         del attachment  # the fake terminal is always "logged in"
@@ -210,11 +229,15 @@ class FakeMt5Client:
             currency=self._account.currency,
         )
 
-    def orders(self) -> tuple[Mt5Order, ...]:
+    def orders(self, *, strict: bool = False) -> tuple[Mt5Order, ...]:
+        """``strict`` changes nothing here: the fake answers or, when
+        disconnected, raises either way."""
+        del strict
         self._ensure_connected()
         return tuple(o for ticket, o in self._orders.items() if ticket not in self._closed_at)
 
-    def positions(self) -> tuple[Mt5Position, ...]:
+    def positions(self, *, strict: bool = False) -> tuple[Mt5Position, ...]:
+        del strict
         self._ensure_connected()
         return tuple(self._positions.values())
 

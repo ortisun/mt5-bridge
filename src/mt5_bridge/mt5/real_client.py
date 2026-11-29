@@ -306,6 +306,17 @@ class RealMt5Client:
             code, description = MetaTrader5.last_error()
             raise Mt5ConnectionLost(f"initialize failed: mt5_error=({code}, {description!r})")
 
+    def login(self, credentials: Mt5Credentials) -> None:
+        # Another account means other symbols and other depth: forget what
+        # this session selected and subscribed.
+        self._reset_session()
+        ok = MetaTrader5.login(
+            credentials.login, password=credentials.password, server=credentials.server
+        )
+        if not ok:
+            code, description = MetaTrader5.last_error()
+            raise Mt5ConnectionLost(f"login failed: mt5_error=({code}, {description!r})")
+
     def disconnect(self) -> None:
         self._reset_session()
         MetaTrader5.shutdown()
@@ -556,15 +567,20 @@ class RealMt5Client:
         )
         return ProfitEstimate(profit=_dec(profit), currency=self.account_info().currency)
 
-    def orders(self) -> tuple[Mt5Order, ...]:
+    def orders(self, *, strict: bool = False) -> tuple[Mt5Order, ...]:
+        # orders_get answers () when nothing is open and None on a failure.
         raw = MetaTrader5.orders_get()
         if raw is None:
+            if strict:
+                _require(raw, "orders_get")
             return ()
         return tuple(self._convert_order(item) for item in raw if not _is_close_by(item))
 
-    def positions(self) -> tuple[Mt5Position, ...]:
+    def positions(self, *, strict: bool = False) -> tuple[Mt5Position, ...]:
         raw = MetaTrader5.positions_get()
         if raw is None:
+            if strict:
+                _require(raw, "positions_get")
             return ()
         positions: list[Mt5Position] = []
         for item in raw:

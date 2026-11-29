@@ -71,7 +71,20 @@ class TerminalResponse(ApiModel):
     build_date: str | None
 
 
+class AccountEntryResponse(ApiModel):
+    alias: str
+    login: int
+    server: str
+    active: bool
+
+
+class AccountActivationResponse(AccountEntryResponse):
+    switched: bool
+
+
 class AccountResponse(ApiModel):
+    alias: str | None
+    server: str
     login: int
     balance: DecimalStr
     equity: DecimalStr

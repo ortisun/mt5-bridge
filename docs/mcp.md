@@ -124,7 +124,8 @@ fails when this table and the tools differ.
 | --- | --- | --- |
 | `get_health` | `read` | state of the bridge, the terminal and the broker connection; call it first |
 | `get_terminal` | `read` | terminal build, broker, server, whether algo trading is enabled |
-| `get_account` | `read` | balance, equity, margin, currency, position accounting |
+| `get_account` | `read` | balance, equity, margin, currency, position accounting, and which catalogue account is active |
+| `list_accounts` | `read` | the accounts of the operator's catalogue (OpenBao), never a password |
 | `list_symbols` | `read` | the symbols the terminal offers |
 | `get_symbol` | `read` | one symbol's rules: tick size, volume step and limits, filling modes, trading phase |
 | `get_symbol_margin` | `read` | the margin one order would need, from the terminal's calculator; sends nothing |
@@ -150,6 +151,7 @@ fails when this table and the tools differ.
 | `close_position_by` | `trade` | closes a position against an opposite one (hedging accounts), once per `client_order_id` |
 | `rearm_kill_switch` | `all` | returns the kill switch to normal |
 | `reconcile_order` | `all` | settles an order stuck in `UNKNOWN` from the terminal's history |
+| `activate_account` | `all` | logs the terminal in to another account of the operator's catalogue |
 
 ## Access
 
@@ -196,7 +198,7 @@ the one before:
 | --- | --- |
 | `read` | every GET operation and `check_order`: market data, the account, the journal, the history. Nothing reaches the market. |
 | `trade` | adds `submit_order`, `amend_order`, `cancel_order`, `replace_order`, `amend_position`, `close_position_by`, `activate_kill_switch` and `heartbeat` |
-| `all` (default) | adds the operator's tools, `rearm_kill_switch` and `reconcile_order` |
+| `all` (default) | adds the operator's tools, `rearm_kill_switch`, `reconcile_order` and `activate_account` |
 
 A tool outside the set is not listed, and a call to it is answered as an
 unknown tool without reaching the bridge. The server instructions tell the

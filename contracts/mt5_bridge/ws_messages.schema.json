@@ -128,8 +128,12 @@
     },
     "AccountPayload": {
       "type": "object",
-      "required": ["balance", "equity", "margin", "margin_free"],
+      "required": ["login", "balance", "equity", "margin", "margin_free"],
       "properties": {
+        "login": {
+          "type": "integer",
+          "description": "The account the figures are of. A switch to another account (POST /v1/accounts/{alias}/activate) publishes the new one."
+        },
         "balance": { "$ref": "#/$defs/Decimal" },
         "equity": { "$ref": "#/$defs/Decimal" },
         "margin": { "$ref": "#/$defs/Decimal" },

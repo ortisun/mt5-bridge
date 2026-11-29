@@ -93,6 +93,8 @@ class MarketDataService(Service, pb_grpc.MarketDataServicer):
             currency=account.currency,
             position_accounting=convert.POSITION_ACCOUNTING.to_pb(account.position_accounting),
             trade_allowed=account.trade_allowed,
+            alias=state.active_account.alias,
+            server=account.server,
         )
 
     @rpc

@@ -1,6 +1,7 @@
 """Hedging accounts: closing a position by its ticket, close-by, a position's
 protections, FLATTEN by position, and the positions stream channel."""
 
+import dataclasses
 from decimal import Decimal
 from typing import Any
 
@@ -9,6 +10,7 @@ from mt5_bridge.mt5.models import (
     ModifyPositionRequest,
     Mt5RetCode,
     OrderSendResult,
+    OrderSide,
     PositionAccounting,
 )
 
@@ -350,3 +352,112 @@ class TestPositionsChannel:
         for message in (opened, changed, closed):
             assert message["metadata"]["event_code"] == "positions"
             assert_conforms(validator, message)
+
+
+class TestClosingVolumeIsClaimed:
+    def test_a_resting_close_claims_its_volume_from_the_next_close(self) -> None:
+        app, _fake, _state = hedging_app()
+        with TypedTestClient(app) as http:
+            ticket = open_position(http, "o-1", "BUY", "2")
+            resting = http.post(
+                "/v1/orders",
+                json=order("r-1", "SELL", "2", type="LIMIT", price="200", position_ticket=ticket),
+            )
+            second = http.post("/v1/orders", json=order("c-1", "SELL", "1", position_ticket=ticket))
+
+        assert resting.json()["state"] == "ACKNOWLEDGED"
+        assert second.json()["state"] == "REJECTED"
+        assert "do not already close" in second.json()["reason"]
+
+    def test_flatten_is_never_blocked_by_a_resting_close(self) -> None:
+        app, _fake, _state = hedging_app()
+        with TypedTestClient(app) as http:
+            ticket = open_position(http, "o-1", "BUY", "2")
+            http.post(
+                "/v1/orders",
+                json=order("r-1", "SELL", "2", type="LIMIT", price="200", position_ticket=ticket),
+            )
+            http.post("/v1/kill-switch", json={"action": "FLATTEN"})
+            positions = http.get("/v1/positions").json()
+
+        assert positions == []
+
+    def test_a_resting_close_keeps_the_fresh_quote_rule_a_market_close_does_not_need(
+        self,
+    ) -> None:
+        from mt5_bridge.core.limits_guard import LimitsConfig
+
+        app, fake, _state = build_test_app(
+            position_accounting=HEDGING,
+            limits_config=LimitsConfig(
+                symbol_allowlist=None,
+                max_volume_per_order=Decimal(100),
+                max_orders_per_minute=100,
+                max_open_notional=Decimal(300),
+                max_daily_loss=Decimal(10_000_000),
+            ),
+        )
+        quote(fake)
+        with TypedTestClient(app) as http:
+            ticket = open_position(http, "o-1", "BUY", "1")
+            resting = http.post(
+                "/v1/orders",
+                json=order("r-1", "SELL", "1", type="LIMIT", price="200", position_ticket=ticket),
+            )
+
+        # The order in flight is counted as journaled and as estimated (2 x 200),
+        # over the limit of 300; the opening order (2 x 105) was not. A resting
+        # close keeps the rule.
+        assert resting.json()["state"] == "REJECTED"
+        assert "max_open_notional" in resting.json()["reason"]
+
+
+class TestTheLastCheckRunsWithTheSend:
+    def test_a_netting_close_whose_position_closed_meanwhile_is_not_sent(self) -> None:
+        app, fake, _state = build_test_app()
+        quote(fake)
+        original_check = fake.order_check
+        sent: list[str] = []
+
+        def check_then_close_elsewhere(intent: Any) -> Any:
+            result = original_check(intent)
+            if intent.side is OrderSide.SELL and intent.comment != "elsewhere" and not sent:
+                # A stop-out, FLATTEN or another client closes the position
+                # between the first check and the send.
+                sent.append("elsewhere")
+                fake.order_send(dataclasses.replace(intent, comment="elsewhere"))
+            return result
+
+        fake.order_check = check_then_close_elsewhere  # type: ignore[method-assign]
+        with TypedTestClient(app) as http:
+            ticket = open_position(http, "o-1", "BUY")
+            closing = http.post("/v1/orders", json=order("c-1", "SELL", position_ticket=ticket))
+            positions = http.get("/v1/positions").json()
+
+        assert closing.json()["state"] == "REJECTED"
+        assert "is not open" in closing.json()["reason"]
+        assert positions == []  # flat, not reversed to a short
+
+    def test_a_kill_switch_engaged_between_the_checks_and_the_send_stops_the_order(self) -> None:
+        app, fake, state = build_test_app()
+        quote(fake)
+        original_check = fake.order_check
+
+        def check_then_halt(intent: Any) -> Any:
+            from mt5_bridge.core.kill_switch import KillSwitchAction
+
+            state.kill_switch.activate(
+                KillSwitchAction.HALT_NEW_ORDERS, reason="test", now=state.clock.now_utc()
+            )
+            return original_check(intent)
+
+        fake.order_check = check_then_halt  # type: ignore[method-assign]
+        with TypedTestClient(app) as http:
+            response = http.post("/v1/orders", json=order("o-1", "BUY"))
+            positions = http.get("/v1/positions").json()
+
+        assert (response.json()["state"], response.json()["reason"]) == (
+            "REJECTED",
+            "kill switch engaged",
+        )
+        assert positions == []

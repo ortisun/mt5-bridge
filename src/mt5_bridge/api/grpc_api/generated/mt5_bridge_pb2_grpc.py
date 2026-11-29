@@ -641,6 +641,16 @@ class TradingStub:
                 request_serializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.ReconcileOrderRequest.SerializeToString,
                 response_deserializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.Order.FromString,
                 _registered_method=True)
+        self.ListAccounts = channel.unary_unary(
+                '/mt5_bridge.v1.Trading/ListAccounts',
+                request_serializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.ListAccountsRequest.SerializeToString,
+                response_deserializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.ListAccountsResponse.FromString,
+                _registered_method=True)
+        self.ActivateAccount = channel.unary_unary(
+                '/mt5_bridge.v1.Trading/ActivateAccount',
+                request_serializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.ActivateAccountRequest.SerializeToString,
+                response_deserializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.AccountActivation.FromString,
+                _registered_method=True)
 
 
 class TradingServicer:
@@ -757,6 +767,21 @@ class TradingServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def ListAccounts(self, request, context):
+        """The accounts of the operator's catalogue (OpenBao); never a password.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ActivateAccount(self, request, context):
+        """Logs the terminal in to another catalogue account; refused while the
+        current account has open or unconfirmed orders or open positions.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_TradingServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -844,6 +869,16 @@ def add_TradingServicer_to_server(servicer, server):
                     servicer.ReconcileOrder,
                     request_deserializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.ReconcileOrderRequest.FromString,
                     response_serializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.Order.SerializeToString,
+            ),
+            'ListAccounts': grpc.unary_unary_rpc_method_handler(
+                    servicer.ListAccounts,
+                    request_deserializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.ListAccountsRequest.FromString,
+                    response_serializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.ListAccountsResponse.SerializeToString,
+            ),
+            'ActivateAccount': grpc.unary_unary_rpc_method_handler(
+                    servicer.ActivateAccount,
+                    request_deserializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.ActivateAccountRequest.FromString,
+                    response_serializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.AccountActivation.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -1306,6 +1341,60 @@ class Trading:
             '/mt5_bridge.v1.Trading/ReconcileOrder',
             mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.ReconcileOrderRequest.SerializeToString,
             mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.Order.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ListAccounts(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/mt5_bridge.v1.Trading/ListAccounts',
+            mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.ListAccountsRequest.SerializeToString,
+            mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.ListAccountsResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ActivateAccount(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/mt5_bridge.v1.Trading/ActivateAccount',
+            mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.ActivateAccountRequest.SerializeToString,
+            mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.AccountActivation.FromString,
             options,
             channel_credentials,
             insecure,

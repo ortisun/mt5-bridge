@@ -82,7 +82,8 @@ class Access(StrEnum):
     TRADE = "trade"
     """Sends, changes or cancels orders, or stops trading."""
     OPERATOR = "operator"
-    """Undoes a safety control or settles an order by hand: the operator's call."""
+    """Undoes a safety control, settles an order by hand, or moves the bridge to
+    another account: the operator's call."""
 
 
 # The access of every operation that is not a GET; a GET is always READ. An
@@ -100,6 +101,8 @@ TOOL_ACCESS: dict[str, Access] = {
     "heartbeat": Access.TRADE,
     "rearmKillSwitch": Access.OPERATOR,
     "reconcileOrder": Access.OPERATOR,
+    # Every later order goes to the account it activates: the operator's call.
+    "activateAccount": Access.OPERATOR,
 }
 
 

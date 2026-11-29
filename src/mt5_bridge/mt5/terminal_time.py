@@ -108,6 +108,9 @@ class ServerWallClockTerminal:
     def attach(self, attachment: TerminalAttachment) -> None:
         self._inner.attach(attachment)
 
+    def login(self, credentials: Mt5Credentials) -> None:
+        self._inner.login(credentials)
+
     def disconnect(self) -> None:
         self._inner.disconnect()
 
@@ -182,13 +185,13 @@ class ServerWallClockTerminal:
     ) -> ProfitEstimate:
         return self._inner.calc_profit(side, symbol, volume, price_open, price_close)
 
-    def orders(self) -> tuple[Mt5Order, ...]:
-        return tuple(self._order(order) for order in self._inner.orders())
+    def orders(self, *, strict: bool = False) -> tuple[Mt5Order, ...]:
+        return tuple(self._order(order) for order in self._inner.orders(strict=strict))
 
-    def positions(self) -> tuple[Mt5Position, ...]:
+    def positions(self, *, strict: bool = False) -> tuple[Mt5Position, ...]:
         return tuple(
             dataclasses.replace(position, time_open=self._clock.to_utc_seconds(position.time_open))
-            for position in self._inner.positions()
+            for position in self._inner.positions(strict=strict)
         )
 
     def history_orders(self, date_from_epoch: int, date_to_epoch: int) -> tuple[Mt5Order, ...]:

@@ -1,8 +1,8 @@
 # Using the MT5 bridge as an agent
 
 The bridge is a gateway to one MetaTrader 5 terminal logged in to one broker
-account. These tools call its REST API. The bridge has no strategy: it reads
-the terminal and sends the orders it is told to send.
+account at a time. These tools call its REST API. The bridge has no strategy:
+it reads the terminal and sends the orders it is told to send.
 
 The operator chooses which tools you are offered. If a tool this guide names
 is missing, you were not given it: say so instead of looking for another way
@@ -41,7 +41,7 @@ Trading tools act on a real broker account: an order the bridge accepts is
 sent to the market.
 
 - Confirm with the user before `submit_order`, `amend_order`, `cancel_order`,
-  `replace_order`, `amend_position`, `close_position_by`,
+  `replace_order`, `amend_position`, `close_position_by`, `activate_account`,
   `activate_kill_switch` and `rearm_kill_switch`, unless the user already
   gave that exact instruction.
 - Use `check_order` first; it sends nothing to the market.
@@ -72,6 +72,12 @@ sent to the market.
   order to get around it.
 - `activate_kill_switch` only escalates.
   `rearm_kill_switch` is the operator's decision, not yours.
+- `list_accounts` shows the accounts the operator registered; `get_account`
+  says which one is active. `activate_account` logs the terminal in to
+  another one. Never call it unless the user asked for that exact account:
+  every later order goes to it. It is refused while the current account has
+  open or unconfirmed orders or open positions; tell the user, do not close
+  them yourself to make room.
 - `heartbeat` arms the dead-man switch. Once armed, open orders are canceled
   when heartbeats stop. Do not call it unless you will keep calling it.
 

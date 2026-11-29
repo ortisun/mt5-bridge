@@ -676,3 +676,35 @@ class TestHedgingPositions:
 
         assert failed.value.code() is grpc.StatusCode.INVALID_ARGUMENT
         assert [e.field for e in problem_of(failed.value).errors] == ["update_mask"]
+
+
+class TestAccounts:
+    async def test_list_and_activate_mirror_rest(self) -> None:
+        import dataclasses as dc
+
+        from testkit.accounts import FIRST, build_switching_app
+        from testkit.fixtures import default_account
+
+        second = dc.replace(default_account(login=87654321), server="Demo-2")
+        _app, _fake, state, _catalogue = build_switching_app({"second": (second, "pw-2")})
+        async with serve_grpc(state) as channel:
+            stub = pb_grpc.TradingStub(channel)
+            listed = await stub.ListAccounts(pb.ListAccountsRequest())
+            activated = await stub.ActivateAccount(pb.ActivateAccountRequest(alias="second"))
+            account = await pb_grpc.MarketDataStub(channel).GetAccount(pb.GetAccountRequest())
+            with pytest.raises(grpc.aio.AioRpcError) as malformed:
+                await stub.ActivateAccount(pb.ActivateAccountRequest(alias="../x"))
+
+        assert [(a.alias, a.active) for a in listed.accounts] == [(FIRST, True), ("second", False)]
+        assert (activated.account.login, activated.switched) == (87654321, True)
+        assert (account.alias, account.login, account.server) == ("second", 87654321, "Demo-2")
+        assert malformed.value.code() is grpc.StatusCode.INVALID_ARGUMENT
+
+    async def test_without_a_catalogue_it_is_a_failed_precondition(self) -> None:
+        state, _fake = build_test_app_state()
+        async with serve_grpc(state) as channel:
+            with pytest.raises(grpc.aio.AioRpcError) as failed:
+                await pb_grpc.TradingStub(channel).ListAccounts(pb.ListAccountsRequest())
+
+        assert failed.value.code() is grpc.StatusCode.FAILED_PRECONDITION
+        assert problem_of(failed.value).code == "AccountsUnavailable"

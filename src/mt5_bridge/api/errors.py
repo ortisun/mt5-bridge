@@ -23,6 +23,13 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from mt5_bridge.accounts import AccountCatalogueError, InvalidAccountSecret
+from mt5_bridge.core.account_switch import (
+    AccountNotFound,
+    AccountsUnavailable,
+    AccountSwitchBlocked,
+    AccountSwitchRefused,
+)
 from mt5_bridge.core.order_service import (
     ClockDriftExceeded,
     CloseByUnsupported,
@@ -68,6 +75,39 @@ class ProblemType:
 
 SYMBOL_NOT_FOUND = ProblemType("symbol-not-found", "Unknown symbol", 404, "NotFound", "NOT_FOUND")
 ORDER_NOT_FOUND = ProblemType("order-not-found", "Unknown order", 404, "OrderNotFound", "NOT_FOUND")
+ACCOUNT_NOT_FOUND = ProblemType(
+    "account-not-found", "Unknown account", 404, "AccountNotFound", "NOT_FOUND"
+)
+ACCOUNTS_UNAVAILABLE = ProblemType(
+    "accounts-unavailable",
+    "No account catalogue",
+    409,
+    "AccountsUnavailable",
+    "FAILED_PRECONDITION",
+)
+ACCOUNT_SWITCH_BLOCKED = ProblemType(
+    "account-switch-blocked",
+    "The current account cannot be left now",
+    409,
+    "AccountSwitchBlocked",
+    "FAILED_PRECONDITION",
+)
+ACCOUNT_SWITCH_REFUSED = ProblemType(
+    "account-switch-refused",
+    "The account was refused",
+    409,
+    "AccountSwitchRefused",
+    "FAILED_PRECONDITION",
+)
+SECRET_STORE_UNAVAILABLE = ProblemType(
+    "secret-store-unavailable",
+    "Secret store unavailable",
+    503,
+    "SecretStoreUnavailable",
+    "UNAVAILABLE",
+    retryable=True,
+    retry_after_seconds=5,
+)
 POSITION_NOT_FOUND = ProblemType(
     "position-not-found", "Unknown position", 404, "PositionNotFound", "NOT_FOUND"
 )
@@ -141,10 +181,14 @@ CATALOGUE: tuple[ProblemType, ...] = (
     SYMBOL_NOT_FOUND,
     ORDER_NOT_FOUND,
     POSITION_NOT_FOUND,
+    ACCOUNT_NOT_FOUND,
     IDEMPOTENCY_CONFLICT,
     ORDER_STATE_CONFLICT,
     POSITION_STATE_CONFLICT,
     TRADE_REQUEST_REJECTED,
+    ACCOUNTS_UNAVAILABLE,
+    ACCOUNT_SWITCH_BLOCKED,
+    ACCOUNT_SWITCH_REFUSED,
     UNSUPPORTED_VENUE_CAPABILITY,
     PAYLOAD_TOO_LARGE,
     VALIDATION_ERROR,
@@ -152,6 +196,7 @@ CATALOGUE: tuple[ProblemType, ...] = (
     WORKER_UNAVAILABLE,
     TERMINAL_UNAVAILABLE,
     CLOCK_DRIFT_EXCEEDED,
+    SECRET_STORE_UNAVAILABLE,
 )
 
 # Exceptions the service raises, and the problem each one is reported as.
@@ -166,6 +211,12 @@ _EXCEPTION_PROBLEMS: tuple[tuple[type[Exception], ProblemType], ...] = (
     (PositionsNotOpposite, POSITION_STATE_CONFLICT),
     (CloseByUnsupported, UNSUPPORTED_VENUE_CAPABILITY),
     (TradeRequestRejected, TRADE_REQUEST_REJECTED),
+    (AccountNotFound, ACCOUNT_NOT_FOUND),
+    (AccountsUnavailable, ACCOUNTS_UNAVAILABLE),
+    (InvalidAccountSecret, ACCOUNTS_UNAVAILABLE),
+    (AccountSwitchBlocked, ACCOUNT_SWITCH_BLOCKED),
+    (AccountSwitchRefused, ACCOUNT_SWITCH_REFUSED),
+    (AccountCatalogueError, SECRET_STORE_UNAVAILABLE),
     (WorkerUnavailable, WORKER_UNAVAILABLE),
     (WorkerQueueSaturated, WORKER_UNAVAILABLE),
     (WorkerStopped, WORKER_UNAVAILABLE),

@@ -17,15 +17,18 @@ Errors: a failed call ends with a gRPC status and the trailing metadata
 entry `mt5-bridge-problem-bin`, a serialized Problem. The problem types
 are the ones of the REST API (docs/errors.md), each with one status:
 
-  NOT_FOUND           symbol-not-found, order-not-found, position-not-found
+  NOT_FOUND           symbol-not-found, order-not-found, position-not-found,
+                      account-not-found
   ALREADY_EXISTS      idempotency-conflict
   FAILED_PRECONDITION order-state-conflict, position-state-conflict,
-                      trade-request-rejected, unsupported-venue-capability
+                      trade-request-rejected, accounts-unavailable,
+                      account-switch-blocked, account-switch-refused,
+                      unsupported-venue-capability
   RESOURCE_EXHAUSTED  payload-too-large
   INVALID_ARGUMENT    validation-error
   INTERNAL            internal-error
   UNAVAILABLE         worker-unavailable, terminal-unavailable,
-                      clock-drift-exceeded
+                      clock-drift-exceeded, secret-store-unavailable
 """
 
 from collections import abc as _abc
@@ -755,6 +758,8 @@ class Account(_message.Message):
     CURRENCY_FIELD_NUMBER: _builtins.int
     POSITION_ACCOUNTING_FIELD_NUMBER: _builtins.int
     TRADE_ALLOWED_FIELD_NUMBER: _builtins.int
+    ALIAS_FIELD_NUMBER: _builtins.int
+    SERVER_FIELD_NUMBER: _builtins.int
     login: _builtins.int
     balance: _builtins.str
     equity: _builtins.str
@@ -763,6 +768,9 @@ class Account(_message.Message):
     currency: _builtins.str
     position_accounting: Global___PositionAccounting.ValueType
     trade_allowed: _builtins.bool
+    alias: _builtins.str
+    """The catalogue alias; absent when the bridge was not bound through a catalogue."""
+    server: _builtins.str
     def __init__(
         self,
         *,
@@ -774,12 +782,16 @@ class Account(_message.Message):
         currency: _builtins.str = ...,
         position_accounting: Global___PositionAccounting.ValueType = ...,
         trade_allowed: _builtins.bool = ...,
+        alias: _builtins.str | None = ...,
+        server: _builtins.str = ...,
     ) -> None: ...
-    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    _HasFieldArgType: _TypeAlias = _typing.Literal["_alias", b"_alias", "alias", b"alias"]  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["balance", b"balance", "currency", b"currency", "equity", b"equity", "login", b"login", "margin", b"margin", "margin_free", b"margin_free", "position_accounting", b"position_accounting", "trade_allowed", b"trade_allowed"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["_alias", b"_alias", "alias", b"alias", "balance", b"balance", "currency", b"currency", "equity", b"equity", "login", b"login", "margin", b"margin", "margin_free", b"margin_free", "position_accounting", b"position_accounting", "server", b"server", "trade_allowed", b"trade_allowed"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
-    def WhichOneof(self, oneof_group: _Never) -> None: ...
+    _WhichOneofReturnType__alias: _TypeAlias = _typing.Literal["alias"]  # noqa: Y015
+    _WhichOneofArgType__alias: _TypeAlias = _typing.Literal["_alias", b"_alias"]  # noqa: Y015
+    def WhichOneof(self, oneof_group: _WhichOneofArgType__alias) -> _WhichOneofReturnType__alias | None: ...
 
 Global___Account: _TypeAlias = Account  # noqa: Y015
 
@@ -3075,10 +3087,13 @@ class AccountPayload(_message.Message):
     EQUITY_FIELD_NUMBER: _builtins.int
     MARGIN_FIELD_NUMBER: _builtins.int
     MARGIN_FREE_FIELD_NUMBER: _builtins.int
+    LOGIN_FIELD_NUMBER: _builtins.int
     balance: _builtins.str
     equity: _builtins.str
     margin: _builtins.str
     margin_free: _builtins.str
+    login: _builtins.int
+    """The account the figures are of; it changes with an account switch."""
     def __init__(
         self,
         *,
@@ -3086,10 +3101,11 @@ class AccountPayload(_message.Message):
         equity: _builtins.str = ...,
         margin: _builtins.str = ...,
         margin_free: _builtins.str = ...,
+        login: _builtins.int = ...,
     ) -> None: ...
     _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["balance", b"balance", "equity", b"equity", "margin", b"margin", "margin_free", b"margin_free"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["balance", b"balance", "equity", b"equity", "login", b"login", "margin", b"margin", "margin_free", b"margin_free"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
     def WhichOneof(self, oneof_group: _Never) -> None: ...
 
@@ -3150,3 +3166,110 @@ class PositionPayload(_message.Message):
     def WhichOneof(self, oneof_group: _WhichOneofArgType__take_profit) -> _WhichOneofReturnType__take_profit | None: ...
 
 Global___PositionPayload: _TypeAlias = PositionPayload  # noqa: Y015
+
+@_typing.final
+class ListAccountsRequest(_message.Message):
+    DESCRIPTOR: _descriptor.Descriptor
+
+    def __init__(
+        self,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___ListAccountsRequest: _TypeAlias = ListAccountsRequest  # noqa: Y015
+
+@_typing.final
+class AccountEntry(_message.Message):
+    DESCRIPTOR: _descriptor.Descriptor
+
+    ALIAS_FIELD_NUMBER: _builtins.int
+    LOGIN_FIELD_NUMBER: _builtins.int
+    SERVER_FIELD_NUMBER: _builtins.int
+    ACTIVE_FIELD_NUMBER: _builtins.int
+    alias: _builtins.str
+    login: _builtins.int
+    server: _builtins.str
+    active: _builtins.bool
+    """True for the account the bridge is bound to."""
+    def __init__(
+        self,
+        *,
+        alias: _builtins.str = ...,
+        login: _builtins.int = ...,
+        server: _builtins.str = ...,
+        active: _builtins.bool = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["active", b"active", "alias", b"alias", "login", b"login", "server", b"server"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___AccountEntry: _TypeAlias = AccountEntry  # noqa: Y015
+
+@_typing.final
+class ListAccountsResponse(_message.Message):
+    DESCRIPTOR: _descriptor.Descriptor
+
+    ACCOUNTS_FIELD_NUMBER: _builtins.int
+    @_builtins.property
+    def accounts(self) -> _containers.RepeatedCompositeFieldContainer[Global___AccountEntry]: ...
+    def __init__(
+        self,
+        *,
+        accounts: _abc.Iterable[Global___AccountEntry] | None = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["accounts", b"accounts"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___ListAccountsResponse: _TypeAlias = ListAccountsResponse  # noqa: Y015
+
+@_typing.final
+class ActivateAccountRequest(_message.Message):
+    DESCRIPTOR: _descriptor.Descriptor
+
+    ALIAS_FIELD_NUMBER: _builtins.int
+    alias: _builtins.str
+    def __init__(
+        self,
+        *,
+        alias: _builtins.str = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["alias", b"alias"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___ActivateAccountRequest: _TypeAlias = ActivateAccountRequest  # noqa: Y015
+
+@_typing.final
+class AccountActivation(_message.Message):
+    DESCRIPTOR: _descriptor.Descriptor
+
+    ACCOUNT_FIELD_NUMBER: _builtins.int
+    SWITCHED_FIELD_NUMBER: _builtins.int
+    switched: _builtins.bool
+    """False when the account was already active and nothing was done."""
+    @_builtins.property
+    def account(self) -> Global___AccountEntry: ...
+    def __init__(
+        self,
+        *,
+        account: Global___AccountEntry | None = ...,
+        switched: _builtins.bool = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _typing.Literal["account", b"account"]  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["account", b"account", "switched", b"switched"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___AccountActivation: _TypeAlias = AccountActivation  # noqa: Y015

@@ -14,15 +14,18 @@
 // entry `mt5-bridge-problem-bin`, a serialized Problem. The problem types
 // are the ones of the REST API (docs/errors.md), each with one status:
 //
-//   NOT_FOUND           symbol-not-found, order-not-found, position-not-found
+//   NOT_FOUND           symbol-not-found, order-not-found, position-not-found,
+//                       account-not-found
 //   ALREADY_EXISTS      idempotency-conflict
 //   FAILED_PRECONDITION order-state-conflict, position-state-conflict,
-//                       trade-request-rejected, unsupported-venue-capability
+//                       trade-request-rejected, accounts-unavailable,
+//                       account-switch-blocked, account-switch-refused,
+//                       unsupported-venue-capability
 //   RESOURCE_EXHAUSTED  payload-too-large
 //   INVALID_ARGUMENT    validation-error
 //   INTERNAL            internal-error
 //   UNAVAILABLE         worker-unavailable, terminal-unavailable,
-//                       clock-drift-exceeded
+//                       clock-drift-exceeded, secret-store-unavailable
 syntax = "proto3";
 
 package mt5_bridge.v1;
@@ -86,6 +89,12 @@ service Trading {
   rpc RearmKillSwitch(RearmKillSwitchRequest) returns (KillSwitchStatus);
   // Re-examines one order in state UNKNOWN against the terminal.
   rpc ReconcileOrder(ReconcileOrderRequest) returns (Order);
+
+  // The accounts of the operator's catalogue (OpenBao); never a password.
+  rpc ListAccounts(ListAccountsRequest) returns (ListAccountsResponse);
+  // Logs the terminal in to another catalogue account; refused while the
+  // current account has open or unconfirmed orders or open positions.
+  rpc ActivateAccount(ActivateAccountRequest) returns (AccountActivation);
 }
 
 // The subscription stream: the gRPC form of the WebSocket endpoint /v1/stream.
@@ -327,6 +336,9 @@ message Account {
   string currency = 6;
   PositionAccounting position_accounting = 7;
   bool trade_allowed = 8;
+  // The catalogue alias; absent when the bridge was not bound through a catalogue.
+  optional string alias = 9;
+  string server = 10;
 }
 
 message ListSymbolsRequest {
@@ -927,6 +939,8 @@ message AccountPayload {
   string equity = 2;
   string margin = 3;
   string margin_free = 4;
+  // The account the figures are of; it changes with an account switch.
+  int64 login = 5;
 }
 
 enum PositionState {
@@ -949,4 +963,28 @@ message PositionPayload {
   string swap = 9;
   string profit = 10;
   PositionState state = 11;
+}
+
+message ListAccountsRequest {}
+
+message AccountEntry {
+  string alias = 1;
+  int64 login = 2;
+  string server = 3;
+  // True for the account the bridge is bound to.
+  bool active = 4;
+}
+
+message ListAccountsResponse {
+  repeated AccountEntry accounts = 1;
+}
+
+message ActivateAccountRequest {
+  string alias = 1;
+}
+
+message AccountActivation {
+  AccountEntry account = 1;
+  // False when the account was already active and nothing was done.
+  bool switched = 2;
 }

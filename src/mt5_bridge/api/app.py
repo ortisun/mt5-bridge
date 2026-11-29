@@ -11,6 +11,7 @@ from mt5_bridge.api.background import start_background_loops
 from mt5_bridge.api.errors import install_error_handlers
 from mt5_bridge.api.grpc_api.server import GrpcServeOptions, start_grpc_server
 from mt5_bridge.api.middleware import MaxBodySizeMiddleware
+from mt5_bridge.api.routes_accounts import router as accounts_router
 from mt5_bridge.api.routes_market import router as market_router
 from mt5_bridge.api.routes_metrics import router as metrics_router
 from mt5_bridge.api.routes_orders import router as orders_router
@@ -58,6 +59,7 @@ def create_app(
 
     app.include_router(market_router)
     app.include_router(orders_router)
+    app.include_router(accounts_router)
     app.include_router(metrics_router)
 
     install_error_handlers(app)
@@ -66,7 +68,7 @@ def create_app(
     async def stream(websocket: WebSocket) -> None:
         await run_stream_connection(
             websocket,
-            account_id=state.expected_account_id,
+            account_id=lambda: state.expected_account_id,
             worker=state.worker,
             sequence_log=state.sequence_log,
             kill_switch=state.kill_switch,

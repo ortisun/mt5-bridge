@@ -5,17 +5,20 @@ from typing import Any
 
 from google.protobuf.message import Message
 
+from mt5_bridge.accounts import is_valid_alias
 from mt5_bridge.api.errors import (
     ORDER_NOT_FOUND,
     SYMBOL_NOT_FOUND,
     UNSUPPORTED_VENUE_CAPABILITY,
     ProblemError,
+    problem_for,
 )
 from mt5_bridge.api.grpc_api import convert
 from mt5_bridge.api.grpc_api.calls import Service, invalid_value, record_audit, rpc
 from mt5_bridge.api.grpc_api.generated import mt5_bridge_pb2 as pb
 from mt5_bridge.api.grpc_api.generated import mt5_bridge_pb2_grpc as pb_grpc
 from mt5_bridge.api.grpc_api.telemetry import Context
+from mt5_bridge.api.routes_accounts import switcher_of
 from mt5_bridge.api.run_on_worker import run_on_worker
 from mt5_bridge.core.history_filter import history_filter
 from mt5_bridge.core.kill_switch import KillSwitchAction
@@ -356,6 +359,50 @@ class TradingService(Service, pb_grpc.TradingServicer):
         status = state.kill_switch.rearm(now=state.clock.now_utc())
         self._audit(context, "RearmKillSwitch", None, status.state.value)
         return convert.kill_switch_status(status)
+
+    @rpc
+    async def ListAccounts(
+        self, request: pb.ListAccountsRequest, context: Context
+    ) -> pb.ListAccountsResponse:
+        accounts = await switcher_of(self.state).list_accounts()
+        return pb.ListAccountsResponse(
+            accounts=[
+                pb.AccountEntry(
+                    alias=account.entry.alias,
+                    login=account.entry.login,
+                    server=account.entry.server,
+                    active=account.active,
+                )
+                for account in accounts
+            ]
+        )
+
+    @rpc
+    async def ActivateAccount(
+        self, request: pb.ActivateAccountRequest, context: Context
+    ) -> pb.AccountActivation:
+        if not is_valid_alias(request.alias):
+            raise invalid_value("alias", "must match [A-Za-z0-9._-]{1,64}")
+        try:
+            result = await switcher_of(self.state).activate(request.alias)
+        except Exception as error:
+            # A refused or blocked switch is audited too (plan §112).
+            problem = problem_for(error)
+            outcome = problem.code if problem is not None else "FAILED"
+            self._audit(context, "ActivateAccount", request, outcome)
+            raise
+        self._audit(
+            context, "ActivateAccount", request, "SWITCHED" if result.switched else "ALREADY_ACTIVE"
+        )
+        return pb.AccountActivation(
+            account=pb.AccountEntry(
+                alias=result.entry.alias,
+                login=result.entry.login,
+                server=result.entry.server,
+                active=True,
+            ),
+            switched=result.switched,
+        )
 
     @rpc
     async def ReconcileOrder(self, request: pb.ReconcileOrderRequest, context: Context) -> pb.Order:

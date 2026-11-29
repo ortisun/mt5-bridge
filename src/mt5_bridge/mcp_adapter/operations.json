@@ -153,6 +153,8 @@
       "output_schema": {
         "type": "object",
         "required": [
+          "alias",
+          "server",
           "login",
           "balance",
           "equity",
@@ -163,6 +165,16 @@
           "trade_allowed"
         ],
         "properties": {
+          "alias": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The catalogue alias of the account; null when the bridge was not bound through a catalogue."
+          },
+          "server": {
+            "type": "string"
+          },
           "login": {
             "type": "integer"
           },
@@ -205,6 +217,142 @@
       },
       "wraps_result": false,
       "path_params": [],
+      "query_params": [],
+      "body_params": []
+    },
+    {
+      "name": "list_accounts",
+      "title": "List accounts",
+      "operation_id": "listAccounts",
+      "method": "GET",
+      "path": "/v1/accounts",
+      "access": "read",
+      "description": "The accounts of the operator's catalogue; the active one is marked. The accounts the operator registered in the secret store (OpenBao, MT5_BRIDGE_SECRET_BACKEND=openbao), each with its alias, login and server; never a password. Without a catalogue the answer is accounts-unavailable.",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/AccountEntry"
+            }
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "AccountEntry": {
+            "type": "object",
+            "required": [
+              "alias",
+              "login",
+              "server",
+              "active"
+            ],
+            "properties": {
+              "alias": {
+                "type": "string",
+                "description": "The name of the account in the catalogue."
+              },
+              "login": {
+                "type": "integer"
+              },
+              "server": {
+                "type": "string"
+              },
+              "active": {
+                "type": "boolean",
+                "description": "True for the account the bridge is bound to."
+              }
+            }
+          }
+        }
+      },
+      "wraps_result": true,
+      "path_params": [],
+      "query_params": [],
+      "body_params": []
+    },
+    {
+      "name": "activate_account",
+      "title": "Activate account",
+      "operation_id": "activateAccount",
+      "method": "POST",
+      "path": "/v1/accounts/{alias}/activate",
+      "access": "operator",
+      "description": "Log the terminal in to another account of the catalogue. Binds the bridge to the catalogue account alias. Allowed only when the current account leaves nothing behind: no order the journal still follows (open, RECEIVED or UNKNOWN), no open order and no open position at the terminal, and a kill switch in state NORMAL (account-switch-blocked). New orders are refused while the switch runs. The new account must belong to the deployment's environment, keep its position accounting, and be the login and server of its secret; otherwise the terminal is logged back in to the previous account and the answer is account-switch-refused. The new account keeps its own daily-loss baseline, survives a restart, and is published on the account channel. Activating the active account changes nothing (switched false), so repeating the request is safe. Audited.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "alias": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._-]{1,64}$"
+          }
+        },
+        "required": [
+          "alias"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "allOf": [
+          {
+            "$ref": "#/$defs/AccountEntry"
+          },
+          {
+            "type": "object",
+            "required": [
+              "switched"
+            ],
+            "properties": {
+              "switched": {
+                "type": "boolean",
+                "description": "False when the account was already active and nothing was done."
+              }
+            }
+          }
+        ],
+        "$defs": {
+          "AccountEntry": {
+            "type": "object",
+            "required": [
+              "alias",
+              "login",
+              "server",
+              "active"
+            ],
+            "properties": {
+              "alias": {
+                "type": "string",
+                "description": "The name of the account in the catalogue."
+              },
+              "login": {
+                "type": "integer"
+              },
+              "server": {
+                "type": "string"
+              },
+              "active": {
+                "type": "boolean",
+                "description": "True for the account the bridge is bound to."
+              }
+            }
+          }
+        }
+      },
+      "wraps_result": false,
+      "path_params": [
+        "alias"
+      ],
       "query_params": [],
       "body_params": []
     },
@@ -1371,7 +1519,7 @@
           },
           "position_ticket": {
             "type": "integer",
-            "description": "The position this order closes or reduces. The order must be on the position's symbol, on the opposite side, for at most its volume; otherwise it is journaled as REJECTED with the reason. Such an order only lowers exposure, so the open-notional, daily-loss and fresh-quote rules do not block it; the kill switch does. On a hedging account an order without it opens a new position even when it is opposite to an open one."
+            "description": "The position this order closes or reduces. The order must be on the position's symbol, on the opposite side, for at most the volume other open orders against the position do not already close; otherwise it is journaled as REJECTED with the reason. A MARKET order that fits only lowers exposure, so the open-notional, daily-loss and fresh-quote rules do not block it; a resting one keeps every rule. The kill switch blocks both. On a hedging account an order without it opens a new position even when it is opposite to an open one."
           }
         },
         "required": [
@@ -1639,7 +1787,7 @@
           },
           "position_ticket": {
             "type": "integer",
-            "description": "The position this order closes or reduces. The order must be on the position's symbol, on the opposite side, for at most its volume; otherwise it is journaled as REJECTED with the reason. Such an order only lowers exposure, so the open-notional, daily-loss and fresh-quote rules do not block it; the kill switch does. On a hedging account an order without it opens a new position even when it is opposite to an open one."
+            "description": "The position this order closes or reduces. The order must be on the position's symbol, on the opposite side, for at most the volume other open orders against the position do not already close; otherwise it is journaled as REJECTED with the reason. A MARKET order that fits only lowers exposure, so the open-notional, daily-loss and fresh-quote rules do not block it; a resting one keeps every rule. The kill switch blocks both. On a hedging account an order without it opens a new position even when it is opposite to an open one."
           }
         },
         "required": [

@@ -22,10 +22,11 @@ runbook is [docs/runbook.md](docs/runbook.md).
   or retries of orders.
 - Do not change UTM, start a terminal or place live credentials in code or tests.
 - Credentials come from environment variables set on the machine (`MT5_BRIDGE_LOGIN`,
-  `MT5_BRIDGE_PASSWORD`, `MT5_BRIDGE_SERVER`), never from a file in this repository. The API has
-  no client authentication: access control is the network's job (bind address, guest firewall).
-  Limits, the kill switch and the dead-man switch stay in
-  `core/`, outside any client.
+  `MT5_BRIDGE_PASSWORD`, `MT5_BRIDGE_SERVER`) or from OpenBao, where only the way to reach
+  OpenBao is in the environment (`MT5_BRIDGE_OPENBAO_*`); never from a file in this repository.
+  The API never returns a password. The API has no client authentication: access control is
+  the network's job (bind address, guest firewall). Limits, the kill switch and the dead-man
+  switch stay in `core/`, outside any client.
 - Log lines, audit records and stream messages are OCSF events. Class ids, activity ids and
   attribute names come only from `src/mt5_bridge/core/ocsf.py`; the mapping is in
   [docs/ocsf.md](docs/ocsf.md), and `tests/contracts/` validates what is emitted.

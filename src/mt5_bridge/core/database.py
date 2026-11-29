@@ -100,6 +100,26 @@ CREATE TABLE IF NOT EXISTS daily_loss_baseline (
     baseline_equity TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+-- One trading-day baseline per account (audit F1), since the terminal can be
+-- switched between accounts (core.account_switch). Replaces the single row
+-- of daily_loss_baseline, whose row is copied here once (_migrate).
+CREATE TABLE IF NOT EXISTS daily_loss_baselines (
+    account_id TEXT PRIMARY KEY,
+    trading_day TEXT NOT NULL,
+    baseline_equity TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+-- The catalogue account the process was last bound to (core.account_switch):
+-- what boot logs the terminal in to, so a restart stays on the account the
+-- journal belongs to.
+CREATE TABLE IF NOT EXISTS active_account (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    alias TEXT NOT NULL,
+    login INTEGER NOT NULL,
+    server TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
 """
 
 # Columns added after a table first shipped: (table, column, declaration).
@@ -130,6 +150,7 @@ class BridgeDatabase:
             self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.executescript(_SCHEMA)
             self._add_missing_columns()
+            self._migrate()
         self._restrict_file_permissions(path)
 
     def _add_missing_columns(self) -> None:
@@ -139,6 +160,17 @@ class BridgeDatabase:
             present = {row["name"] for row in self._conn.execute(f"PRAGMA table_info({table})")}
             if column not in present:
                 self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {declaration}")
+
+    def _migrate(self) -> None:
+        """Copy the single daily-loss row of an earlier version into the
+        per-account table, once; the old table is left as it was."""
+        self._conn.execute(
+            "INSERT OR IGNORE INTO daily_loss_baselines "
+            "(account_id, trading_day, baseline_equity, updated_at) "
+            "SELECT account_id, trading_day, baseline_equity, updated_at "
+            "FROM daily_loss_baseline WHERE id = 1 "
+            "AND NOT EXISTS (SELECT 1 FROM daily_loss_baselines)"
+        )
 
     @staticmethod
     def _restrict_file_permissions(path: str) -> None:

@@ -17,15 +17,18 @@ Errors: a failed call ends with a gRPC status and the trailing metadata
 entry `mt5-bridge-problem-bin`, a serialized Problem. The problem types
 are the ones of the REST API (docs/errors.md), each with one status:
 
-  NOT_FOUND           symbol-not-found, order-not-found, position-not-found
+  NOT_FOUND           symbol-not-found, order-not-found, position-not-found,
+                      account-not-found
   ALREADY_EXISTS      idempotency-conflict
   FAILED_PRECONDITION order-state-conflict, position-state-conflict,
-                      trade-request-rejected, unsupported-venue-capability
+                      trade-request-rejected, accounts-unavailable,
+                      account-switch-blocked, account-switch-refused,
+                      unsupported-venue-capability
   RESOURCE_EXHAUSTED  payload-too-large
   INVALID_ARGUMENT    validation-error
   INTERNAL            internal-error
   UNAVAILABLE         worker-unavailable, terminal-unavailable,
-                      clock-drift-exceeded
+                      clock-drift-exceeded, secret-store-unavailable
 """
 
 from collections import abc as _abc
@@ -252,6 +255,12 @@ class TradingStub:
     RearmKillSwitch: _grpc.UnaryUnaryMultiCallable[_mt5_bridge_pb2.RearmKillSwitchRequest, _mt5_bridge_pb2.KillSwitchStatus]
     ReconcileOrder: _grpc.UnaryUnaryMultiCallable[_mt5_bridge_pb2.ReconcileOrderRequest, _mt5_bridge_pb2.Order]
     """Re-examines one order in state UNKNOWN against the terminal."""
+    ListAccounts: _grpc.UnaryUnaryMultiCallable[_mt5_bridge_pb2.ListAccountsRequest, _mt5_bridge_pb2.ListAccountsResponse]
+    """The accounts of the operator's catalogue (OpenBao); never a password."""
+    ActivateAccount: _grpc.UnaryUnaryMultiCallable[_mt5_bridge_pb2.ActivateAccountRequest, _mt5_bridge_pb2.AccountActivation]
+    """Logs the terminal in to another catalogue account; refused while the
+    current account has open or unconfirmed orders or open positions.
+    """
 
 @_typing.type_check_only
 class TradingAsyncStub(TradingStub):
@@ -286,6 +295,12 @@ class TradingAsyncStub(TradingStub):
     RearmKillSwitch: _aio.UnaryUnaryMultiCallable[_mt5_bridge_pb2.RearmKillSwitchRequest, _mt5_bridge_pb2.KillSwitchStatus]  # type: ignore[assignment]
     ReconcileOrder: _aio.UnaryUnaryMultiCallable[_mt5_bridge_pb2.ReconcileOrderRequest, _mt5_bridge_pb2.Order]  # type: ignore[assignment]
     """Re-examines one order in state UNKNOWN against the terminal."""
+    ListAccounts: _aio.UnaryUnaryMultiCallable[_mt5_bridge_pb2.ListAccountsRequest, _mt5_bridge_pb2.ListAccountsResponse]  # type: ignore[assignment]
+    """The accounts of the operator's catalogue (OpenBao); never a password."""
+    ActivateAccount: _aio.UnaryUnaryMultiCallable[_mt5_bridge_pb2.ActivateAccountRequest, _mt5_bridge_pb2.AccountActivation]  # type: ignore[assignment]
+    """Logs the terminal in to another catalogue account; refused while the
+    current account has open or unconfirmed orders or open positions.
+    """
 
 class TradingServicer(metaclass=_abc_1.ABCMeta):
     """Orders, positions, history, the kill switch and the dead-man heartbeat."""
@@ -419,6 +434,24 @@ class TradingServicer(metaclass=_abc_1.ABCMeta):
         context: _ServicerContext,
     ) -> _typing.Union[_mt5_bridge_pb2.Order, _abc.Awaitable[_mt5_bridge_pb2.Order]]:
         """Re-examines one order in state UNKNOWN against the terminal."""
+
+    @_abc_1.abstractmethod
+    def ListAccounts(
+        self,
+        request: _mt5_bridge_pb2.ListAccountsRequest,
+        context: _ServicerContext,
+    ) -> _typing.Union[_mt5_bridge_pb2.ListAccountsResponse, _abc.Awaitable[_mt5_bridge_pb2.ListAccountsResponse]]:
+        """The accounts of the operator's catalogue (OpenBao); never a password."""
+
+    @_abc_1.abstractmethod
+    def ActivateAccount(
+        self,
+        request: _mt5_bridge_pb2.ActivateAccountRequest,
+        context: _ServicerContext,
+    ) -> _typing.Union[_mt5_bridge_pb2.AccountActivation, _abc.Awaitable[_mt5_bridge_pb2.AccountActivation]]:
+        """Logs the terminal in to another catalogue account; refused while the
+        current account has open or unconfirmed orders or open positions.
+        """
 
 def add_TradingServicer_to_server(servicer: TradingServicer, server: _typing.Union[_grpc.Server, _aio.Server]) -> None: ...
 

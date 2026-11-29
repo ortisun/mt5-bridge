@@ -7,6 +7,10 @@ written to the repository or to a log (``core.log_redaction``).
 
 ``SecretReader`` is the seam ``main.boot`` reads through, so a test injects
 an ``InMemorySecretReader`` and never touches the real environment.
+
+With ``MT5_BRIDGE_SECRET_BACKEND=openbao`` the accounts come from OpenBao
+instead (``mt5_bridge.openbao``, ``mt5_bridge.accounts``); these variables
+are then not read.
 """
 
 from collections.abc import Mapping

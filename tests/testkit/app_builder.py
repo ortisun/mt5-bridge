@@ -7,6 +7,7 @@ from decimal import Decimal
 
 from fastapi import FastAPI
 
+from mt5_bridge.accounts import ActiveAccount
 from mt5_bridge.api.app import create_app
 from mt5_bridge.api.app_state import AppState, HealthState
 from mt5_bridge.api.audit import AuditLog
@@ -132,7 +133,7 @@ def build_test_app_state(
         execution_poller=ExecutionPoller(db=db, journal=journal, sequence_log=sequence_log),
         clock_drift_state=clock_drift_state,
         equity_tracker=equity_tracker,
-        expected_account_id=str(account.login),
+        active_account=ActiveAccount(login=account.login, server=account.server),
         trading_day_policy=TradingDayPolicy(settings.trading_day_time_zone),
         terminal_watchdog_state=watchdog_state,
         auction_participation_supported=settings.auction_participation_supported,

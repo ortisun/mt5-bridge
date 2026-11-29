@@ -53,6 +53,26 @@ class AccountEquityTracker:
     def mark_unavailable(self, reason: str) -> None:
         self.evidence_unavailable_reason = reason
 
+    def rebind(
+        self,
+        *,
+        baseline_equity: Decimal | None,
+        current_equity: Decimal,
+        now: datetime,
+        unavailable_reason: str | None = None,
+    ) -> None:
+        """Start over on another account (``core.account_switch``): its own
+        persisted baseline, its own equity. The evidence of the account left
+        behind says nothing about this one, so an earlier
+        ``mark_unavailable`` does not carry over; ``unavailable_reason`` sets
+        it again when this account's baseline is itself unusable."""
+        self.session_start_equity = baseline_equity
+        self.current_equity = current_equity
+        self.last_recorded_at = now
+        self.evidence_unavailable_reason = unavailable_reason
+        if baseline_equity is None:
+            self.session_start_equity = current_equity
+
     def daily_loss(self) -> Decimal:
         if self.session_start_equity is None or self.current_equity is None:
             return Decimal(0)

@@ -347,3 +347,17 @@ def test_close_by_orders_are_left_out_of_the_order_lists(
     )
 
     assert make_client().orders() == ()
+
+
+def test_a_strict_read_does_not_take_a_failure_for_nothing_open(
+    terminal: tuple[ScriptedMt5, Callable[[], Any]],
+) -> None:
+    from mt5_bridge.mt5.errors import Mt5ConnectionLost
+
+    scripted, make_client = terminal
+    scripted.positions = None  # type: ignore[assignment]
+    client = make_client()
+
+    assert client.positions() == ()
+    with pytest.raises(Mt5ConnectionLost, match="positions_get"):
+        client.positions(strict=True)

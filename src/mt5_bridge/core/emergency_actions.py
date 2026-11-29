@@ -60,7 +60,8 @@ def flatten_positions(
     the first. A netting account nets by symbol and needs no name.
     """
     intents: list[NewOrderIntent] = []
-    for position in client.positions():
+    # Strict: a terminal that cannot answer is not a flat account.
+    for position in client.positions(strict=True):
         if position.volume <= 0:
             continue
         symbol = client.symbol_info(position.symbol)
