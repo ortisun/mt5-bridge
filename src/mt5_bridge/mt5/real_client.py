@@ -46,6 +46,7 @@ from mt5_bridge.mt5.models import (
     Mt5Order,
     Mt5OrderState,
     Mt5Position,
+    Mt5RetCode,
     NewOrderIntent,
     OrderCheckResult,
     OrderSendResult,
@@ -121,6 +122,17 @@ _TIME_IN_FORCE_TO_MT5: dict[TimeInForce, int] = {
     TimeInForce.GTD_DAY: MetaTrader5.ORDER_TIME_SPECIFIED_DAY,
 }
 _MT5_TO_TIME_IN_FORCE: dict[int, TimeInForce] = {v: k for k, v in _TIME_IN_FORCE_TO_MT5.items()}
+
+
+def _no_order_time(time_in_force: TimeInForce) -> str | None:
+    """Why ``time_in_force`` cannot be sent, or ``None`` when it can. IOC and
+    FOK are MT5 filling modes, not order times: no symbol lists them among
+    its validities, so the bridge answers for the terminal, as it does for
+    any validity a symbol does not accept (the fake terminal's answer)."""
+    if time_in_force in _TIME_IN_FORCE_TO_MT5:
+        return None
+    return f"time in force {time_in_force.value} not supported for this symbol"
+
 
 # The validities a symbol accepts, from its SYMBOL_EXPIRATION_* flags.
 _EXPIRATION_FLAG_TO_TIME_IN_FORCE: dict[int, TimeInForce] = {
@@ -705,6 +717,17 @@ class RealMt5Client:
         return request
 
     def order_check(self, intent: NewOrderIntent) -> OrderCheckResult:
+        refusal = _no_order_time(intent.time_in_force)
+        if refusal is not None:
+            account = self.account_info()
+            return OrderCheckResult(
+                retcode=Mt5RetCode.INVALID,
+                comment=refusal,
+                balance=account.balance,
+                equity=account.equity,
+                margin=account.margin,
+                margin_free=account.margin_free,
+            )
         result = _require(MetaTrader5.order_check(self._build_request(intent)), "order_check")
         return OrderCheckResult(
             retcode=order_check_retcode(result.retcode),
@@ -716,6 +739,17 @@ class RealMt5Client:
         )
 
     def order_send(self, intent: NewOrderIntent) -> OrderSendResult:
+        refusal = _no_order_time(intent.time_in_force)
+        if refusal is not None:
+            # Nothing reached the terminal: a definite refusal, never UNKNOWN.
+            return OrderSendResult(
+                retcode=Mt5RetCode.INVALID,
+                order=None,
+                deal=None,
+                volume=Decimal(0),
+                price=Decimal(0),
+                comment=refusal,
+            )
         result = _require(MetaTrader5.order_send(self._build_request(intent)), "order_send")
         return OrderSendResult(
             retcode=trade_retcode(result.retcode, call="order_send"),

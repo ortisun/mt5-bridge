@@ -18,6 +18,7 @@ import pytest
 from mt5_bridge.mt5.models import (
     FillingMode,
     ModifyOrderRequest,
+    Mt5RetCode,
     NewOrderIntent,
     OrderSide,
     OrderType,
@@ -74,6 +75,20 @@ class ScriptedMt5(types.ModuleType):
 
     def orders_get(self) -> tuple[Any, ...]:
         return self.orders
+
+    def account_info(self) -> Any:
+        return types.SimpleNamespace(
+            login=1,
+            balance=1000.0,
+            equity=990.0,
+            margin=10.0,
+            margin_free=980.0,
+            currency="BRL",
+            margin_mode=self.ACCOUNT_MARGIN_MODE_RETAIL_NETTING,
+            trade_allowed=True,
+            server="Demo",
+            trade_mode=self.ACCOUNT_TRADE_MODE_DEMO,
+        )
 
     def last_error(self) -> tuple[int, str]:
         return (-1, "scripted")
@@ -156,6 +171,25 @@ def test_a_deviation_and_a_gtd_day_validity_reach_the_request(
     assert sent["deviation"] == 15
     assert sent["type_time"] == scripted.ORDER_TIME_SPECIFIED_DAY
     assert "stoplimit" not in sent
+
+
+@pytest.mark.parametrize("time_in_force", [TimeInForce.IOC, TimeInForce.FOK])
+def test_a_validity_with_no_order_time_is_refused_without_calling_the_terminal(
+    terminal: tuple[ScriptedMt5, Callable[[], Any]], time_in_force: TimeInForce
+) -> None:
+    # IOC and FOK are MT5 filling modes; there is no ORDER_TIME_* for them.
+    scripted, make_client = terminal
+    client = make_client()
+
+    checked = client.order_check(intent(time_in_force=time_in_force))
+    sent = client.order_send(intent(time_in_force=time_in_force))
+
+    assert scripted.sent == []
+    assert checked.retcode is Mt5RetCode.INVALID
+    assert (checked.balance, checked.margin_free) == (Decimal(1000), Decimal(980))
+    assert sent.retcode is Mt5RetCode.INVALID
+    assert sent.order is None
+    assert time_in_force.value in sent.comment
 
 
 def test_amending_a_stop_limit_order_sends_the_new_limit(
