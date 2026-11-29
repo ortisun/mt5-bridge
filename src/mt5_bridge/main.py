@@ -537,11 +537,12 @@ def boot(
         worker=worker,
         clock=clock,
         magic=settings.magic,
-        limits_state_provider=lambda: compute_limits_state(
+        limits_state_provider=lambda client_order_id: compute_limits_state(
             journal=journal,
             equity_tracker=equity_tracker,
             clock=clock,
             equity_max_age_seconds=settings.equity_max_age_seconds,
+            excluding=client_order_id,
         ),
         clock_drift_state=clock_drift_state,
         clock_drift_threshold_seconds=settings.clock_drift_threshold_seconds,

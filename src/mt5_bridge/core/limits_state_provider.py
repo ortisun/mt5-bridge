@@ -108,8 +108,15 @@ def compute_limits_state(
     clock: Clock,
     window_seconds: int = _DEFAULT_WINDOW_SECONDS,
     equity_max_age_seconds: float | None = None,
+    excluding: str | None = None,
 ) -> LimitsState:
-    """``equity_max_age_seconds`` gates the age-based half of the staleness
+    """``excluding`` is the client_order_id of the order LimitsGuard is
+    deciding. ``OrderService`` journals it as RECEIVED before the check (so a
+    restart still counts it, plan rule 43) and passes its own estimate to the
+    guard: counted here as well, it would be counted twice, both in the open
+    notional and in the orders of the last minute.
+
+    ``equity_max_age_seconds`` gates the age-based half of the staleness
     check (audit F1's "unavailable equity fails closed"): ``None`` (the
     default) disables only that half, not the other, unconditional one — a
     tracker that never recorded anything at all (``session_start_equity`` or
@@ -118,12 +125,14 @@ def compute_limits_state(
     """
     now = clock.now_utc()
     since = now - timedelta(seconds=window_seconds)
-    orders_in_last_minute = journal.count_created_since_no_transaction(since=since)
+    orders_in_last_minute = journal.count_created_since_no_transaction(
+        since=since, excluding=excluding
+    )
     open_notional = sum(
         (
             entry.volume * price
             for entry in journal.list_open_exposure_no_transaction()
-            if (price := _exposure_price(entry)) is not None
+            if entry.client_order_id != excluding and (price := _exposure_price(entry)) is not None
         ),
         start=Decimal(0),
     )

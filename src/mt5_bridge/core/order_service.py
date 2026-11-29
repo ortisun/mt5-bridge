@@ -243,7 +243,7 @@ class OrderService:
         worker: BridgeWorker,
         clock: Clock,
         magic: int,
-        limits_state_provider: Callable[[], LimitsState],
+        limits_state_provider: Callable[[str], LimitsState],
         clock_drift_state: ClockDriftState,
         clock_drift_threshold_seconds: float,
         metrics: Metrics,
@@ -735,7 +735,7 @@ class OrderService:
             symbol=symbol,
             volume=volume,
             estimated_notional=estimated_notional,
-            state=self._limits_state_provider(),
+            state=self._limits_state_provider(client_order_id),
             reduce_only=reduce_only,
         )
         if not decision.approved:
@@ -1509,7 +1509,7 @@ class OrderService:
             symbol=symbol,
             volume=volume,
             estimated_notional=Decimal(0),
-            state=self._limits_state_provider(),
+            state=self._limits_state_provider(client_order_id),
             reduce_only=True,
         )
         if not decision.approved:

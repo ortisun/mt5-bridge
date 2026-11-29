@@ -264,9 +264,15 @@ class OrderJournal:
         row = self.db.fetchone("SELECT * FROM order_journal WHERE ticket = ?", (ticket,))
         return _row_to_entry(row) if row is not None else None
 
-    def count_created_since_no_transaction(self, *, since: datetime) -> int:
+    def count_created_since_no_transaction(
+        self, *, since: datetime, excluding: str | None = None
+    ) -> int:
+        """``excluding`` leaves out one entry: the order being decided, whose
+        RECEIVED row is written before LimitsGuard sees it."""
         row = self.db.fetchone(
-            "SELECT COUNT(*) AS n FROM order_journal WHERE created_at >= ?", (since.isoformat(),)
+            "SELECT COUNT(*) AS n FROM order_journal WHERE created_at >= ? "
+            "AND client_order_id IS NOT ?",
+            (since.isoformat(), excluding),
         )
         return int(row["n"]) if row is not None else 0
 

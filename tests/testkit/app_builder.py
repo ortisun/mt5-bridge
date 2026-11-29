@@ -103,8 +103,8 @@ def build_test_app_state(
         worker=worker,
         clock=clock,
         magic=555,
-        limits_state_provider=lambda: compute_limits_state(
-            journal=journal, equity_tracker=equity_tracker, clock=clock
+        limits_state_provider=lambda client_order_id: compute_limits_state(
+            journal=journal, equity_tracker=equity_tracker, clock=clock, excluding=client_order_id
         ),
         clock_drift_state=clock_drift_state,
         clock_drift_threshold_seconds=2.0,

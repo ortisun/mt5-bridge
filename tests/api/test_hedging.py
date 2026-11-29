@@ -393,7 +393,7 @@ class TestClosingVolumeIsClaimed:
                 symbol_allowlist=None,
                 max_volume_per_order=Decimal(100),
                 max_orders_per_minute=100,
-                max_open_notional=Decimal(300),
+                max_open_notional=Decimal(150),
                 max_daily_loss=Decimal(10_000_000),
             ),
         )
@@ -405,9 +405,8 @@ class TestClosingVolumeIsClaimed:
                 json=order("r-1", "SELL", "1", type="LIMIT", price="200", position_ticket=ticket),
             )
 
-        # The order in flight is counted as journaled and as estimated (2 x 200),
-        # over the limit of 300; the opening order (2 x 105) was not. A resting
-        # close keeps the rule.
+        # The resting close (1 x 200) is over the limit of 150; the opening
+        # order (1 x 105) was not. A resting close keeps the rule.
         assert resting.json()["state"] == "REJECTED"
         assert "max_open_notional" in resting.json()["reason"]
 

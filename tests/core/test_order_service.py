@@ -78,7 +78,7 @@ def make_service(
     *,
     clock: FixedClock | None = None,
     limits_guard: LimitsGuard | None = None,
-    limits_state_provider: Callable[[], LimitsState] | None = None,
+    limits_state_provider: Callable[[str], LimitsState] | None = None,
     clock_drift_state: ClockDriftState | None = None,
     clock_drift_threshold_seconds: float = 2.0,
     terminal_watchdog_state: TerminalWatchdogState | None = None,
@@ -103,7 +103,7 @@ def make_service(
         worker=BridgeWorker(client),
         clock=clock,
         magic=MAGIC,
-        limits_state_provider=limits_state_provider or (lambda: PERMISSIVE_STATE),
+        limits_state_provider=limits_state_provider or (lambda _: PERMISSIVE_STATE),
         clock_drift_state=clock_drift_state or ClockDriftState(drift_seconds=0.0),
         clock_drift_threshold_seconds=clock_drift_threshold_seconds,
         metrics=resolved_metrics,
@@ -450,7 +450,7 @@ class TestUnpricedMarketOrdersAreBounded:
             worker=BridgeWorker(client),
             clock=clock,
             magic=MAGIC,
-            limits_state_provider=lambda: PERMISSIVE_STATE,
+            limits_state_provider=lambda _: PERMISSIVE_STATE,
             clock_drift_state=ClockDriftState(drift_seconds=0.0),
             clock_drift_threshold_seconds=2.0,
             metrics=NullMetrics(),
@@ -1497,7 +1497,7 @@ class TestFlattenIsNeverBlockedByExposureLossOrQuoteRules:
     async def test_flatten_succeeds_when_daily_loss_already_exceeds_the_cap(self) -> None:
         holder: dict[str, LimitsState] = {"state": PERMISSIVE_STATE}
         service, client, _kill_switch = make_service(
-            limits_guard=self._strict_guard(), limits_state_provider=lambda: holder["state"]
+            limits_guard=self._strict_guard(), limits_state_provider=lambda _: holder["state"]
         )
         await self._open_position(service)
         holder["state"] = LimitsState(
@@ -1518,7 +1518,7 @@ class TestFlattenIsNeverBlockedByExposureLossOrQuoteRules:
             open_notional=Decimal(0), daily_loss=Decimal(999_999), orders_in_last_minute=0
         )
         service, client, _kill_switch = make_service(
-            limits_guard=self._strict_guard(), limits_state_provider=lambda: state
+            limits_guard=self._strict_guard(), limits_state_provider=lambda _: state
         )
 
         result = await run_worker(
@@ -1541,7 +1541,7 @@ class TestFlattenIsNeverBlockedByExposureLossOrQuoteRules:
     async def test_flatten_succeeds_when_daily_loss_evidence_is_stale(self) -> None:
         holder: dict[str, LimitsState] = {"state": PERMISSIVE_STATE}
         service, client, _kill_switch = make_service(
-            limits_guard=self._strict_guard(), limits_state_provider=lambda: holder["state"]
+            limits_guard=self._strict_guard(), limits_state_provider=lambda _: holder["state"]
         )
         await self._open_position(service)
         holder["state"] = LimitsState(
@@ -1566,7 +1566,7 @@ class TestFlattenIsNeverBlockedByExposureLossOrQuoteRules:
             daily_loss_evidence_stale=True,
         )
         service, client, _kill_switch = make_service(
-            limits_guard=self._strict_guard(), limits_state_provider=lambda: state
+            limits_guard=self._strict_guard(), limits_state_provider=lambda _: state
         )
 
         result = await run_worker(
@@ -1589,7 +1589,7 @@ class TestFlattenIsNeverBlockedByExposureLossOrQuoteRules:
     async def test_flatten_succeeds_when_open_notional_is_already_above_the_cap(self) -> None:
         holder: dict[str, LimitsState] = {"state": PERMISSIVE_STATE}
         service, client, _kill_switch = make_service(
-            limits_guard=self._strict_guard(), limits_state_provider=lambda: holder["state"]
+            limits_guard=self._strict_guard(), limits_state_provider=lambda _: holder["state"]
         )
         await self._open_position(service)
         holder["state"] = LimitsState(
@@ -1610,7 +1610,7 @@ class TestFlattenIsNeverBlockedByExposureLossOrQuoteRules:
             open_notional=Decimal(999_999), daily_loss=Decimal(0), orders_in_last_minute=0
         )
         service, client, _kill_switch = make_service(
-            limits_guard=self._strict_guard(), limits_state_provider=lambda: state
+            limits_guard=self._strict_guard(), limits_state_provider=lambda _: state
         )
 
         result = await run_worker(
