@@ -10,13 +10,16 @@ touch an untyped request dict; ``real_client.py`` is the one place that
 builds MT5's native request shape from these typed intents.
 """
 
+from decimal import Decimal
 from typing import Protocol
 
 from mt5_bridge.mt5.models import (
     AccountInfo,
     Bar,
     BookLevel,
+    MarginEstimate,
     ModifyOrderRequest,
+    ModifyPositionRequest,
     Mt5Credentials,
     Mt5Deal,
     Mt5ErrorInfo,
@@ -25,10 +28,13 @@ from mt5_bridge.mt5.models import (
     NewOrderIntent,
     OrderCheckResult,
     OrderSendResult,
+    OrderSide,
+    ProfitEstimate,
     SymbolInfo,
     TerminalAttachment,
     TerminalInfo,
     Tick,
+    TickKind,
     Timeframe,
 )
 
@@ -47,6 +53,12 @@ class Mt5Client(Protocol):
 
     def attach(self, attachment: TerminalAttachment) -> None:
         """Attach to the already logged-in terminal (``initialize`` without a login)."""
+        ...
+
+    def login(self, credentials: Mt5Credentials) -> None:
+        """Log the running terminal in to another account (``login``),
+        keeping the session. Raises ``Mt5ConnectionLost`` when the terminal
+        refuses; the terminal is then on no known account."""
         ...
 
     def disconnect(self) -> None:
@@ -82,18 +94,52 @@ class Mt5Client(Protocol):
         (``core/history_paging.py``)."""
         ...
 
-    def copy_ticks(self, symbol: str, date_from_msc: int, count: int) -> tuple[Tick, ...]:
-        """Up to ``count`` ticks from ``date_from_msc`` on, oldest first. The
-        terminal takes the start in whole seconds: with a ``date_from_msc``
-        that is not a whole second, ticks of that second before it may be
-        returned too."""
+    def copy_ticks(
+        self, symbol: str, date_from_msc: int, count: int, kind: TickKind = TickKind.TRADE
+    ) -> tuple[Tick, ...]:
+        """Up to ``count`` ticks of ``kind`` from ``date_from_msc`` on, oldest
+        first. The terminal takes the start in whole seconds: with a
+        ``date_from_msc`` that is not a whole second, ticks of that second
+        before it may be returned too."""
         ...
 
-    def order_book(self, symbol: str) -> tuple[BookLevel, ...] | None: ...
+    def order_book(self, symbol: str) -> tuple[BookLevel, ...] | None:
+        """The depth of ``symbol``. The first read subscribes the terminal to
+        it (``market_book_add``); the subscription lasts until
+        ``release_order_book``."""
+        ...
 
-    def orders(self) -> tuple[Mt5Order, ...]: ...
+    def release_order_book(self, symbol: str) -> None:
+        """End the depth subscription of ``symbol`` (``market_book_release``).
+        Releasing a symbol that is not subscribed does nothing."""
+        ...
 
-    def positions(self) -> tuple[Mt5Position, ...]: ...
+    def calc_margin(
+        self, side: OrderSide, symbol: str, volume: Decimal, price: Decimal
+    ) -> MarginEstimate:
+        """``order_calc_margin``: the margin one order would need. Sends nothing."""
+        ...
+
+    def calc_profit(
+        self,
+        side: OrderSide,
+        symbol: str,
+        volume: Decimal,
+        price_open: Decimal,
+        price_close: Decimal,
+    ) -> ProfitEstimate:
+        """``order_calc_profit``: the profit of one trade between two prices."""
+        ...
+
+    def orders(self, *, strict: bool = False) -> tuple[Mt5Order, ...]:
+        """The open orders. ``strict`` raises ``Mt5ConnectionLost`` when the
+        terminal could not answer, instead of reading the failure as "none":
+        for a caller that acts on "nothing is open"."""
+        ...
+
+    def positions(self, *, strict: bool = False) -> tuple[Mt5Position, ...]:
+        """The open positions; ``strict`` as for ``orders``."""
+        ...
 
     def history_orders(self, date_from_epoch: int, date_to_epoch: int) -> tuple[Mt5Order, ...]: ...
 
@@ -106,5 +152,9 @@ class Mt5Client(Protocol):
     def modify_order(self, request: ModifyOrderRequest) -> OrderSendResult: ...
 
     def cancel_order(self, ticket: int) -> OrderSendResult: ...
+
+    def modify_position(self, request: ModifyPositionRequest) -> OrderSendResult:
+        """Replace the stop loss and take profit of an open position."""
+        ...
 
     def last_error(self) -> Mt5ErrorInfo: ...

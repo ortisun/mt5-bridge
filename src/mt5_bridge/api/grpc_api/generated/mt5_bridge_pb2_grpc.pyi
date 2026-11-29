@@ -17,14 +17,18 @@ Errors: a failed call ends with a gRPC status and the trailing metadata
 entry `mt5-bridge-problem-bin`, a serialized Problem. The problem types
 are the ones of the REST API (docs/errors.md), each with one status:
 
-  NOT_FOUND           symbol-not-found, order-not-found
+  NOT_FOUND           symbol-not-found, order-not-found, position-not-found,
+                      account-not-found
   ALREADY_EXISTS      idempotency-conflict
-  FAILED_PRECONDITION order-state-conflict, unsupported-venue-capability
+  FAILED_PRECONDITION order-state-conflict, position-state-conflict,
+                      trade-request-rejected, accounts-unavailable,
+                      account-switch-blocked, account-switch-refused,
+                      unsupported-venue-capability
   RESOURCE_EXHAUSTED  payload-too-large
   INVALID_ARGUMENT    validation-error
   INTERNAL            internal-error
   UNAVAILABLE         worker-unavailable, terminal-unavailable,
-                      clock-drift-exceeded
+                      clock-drift-exceeded, secret-store-unavailable
 """
 
 from collections import abc as _abc
@@ -77,7 +81,13 @@ class MarketDataStub:
     `next_cursor` until the response has none.
     """
     GetBook: _grpc.UnaryUnaryMultiCallable[_mt5_bridge_pb2.GetBookRequest, _mt5_bridge_pb2.GetBookResponse]
-    """Empty when the terminal has no depth for the symbol."""
+    """Empty when the terminal has no depth for the symbol. The first read
+    subscribes the terminal to the depth and can be empty while the first
+    snapshot arrives.
+    """
+    GetSymbolMargin: _grpc.UnaryUnaryMultiCallable[_mt5_bridge_pb2.GetSymbolMarginRequest, _mt5_bridge_pb2.MarginEstimate]
+    """The terminal's margin and profit calculators; nothing is sent."""
+    GetSymbolProfit: _grpc.UnaryUnaryMultiCallable[_mt5_bridge_pb2.GetSymbolProfitRequest, _mt5_bridge_pb2.ProfitEstimate]
 
 @_typing.type_check_only
 class MarketDataAsyncStub(MarketDataStub):
@@ -104,7 +114,13 @@ class MarketDataAsyncStub(MarketDataStub):
     `next_cursor` until the response has none.
     """
     GetBook: _aio.UnaryUnaryMultiCallable[_mt5_bridge_pb2.GetBookRequest, _mt5_bridge_pb2.GetBookResponse]  # type: ignore[assignment]
-    """Empty when the terminal has no depth for the symbol."""
+    """Empty when the terminal has no depth for the symbol. The first read
+    subscribes the terminal to the depth and can be empty while the first
+    snapshot arrives.
+    """
+    GetSymbolMargin: _aio.UnaryUnaryMultiCallable[_mt5_bridge_pb2.GetSymbolMarginRequest, _mt5_bridge_pb2.MarginEstimate]  # type: ignore[assignment]
+    """The terminal's margin and profit calculators; nothing is sent."""
+    GetSymbolProfit: _aio.UnaryUnaryMultiCallable[_mt5_bridge_pb2.GetSymbolProfitRequest, _mt5_bridge_pb2.ProfitEstimate]  # type: ignore[assignment]
 
 class MarketDataServicer(metaclass=_abc_1.ABCMeta):
     """---------------------------------------------------------------- services
@@ -182,7 +198,25 @@ class MarketDataServicer(metaclass=_abc_1.ABCMeta):
         request: _mt5_bridge_pb2.GetBookRequest,
         context: _ServicerContext,
     ) -> _typing.Union[_mt5_bridge_pb2.GetBookResponse, _abc.Awaitable[_mt5_bridge_pb2.GetBookResponse]]:
-        """Empty when the terminal has no depth for the symbol."""
+        """Empty when the terminal has no depth for the symbol. The first read
+        subscribes the terminal to the depth and can be empty while the first
+        snapshot arrives.
+        """
+
+    @_abc_1.abstractmethod
+    def GetSymbolMargin(
+        self,
+        request: _mt5_bridge_pb2.GetSymbolMarginRequest,
+        context: _ServicerContext,
+    ) -> _typing.Union[_mt5_bridge_pb2.MarginEstimate, _abc.Awaitable[_mt5_bridge_pb2.MarginEstimate]]:
+        """The terminal's margin and profit calculators; nothing is sent."""
+
+    @_abc_1.abstractmethod
+    def GetSymbolProfit(
+        self,
+        request: _mt5_bridge_pb2.GetSymbolProfitRequest,
+        context: _ServicerContext,
+    ) -> _typing.Union[_mt5_bridge_pb2.ProfitEstimate, _abc.Awaitable[_mt5_bridge_pb2.ProfitEstimate]]: ...
 
 def add_MarketDataServicer_to_server(servicer: MarketDataServicer, server: _typing.Union[_grpc.Server, _aio.Server]) -> None: ...
 
@@ -196,6 +230,15 @@ class TradingStub:
     ListOpenOrders: _grpc.UnaryUnaryMultiCallable[_mt5_bridge_pb2.ListOpenOrdersRequest, _mt5_bridge_pb2.ListOrdersResponse]
     GetOrder: _grpc.UnaryUnaryMultiCallable[_mt5_bridge_pb2.GetOrderRequest, _mt5_bridge_pb2.Order]
     ListPositions: _grpc.UnaryUnaryMultiCallable[_mt5_bridge_pb2.ListPositionsRequest, _mt5_bridge_pb2.ListPositionsResponse]
+    GetPosition: _grpc.UnaryUnaryMultiCallable[_mt5_bridge_pb2.GetPositionRequest, _mt5_bridge_pb2.Position]
+    AmendPosition: _grpc.UnaryUnaryMultiCallable[_mt5_bridge_pb2.AmendPositionRequest, _mt5_bridge_pb2.Position]
+    """Sets a position's protections. Allowed in every kill-switch state; a
+    refusal is FAILED_PRECONDITION trade-request-rejected with mt5_retcode.
+    """
+    ClosePositionBy: _grpc.UnaryUnaryMultiCallable[_mt5_bridge_pb2.ClosePositionByRequest, _mt5_bridge_pb2.SubmitOrderResponse]
+    """Hedging accounts: closes a position against an opposite one, journaled
+    as a CLOSE_BY order and idempotent on client_order_id like SubmitOrder.
+    """
     ListHistoryOrders: _grpc.UnaryUnaryMultiCallable[_mt5_bridge_pb2.HistoryRequest, _mt5_bridge_pb2.ListHistoryOrdersResponse]
     ListHistoryDeals: _grpc.UnaryUnaryMultiCallable[_mt5_bridge_pb2.HistoryRequest, _mt5_bridge_pb2.ListHistoryDealsResponse]
     Heartbeat: _grpc.UnaryUnaryMultiCallable[_mt5_bridge_pb2.HeartbeatRequest, _mt5_bridge_pb2.HeartbeatResponse]
@@ -212,6 +255,12 @@ class TradingStub:
     RearmKillSwitch: _grpc.UnaryUnaryMultiCallable[_mt5_bridge_pb2.RearmKillSwitchRequest, _mt5_bridge_pb2.KillSwitchStatus]
     ReconcileOrder: _grpc.UnaryUnaryMultiCallable[_mt5_bridge_pb2.ReconcileOrderRequest, _mt5_bridge_pb2.Order]
     """Re-examines one order in state UNKNOWN against the terminal."""
+    ListAccounts: _grpc.UnaryUnaryMultiCallable[_mt5_bridge_pb2.ListAccountsRequest, _mt5_bridge_pb2.ListAccountsResponse]
+    """The accounts of the operator's catalogue (OpenBao); never a password."""
+    ActivateAccount: _grpc.UnaryUnaryMultiCallable[_mt5_bridge_pb2.ActivateAccountRequest, _mt5_bridge_pb2.AccountActivation]
+    """Logs the terminal in to another catalogue account; refused while the
+    current account has open or unconfirmed orders or open positions.
+    """
 
 @_typing.type_check_only
 class TradingAsyncStub(TradingStub):
@@ -221,6 +270,15 @@ class TradingAsyncStub(TradingStub):
     ListOpenOrders: _aio.UnaryUnaryMultiCallable[_mt5_bridge_pb2.ListOpenOrdersRequest, _mt5_bridge_pb2.ListOrdersResponse]  # type: ignore[assignment]
     GetOrder: _aio.UnaryUnaryMultiCallable[_mt5_bridge_pb2.GetOrderRequest, _mt5_bridge_pb2.Order]  # type: ignore[assignment]
     ListPositions: _aio.UnaryUnaryMultiCallable[_mt5_bridge_pb2.ListPositionsRequest, _mt5_bridge_pb2.ListPositionsResponse]  # type: ignore[assignment]
+    GetPosition: _aio.UnaryUnaryMultiCallable[_mt5_bridge_pb2.GetPositionRequest, _mt5_bridge_pb2.Position]  # type: ignore[assignment]
+    AmendPosition: _aio.UnaryUnaryMultiCallable[_mt5_bridge_pb2.AmendPositionRequest, _mt5_bridge_pb2.Position]  # type: ignore[assignment]
+    """Sets a position's protections. Allowed in every kill-switch state; a
+    refusal is FAILED_PRECONDITION trade-request-rejected with mt5_retcode.
+    """
+    ClosePositionBy: _aio.UnaryUnaryMultiCallable[_mt5_bridge_pb2.ClosePositionByRequest, _mt5_bridge_pb2.SubmitOrderResponse]  # type: ignore[assignment]
+    """Hedging accounts: closes a position against an opposite one, journaled
+    as a CLOSE_BY order and idempotent on client_order_id like SubmitOrder.
+    """
     ListHistoryOrders: _aio.UnaryUnaryMultiCallable[_mt5_bridge_pb2.HistoryRequest, _mt5_bridge_pb2.ListHistoryOrdersResponse]  # type: ignore[assignment]
     ListHistoryDeals: _aio.UnaryUnaryMultiCallable[_mt5_bridge_pb2.HistoryRequest, _mt5_bridge_pb2.ListHistoryDealsResponse]  # type: ignore[assignment]
     Heartbeat: _aio.UnaryUnaryMultiCallable[_mt5_bridge_pb2.HeartbeatRequest, _mt5_bridge_pb2.HeartbeatResponse]  # type: ignore[assignment]
@@ -237,6 +295,12 @@ class TradingAsyncStub(TradingStub):
     RearmKillSwitch: _aio.UnaryUnaryMultiCallable[_mt5_bridge_pb2.RearmKillSwitchRequest, _mt5_bridge_pb2.KillSwitchStatus]  # type: ignore[assignment]
     ReconcileOrder: _aio.UnaryUnaryMultiCallable[_mt5_bridge_pb2.ReconcileOrderRequest, _mt5_bridge_pb2.Order]  # type: ignore[assignment]
     """Re-examines one order in state UNKNOWN against the terminal."""
+    ListAccounts: _aio.UnaryUnaryMultiCallable[_mt5_bridge_pb2.ListAccountsRequest, _mt5_bridge_pb2.ListAccountsResponse]  # type: ignore[assignment]
+    """The accounts of the operator's catalogue (OpenBao); never a password."""
+    ActivateAccount: _aio.UnaryUnaryMultiCallable[_mt5_bridge_pb2.ActivateAccountRequest, _mt5_bridge_pb2.AccountActivation]  # type: ignore[assignment]
+    """Logs the terminal in to another catalogue account; refused while the
+    current account has open or unconfirmed orders or open positions.
+    """
 
 class TradingServicer(metaclass=_abc_1.ABCMeta):
     """Orders, positions, history, the kill switch and the dead-man heartbeat."""
@@ -261,6 +325,33 @@ class TradingServicer(metaclass=_abc_1.ABCMeta):
         request: _mt5_bridge_pb2.ListPositionsRequest,
         context: _ServicerContext,
     ) -> _typing.Union[_mt5_bridge_pb2.ListPositionsResponse, _abc.Awaitable[_mt5_bridge_pb2.ListPositionsResponse]]: ...
+
+    @_abc_1.abstractmethod
+    def GetPosition(
+        self,
+        request: _mt5_bridge_pb2.GetPositionRequest,
+        context: _ServicerContext,
+    ) -> _typing.Union[_mt5_bridge_pb2.Position, _abc.Awaitable[_mt5_bridge_pb2.Position]]: ...
+
+    @_abc_1.abstractmethod
+    def AmendPosition(
+        self,
+        request: _mt5_bridge_pb2.AmendPositionRequest,
+        context: _ServicerContext,
+    ) -> _typing.Union[_mt5_bridge_pb2.Position, _abc.Awaitable[_mt5_bridge_pb2.Position]]:
+        """Sets a position's protections. Allowed in every kill-switch state; a
+        refusal is FAILED_PRECONDITION trade-request-rejected with mt5_retcode.
+        """
+
+    @_abc_1.abstractmethod
+    def ClosePositionBy(
+        self,
+        request: _mt5_bridge_pb2.ClosePositionByRequest,
+        context: _ServicerContext,
+    ) -> _typing.Union[_mt5_bridge_pb2.SubmitOrderResponse, _abc.Awaitable[_mt5_bridge_pb2.SubmitOrderResponse]]:
+        """Hedging accounts: closes a position against an opposite one, journaled
+        as a CLOSE_BY order and idempotent on client_order_id like SubmitOrder.
+        """
 
     @_abc_1.abstractmethod
     def ListHistoryOrders(
@@ -343,6 +434,24 @@ class TradingServicer(metaclass=_abc_1.ABCMeta):
         context: _ServicerContext,
     ) -> _typing.Union[_mt5_bridge_pb2.Order, _abc.Awaitable[_mt5_bridge_pb2.Order]]:
         """Re-examines one order in state UNKNOWN against the terminal."""
+
+    @_abc_1.abstractmethod
+    def ListAccounts(
+        self,
+        request: _mt5_bridge_pb2.ListAccountsRequest,
+        context: _ServicerContext,
+    ) -> _typing.Union[_mt5_bridge_pb2.ListAccountsResponse, _abc.Awaitable[_mt5_bridge_pb2.ListAccountsResponse]]:
+        """The accounts of the operator's catalogue (OpenBao); never a password."""
+
+    @_abc_1.abstractmethod
+    def ActivateAccount(
+        self,
+        request: _mt5_bridge_pb2.ActivateAccountRequest,
+        context: _ServicerContext,
+    ) -> _typing.Union[_mt5_bridge_pb2.AccountActivation, _abc.Awaitable[_mt5_bridge_pb2.AccountActivation]]:
+        """Logs the terminal in to another catalogue account; refused while the
+        current account has open or unconfirmed orders or open positions.
+        """
 
 def add_TradingServicer_to_server(servicer: TradingServicer, server: _typing.Union[_grpc.Server, _aio.Server]) -> None: ...
 

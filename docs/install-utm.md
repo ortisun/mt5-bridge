@@ -139,6 +139,19 @@ itself, set the account, all three variables, in PowerShell in the guest:
 [Environment]::SetEnvironmentVariable('MT5_BRIDGE_SERVER', '<server>', 'User')
 ```
 
+With the accounts in OpenBao instead ([runbook.md](runbook.md#accounts-in-openbao)),
+no broker password is set here: only what reaches OpenBao, a token or an
+AppRole pair.
+
+```powershell
+[Environment]::SetEnvironmentVariable('MT5_BRIDGE_OPENBAO_ROLE_ID', '<role id>', 'User')
+[Environment]::SetEnvironmentVariable('MT5_BRIDGE_OPENBAO_SECRET_ID', '<secret id>', 'User')
+```
+
+and in `bridge.env` (step 7) `MT5_BRIDGE_SECRET_BACKEND=openbao`,
+`MT5_BRIDGE_OPENBAO_ADDR`, `MT5_BRIDGE_OPENBAO_CACERT` and
+`MT5_BRIDGE_ACCOUNT`.
+
 A user variable reaches a process started after it was set: log off and on
 again (or restart the guest) before starting the tasks.
 
@@ -229,7 +242,7 @@ while its Algo Trading button is on: enable it after these reads are right.
 | `application tree not found` | step 4: `app\pyproject.toml` is missing |
 | `uv not found` | uv is not installed for this Windows user |
 | the task runs but nothing listens | `logs\bridge-<date>.log`; a failed boot is logged there and the loop retries every 15 seconds |
-| boot refuses the account | `MT5_BRIDGE_EXPECTED_LOGIN`, `MT5_BRIDGE_EXPECTED_SERVER`, a hedging account, or a non-demo account in `demo` or `paper` |
+| boot refuses the account | `MT5_BRIDGE_EXPECTED_LOGIN`, `MT5_BRIDGE_EXPECTED_SERVER` (or the login and server of the OpenBao secret), an account whose position accounting differs from `MT5_BRIDGE_POSITION_ACCOUNTING`, or a non-demo account in `demo` or `paper` |
 | the host cannot connect | the firewall rule admits only `-HostAddress`; check both addresses |
 | the first book request is empty | expected once after each terminal attach |
 

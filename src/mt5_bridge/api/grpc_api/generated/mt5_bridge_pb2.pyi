@@ -17,18 +17,23 @@ Errors: a failed call ends with a gRPC status and the trailing metadata
 entry `mt5-bridge-problem-bin`, a serialized Problem. The problem types
 are the ones of the REST API (docs/errors.md), each with one status:
 
-  NOT_FOUND           symbol-not-found, order-not-found
+  NOT_FOUND           symbol-not-found, order-not-found, position-not-found,
+                      account-not-found
   ALREADY_EXISTS      idempotency-conflict
-  FAILED_PRECONDITION order-state-conflict, unsupported-venue-capability
+  FAILED_PRECONDITION order-state-conflict, position-state-conflict,
+                      trade-request-rejected, accounts-unavailable,
+                      account-switch-blocked, account-switch-refused,
+                      unsupported-venue-capability
   RESOURCE_EXHAUSTED  payload-too-large
   INVALID_ARGUMENT    validation-error
   INTERNAL            internal-error
   UNAVAILABLE         worker-unavailable, terminal-unavailable,
-                      clock-drift-exceeded
+                      clock-drift-exceeded, secret-store-unavailable
 """
 
 from collections import abc as _abc
 from google.protobuf import descriptor as _descriptor
+from google.protobuf import field_mask_pb2 as _field_mask_pb2
 from google.protobuf import message as _message
 from google.protobuf import timestamp_pb2 as _timestamp_pb2
 from google.protobuf.internal import containers as _containers
@@ -73,6 +78,8 @@ class _OrderTypeEnumTypeWrapper(_enum_type_wrapper._EnumTypeWrapper[_OrderType.V
     ORDER_TYPE_LIMIT: _OrderType.ValueType  # 2
     ORDER_TYPE_STOP: _OrderType.ValueType  # 3
     ORDER_TYPE_STOP_LIMIT: _OrderType.ValueType  # 4
+    ORDER_TYPE_CLOSE_BY: _OrderType.ValueType  # 5
+    """The order a close-by journals; SubmitOrder refuses it."""
 
 class OrderType(_OrderType, metaclass=_OrderTypeEnumTypeWrapper): ...
 
@@ -81,6 +88,8 @@ ORDER_TYPE_MARKET: OrderType.ValueType  # 1
 ORDER_TYPE_LIMIT: OrderType.ValueType  # 2
 ORDER_TYPE_STOP: OrderType.ValueType  # 3
 ORDER_TYPE_STOP_LIMIT: OrderType.ValueType  # 4
+ORDER_TYPE_CLOSE_BY: OrderType.ValueType  # 5
+"""The order a close-by journals; SubmitOrder refuses it."""
 Global___OrderType: _TypeAlias = OrderType  # noqa: Y015
 
 class _TimeInForce:
@@ -95,6 +104,9 @@ class _TimeInForceEnumTypeWrapper(_enum_type_wrapper._EnumTypeWrapper[_TimeInFor
     TIME_IN_FORCE_IOC: _TimeInForce.ValueType  # 3
     TIME_IN_FORCE_FOK: _TimeInForce.ValueType  # 4
     TIME_IN_FORCE_GTD: _TimeInForce.ValueType  # 5
+    """Until `expiration`."""
+    TIME_IN_FORCE_GTD_DAY: _TimeInForce.ValueType  # 6
+    """Until the end of the day `expiration` falls on."""
 
 class TimeInForce(_TimeInForce, metaclass=_TimeInForceEnumTypeWrapper): ...
 
@@ -104,7 +116,34 @@ TIME_IN_FORCE_GTC: TimeInForce.ValueType  # 2
 TIME_IN_FORCE_IOC: TimeInForce.ValueType  # 3
 TIME_IN_FORCE_FOK: TimeInForce.ValueType  # 4
 TIME_IN_FORCE_GTD: TimeInForce.ValueType  # 5
+"""Until `expiration`."""
+TIME_IN_FORCE_GTD_DAY: TimeInForce.ValueType  # 6
+"""Until the end of the day `expiration` falls on."""
 Global___TimeInForce: _TypeAlias = TimeInForce  # noqa: Y015
+
+class _DealEntry:
+    ValueType = _typing.NewType("ValueType", _builtins.int)
+    V: _TypeAlias = ValueType  # noqa: Y015
+
+class _DealEntryEnumTypeWrapper(_enum_type_wrapper._EnumTypeWrapper[_DealEntry.ValueType], _builtins.type):
+    DESCRIPTOR: _descriptor.EnumDescriptor
+    DEAL_ENTRY_UNSPECIFIED: _DealEntry.ValueType  # 0
+    DEAL_ENTRY_IN: _DealEntry.ValueType  # 1
+    DEAL_ENTRY_OUT: _DealEntry.ValueType  # 2
+    DEAL_ENTRY_INOUT: _DealEntry.ValueType  # 3
+    DEAL_ENTRY_OUT_BY: _DealEntry.ValueType  # 4
+
+class DealEntry(_DealEntry, metaclass=_DealEntryEnumTypeWrapper):
+    """IN opens or adds, OUT reduces or closes, INOUT reverses a netting
+    position, OUT_BY closes it against an opposite one.
+    """
+
+DEAL_ENTRY_UNSPECIFIED: DealEntry.ValueType  # 0
+DEAL_ENTRY_IN: DealEntry.ValueType  # 1
+DEAL_ENTRY_OUT: DealEntry.ValueType  # 2
+DEAL_ENTRY_INOUT: DealEntry.ValueType  # 3
+DEAL_ENTRY_OUT_BY: DealEntry.ValueType  # 4
+Global___DealEntry: _TypeAlias = DealEntry  # noqa: Y015
 
 class _FillingMode:
     ValueType = _typing.NewType("ValueType", _builtins.int)
@@ -335,6 +374,10 @@ class _ChannelEnumTypeWrapper(_enum_type_wrapper._EnumTypeWrapper[_Channel.Value
     CHANNEL_EXECUTIONS: _Channel.ValueType  # 4
     CHANNEL_STATUS: _Channel.ValueType  # 5
     CHANNEL_ACCOUNT: _Channel.ValueType  # 6
+    CHANNEL_POSITIONS: _Channel.ValueType  # 7
+    """A position when it opens, when its side, volume, open price or
+    protections change, and when it closes.
+    """
 
 class Channel(_Channel, metaclass=_ChannelEnumTypeWrapper): ...
 
@@ -345,6 +388,10 @@ CHANNEL_BOOK: Channel.ValueType  # 3
 CHANNEL_EXECUTIONS: Channel.ValueType  # 4
 CHANNEL_STATUS: Channel.ValueType  # 5
 CHANNEL_ACCOUNT: Channel.ValueType  # 6
+CHANNEL_POSITIONS: Channel.ValueType  # 7
+"""A position when it opens, when its side, volume, open price or
+protections change, and when it closes.
+"""
 Global___Channel: _TypeAlias = Channel  # noqa: Y015
 
 class _SourceTimeUnit:
@@ -403,6 +450,49 @@ TICK_AGGRESSOR_BUY: TickAggressor.ValueType  # 1
 TICK_AGGRESSOR_SELL: TickAggressor.ValueType  # 2
 TICK_AGGRESSOR_BOTH: TickAggressor.ValueType  # 3
 Global___TickAggressor: _TypeAlias = TickAggressor  # noqa: Y015
+
+class _TickKind:
+    ValueType = _typing.NewType("ValueType", _builtins.int)
+    V: _TypeAlias = ValueType  # noqa: Y015
+
+class _TickKindEnumTypeWrapper(_enum_type_wrapper._EnumTypeWrapper[_TickKind.ValueType], _builtins.type):
+    DESCRIPTOR: _descriptor.EnumDescriptor
+    TICK_KIND_UNSPECIFIED: _TickKind.ValueType  # 0
+    TICK_KIND_TRADE: _TickKind.ValueType  # 1
+    TICK_KIND_INFO: _TickKind.ValueType  # 2
+    TICK_KIND_ALL: _TickKind.ValueType  # 3
+
+class TickKind(_TickKind, metaclass=_TickKindEnumTypeWrapper):
+    """TRADE, the deals; INFO, the changes of the best bid or ask; ALL, both."""
+
+TICK_KIND_UNSPECIFIED: TickKind.ValueType  # 0
+TICK_KIND_TRADE: TickKind.ValueType  # 1
+TICK_KIND_INFO: TickKind.ValueType  # 2
+TICK_KIND_ALL: TickKind.ValueType  # 3
+Global___TickKind: _TypeAlias = TickKind  # noqa: Y015
+
+class _PositionState:
+    ValueType = _typing.NewType("ValueType", _builtins.int)
+    V: _TypeAlias = ValueType  # noqa: Y015
+
+class _PositionStateEnumTypeWrapper(_enum_type_wrapper._EnumTypeWrapper[_PositionState.ValueType], _builtins.type):
+    DESCRIPTOR: _descriptor.EnumDescriptor
+    POSITION_STATE_UNSPECIFIED: _PositionState.ValueType  # 0
+    POSITION_STATE_OPEN: _PositionState.ValueType  # 1
+    POSITION_STATE_CLOSED: _PositionState.ValueType  # 2
+    """The position is gone; the other fields are the last values seen while
+    it was open.
+    """
+
+class PositionState(_PositionState, metaclass=_PositionStateEnumTypeWrapper): ...
+
+POSITION_STATE_UNSPECIFIED: PositionState.ValueType  # 0
+POSITION_STATE_OPEN: PositionState.ValueType  # 1
+POSITION_STATE_CLOSED: PositionState.ValueType  # 2
+"""The position is gone; the other fields are the last values seen while
+it was open.
+"""
+Global___PositionState: _TypeAlias = PositionState  # noqa: Y015
 
 @_typing.final
 class Problem(_message.Message):
@@ -602,11 +692,19 @@ class Terminal(_message.Message):
     BUILD_FIELD_NUMBER: _builtins.int
     NAME_FIELD_NUMBER: _builtins.int
     COMPANY_FIELD_NUMBER: _builtins.int
+    VERSION_FIELD_NUMBER: _builtins.int
+    BUILD_DATE_FIELD_NUMBER: _builtins.int
     connected: _builtins.bool
     algo_trading_enabled: _builtins.bool
     build: _builtins.int
     name: _builtins.str
     company: _builtins.str
+    version: _builtins.int
+    """The terminal's version number (500 for MetaTrader 5); absent when it
+    does not say.
+    """
+    build_date: _builtins.str
+    """The release date of the build as the terminal reports it."""
     def __init__(
         self,
         *,
@@ -615,12 +713,21 @@ class Terminal(_message.Message):
         build: _builtins.int = ...,
         name: _builtins.str = ...,
         company: _builtins.str = ...,
+        version: _builtins.int | None = ...,
+        build_date: _builtins.str | None = ...,
     ) -> None: ...
-    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    _HasFieldArgType: _TypeAlias = _typing.Literal["_build_date", b"_build_date", "_version", b"_version", "build_date", b"build_date", "version", b"version"]  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["algo_trading_enabled", b"algo_trading_enabled", "build", b"build", "company", b"company", "connected", b"connected", "name", b"name"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["_build_date", b"_build_date", "_version", b"_version", "algo_trading_enabled", b"algo_trading_enabled", "build", b"build", "build_date", b"build_date", "company", b"company", "connected", b"connected", "name", b"name", "version", b"version"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
-    def WhichOneof(self, oneof_group: _Never) -> None: ...
+    _WhichOneofReturnType__build_date: _TypeAlias = _typing.Literal["build_date"]  # noqa: Y015
+    _WhichOneofArgType__build_date: _TypeAlias = _typing.Literal["_build_date", b"_build_date"]  # noqa: Y015
+    _WhichOneofReturnType__version: _TypeAlias = _typing.Literal["version"]  # noqa: Y015
+    _WhichOneofArgType__version: _TypeAlias = _typing.Literal["_version", b"_version"]  # noqa: Y015
+    @_typing.overload
+    def WhichOneof(self, oneof_group: _WhichOneofArgType__build_date) -> _WhichOneofReturnType__build_date | None: ...
+    @_typing.overload
+    def WhichOneof(self, oneof_group: _WhichOneofArgType__version) -> _WhichOneofReturnType__version | None: ...
 
 Global___Terminal: _TypeAlias = Terminal  # noqa: Y015
 
@@ -651,6 +758,8 @@ class Account(_message.Message):
     CURRENCY_FIELD_NUMBER: _builtins.int
     POSITION_ACCOUNTING_FIELD_NUMBER: _builtins.int
     TRADE_ALLOWED_FIELD_NUMBER: _builtins.int
+    ALIAS_FIELD_NUMBER: _builtins.int
+    SERVER_FIELD_NUMBER: _builtins.int
     login: _builtins.int
     balance: _builtins.str
     equity: _builtins.str
@@ -659,6 +768,9 @@ class Account(_message.Message):
     currency: _builtins.str
     position_accounting: Global___PositionAccounting.ValueType
     trade_allowed: _builtins.bool
+    alias: _builtins.str
+    """The catalogue alias; absent when the bridge was not bound through a catalogue."""
+    server: _builtins.str
     def __init__(
         self,
         *,
@@ -670,12 +782,16 @@ class Account(_message.Message):
         currency: _builtins.str = ...,
         position_accounting: Global___PositionAccounting.ValueType = ...,
         trade_allowed: _builtins.bool = ...,
+        alias: _builtins.str | None = ...,
+        server: _builtins.str = ...,
     ) -> None: ...
-    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    _HasFieldArgType: _TypeAlias = _typing.Literal["_alias", b"_alias", "alias", b"alias"]  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["balance", b"balance", "currency", b"currency", "equity", b"equity", "login", b"login", "margin", b"margin", "margin_free", b"margin_free", "position_accounting", b"position_accounting", "trade_allowed", b"trade_allowed"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["_alias", b"_alias", "alias", b"alias", "balance", b"balance", "currency", b"currency", "equity", b"equity", "login", b"login", "margin", b"margin", "margin_free", b"margin_free", "position_accounting", b"position_accounting", "server", b"server", "trade_allowed", b"trade_allowed"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
-    def WhichOneof(self, oneof_group: _Never) -> None: ...
+    _WhichOneofReturnType__alias: _TypeAlias = _typing.Literal["alias"]  # noqa: Y015
+    _WhichOneofArgType__alias: _TypeAlias = _typing.Literal["_alias", b"_alias"]  # noqa: Y015
+    def WhichOneof(self, oneof_group: _WhichOneofArgType__alias) -> _WhichOneofReturnType__alias | None: ...
 
 Global___Account: _TypeAlias = Account  # noqa: Y015
 
@@ -1032,6 +1148,7 @@ class ListTicksRequest(_message.Message):
     FROM_TIME_MSC_FIELD_NUMBER: _builtins.int
     TO_TIME_MSC_FIELD_NUMBER: _builtins.int
     CURSOR_FIELD_NUMBER: _builtins.int
+    KIND_FIELD_NUMBER: _builtins.int
     symbol: _builtins.str
     from_time_msc: _builtins.int
     """Start of the range, inclusive, epoch milliseconds."""
@@ -1039,6 +1156,8 @@ class ListTicksRequest(_message.Message):
     """End of the range, exclusive, epoch milliseconds."""
     cursor: _builtins.str
     """The `next_cursor` of the previous page; absent for the first page."""
+    kind: Global___TickKind.ValueType
+    """Which ticks to read; UNSPECIFIED reads TRADE."""
     def __init__(
         self,
         *,
@@ -1046,10 +1165,11 @@ class ListTicksRequest(_message.Message):
         from_time_msc: _builtins.int = ...,
         to_time_msc: _builtins.int = ...,
         cursor: _builtins.str | None = ...,
+        kind: Global___TickKind.ValueType = ...,
     ) -> None: ...
     _HasFieldArgType: _TypeAlias = _typing.Literal["_cursor", b"_cursor", "cursor", b"cursor"]  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["_cursor", b"_cursor", "cursor", b"cursor", "from_time_msc", b"from_time_msc", "symbol", b"symbol", "to_time_msc", b"to_time_msc"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["_cursor", b"_cursor", "cursor", b"cursor", "from_time_msc", b"from_time_msc", "kind", b"kind", "symbol", b"symbol", "to_time_msc", b"to_time_msc"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
     _WhichOneofReturnType__cursor: _TypeAlias = _typing.Literal["cursor"]  # noqa: Y015
     _WhichOneofArgType__cursor: _TypeAlias = _typing.Literal["_cursor", b"_cursor"]  # noqa: Y015
@@ -1066,11 +1186,13 @@ class ListTicksResponse(_message.Message):
     TO_TIME_MSC_FIELD_NUMBER: _builtins.int
     NEXT_CURSOR_FIELD_NUMBER: _builtins.int
     TICKS_FIELD_NUMBER: _builtins.int
+    KIND_FIELD_NUMBER: _builtins.int
     symbol: _builtins.str
     from_time_msc: _builtins.int
     to_time_msc: _builtins.int
     next_cursor: _builtins.str
     """Absent when the range has been read to its end."""
+    kind: Global___TickKind.ValueType
     @_builtins.property
     def ticks(self) -> _containers.RepeatedCompositeFieldContainer[Global___Tick]: ...
     def __init__(
@@ -1081,10 +1203,11 @@ class ListTicksResponse(_message.Message):
         to_time_msc: _builtins.int = ...,
         next_cursor: _builtins.str | None = ...,
         ticks: _abc.Iterable[Global___Tick] | None = ...,
+        kind: Global___TickKind.ValueType = ...,
     ) -> None: ...
     _HasFieldArgType: _TypeAlias = _typing.Literal["_next_cursor", b"_next_cursor", "next_cursor", b"next_cursor"]  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["_next_cursor", b"_next_cursor", "from_time_msc", b"from_time_msc", "next_cursor", b"next_cursor", "symbol", b"symbol", "ticks", b"ticks", "to_time_msc", b"to_time_msc"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["_next_cursor", b"_next_cursor", "from_time_msc", b"from_time_msc", "kind", b"kind", "next_cursor", b"next_cursor", "symbol", b"symbol", "ticks", b"ticks", "to_time_msc", b"to_time_msc"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
     _WhichOneofReturnType__next_cursor: _TypeAlias = _typing.Literal["next_cursor"]  # noqa: Y015
     _WhichOneofArgType__next_cursor: _TypeAlias = _typing.Literal["_next_cursor", b"_next_cursor"]  # noqa: Y015
@@ -1157,6 +1280,140 @@ class GetBookResponse(_message.Message):
 Global___GetBookResponse: _TypeAlias = GetBookResponse  # noqa: Y015
 
 @_typing.final
+class GetSymbolMarginRequest(_message.Message):
+    DESCRIPTOR: _descriptor.Descriptor
+
+    SYMBOL_FIELD_NUMBER: _builtins.int
+    SIDE_FIELD_NUMBER: _builtins.int
+    VOLUME_FIELD_NUMBER: _builtins.int
+    PRICE_FIELD_NUMBER: _builtins.int
+    symbol: _builtins.str
+    side: Global___OrderSide.ValueType
+    volume: _builtins.str
+    """Lots, greater than zero."""
+    price: _builtins.str
+    """The price the order would execute at, greater than zero."""
+    def __init__(
+        self,
+        *,
+        symbol: _builtins.str = ...,
+        side: Global___OrderSide.ValueType = ...,
+        volume: _builtins.str = ...,
+        price: _builtins.str = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["price", b"price", "side", b"side", "symbol", b"symbol", "volume", b"volume"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___GetSymbolMarginRequest: _TypeAlias = GetSymbolMarginRequest  # noqa: Y015
+
+@_typing.final
+class MarginEstimate(_message.Message):
+    DESCRIPTOR: _descriptor.Descriptor
+
+    SYMBOL_FIELD_NUMBER: _builtins.int
+    SIDE_FIELD_NUMBER: _builtins.int
+    VOLUME_FIELD_NUMBER: _builtins.int
+    PRICE_FIELD_NUMBER: _builtins.int
+    MARGIN_FIELD_NUMBER: _builtins.int
+    CURRENCY_FIELD_NUMBER: _builtins.int
+    symbol: _builtins.str
+    side: Global___OrderSide.ValueType
+    volume: _builtins.str
+    price: _builtins.str
+    margin: _builtins.str
+    currency: _builtins.str
+    """The account currency the margin is in."""
+    def __init__(
+        self,
+        *,
+        symbol: _builtins.str = ...,
+        side: Global___OrderSide.ValueType = ...,
+        volume: _builtins.str = ...,
+        price: _builtins.str = ...,
+        margin: _builtins.str = ...,
+        currency: _builtins.str = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["currency", b"currency", "margin", b"margin", "price", b"price", "side", b"side", "symbol", b"symbol", "volume", b"volume"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___MarginEstimate: _TypeAlias = MarginEstimate  # noqa: Y015
+
+@_typing.final
+class GetSymbolProfitRequest(_message.Message):
+    DESCRIPTOR: _descriptor.Descriptor
+
+    SYMBOL_FIELD_NUMBER: _builtins.int
+    SIDE_FIELD_NUMBER: _builtins.int
+    VOLUME_FIELD_NUMBER: _builtins.int
+    PRICE_OPEN_FIELD_NUMBER: _builtins.int
+    PRICE_CLOSE_FIELD_NUMBER: _builtins.int
+    symbol: _builtins.str
+    side: Global___OrderSide.ValueType
+    volume: _builtins.str
+    price_open: _builtins.str
+    price_close: _builtins.str
+    def __init__(
+        self,
+        *,
+        symbol: _builtins.str = ...,
+        side: Global___OrderSide.ValueType = ...,
+        volume: _builtins.str = ...,
+        price_open: _builtins.str = ...,
+        price_close: _builtins.str = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["price_close", b"price_close", "price_open", b"price_open", "side", b"side", "symbol", b"symbol", "volume", b"volume"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___GetSymbolProfitRequest: _TypeAlias = GetSymbolProfitRequest  # noqa: Y015
+
+@_typing.final
+class ProfitEstimate(_message.Message):
+    DESCRIPTOR: _descriptor.Descriptor
+
+    SYMBOL_FIELD_NUMBER: _builtins.int
+    SIDE_FIELD_NUMBER: _builtins.int
+    VOLUME_FIELD_NUMBER: _builtins.int
+    PRICE_OPEN_FIELD_NUMBER: _builtins.int
+    PRICE_CLOSE_FIELD_NUMBER: _builtins.int
+    PROFIT_FIELD_NUMBER: _builtins.int
+    CURRENCY_FIELD_NUMBER: _builtins.int
+    symbol: _builtins.str
+    side: Global___OrderSide.ValueType
+    volume: _builtins.str
+    price_open: _builtins.str
+    price_close: _builtins.str
+    profit: _builtins.str
+    """Negative for a loss; before commission and swap."""
+    currency: _builtins.str
+    def __init__(
+        self,
+        *,
+        symbol: _builtins.str = ...,
+        side: Global___OrderSide.ValueType = ...,
+        volume: _builtins.str = ...,
+        price_open: _builtins.str = ...,
+        price_close: _builtins.str = ...,
+        profit: _builtins.str = ...,
+        currency: _builtins.str = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["currency", b"currency", "price_close", b"price_close", "price_open", b"price_open", "profit", b"profit", "side", b"side", "symbol", b"symbol", "volume", b"volume"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___ProfitEstimate: _TypeAlias = ProfitEstimate  # noqa: Y015
+
+@_typing.final
 class Order(_message.Message):
     """----------------------------------------------------------------- trading"""
 
@@ -1174,6 +1431,9 @@ class Order(_message.Message):
     MT5_RETCODE_FIELD_NUMBER: _builtins.int
     MT5_LAST_ERROR_FIELD_NUMBER: _builtins.int
     REASON_FIELD_NUMBER: _builtins.int
+    STOP_LIMIT_PRICE_FIELD_NUMBER: _builtins.int
+    POSITION_TICKET_FIELD_NUMBER: _builtins.int
+    POSITION_BY_TICKET_FIELD_NUMBER: _builtins.int
     client_order_id: _builtins.str
     symbol: _builtins.str
     side: Global___OrderSide.ValueType
@@ -1186,6 +1446,12 @@ class Order(_message.Message):
     mt5_retcode: _builtins.int
     mt5_last_error: _builtins.str
     reason: _builtins.str
+    stop_limit_price: _builtins.str
+    """STOP_LIMIT only."""
+    position_ticket: _builtins.int
+    """The position the order closes or reduces; absent for an order that opens one."""
+    position_by_ticket: _builtins.int
+    """CLOSE_BY only: the opposite position."""
     def __init__(
         self,
         *,
@@ -1201,19 +1467,28 @@ class Order(_message.Message):
         mt5_retcode: _builtins.int | None = ...,
         mt5_last_error: _builtins.str | None = ...,
         reason: _builtins.str | None = ...,
+        stop_limit_price: _builtins.str | None = ...,
+        position_ticket: _builtins.int | None = ...,
+        position_by_ticket: _builtins.int | None = ...,
     ) -> None: ...
-    _HasFieldArgType: _TypeAlias = _typing.Literal["_mt5_last_error", b"_mt5_last_error", "_mt5_retcode", b"_mt5_retcode", "_price", b"_price", "_reason", b"_reason", "_ticket", b"_ticket", "mt5_last_error", b"mt5_last_error", "mt5_retcode", b"mt5_retcode", "price", b"price", "reason", b"reason", "ticket", b"ticket"]  # noqa: Y015
+    _HasFieldArgType: _TypeAlias = _typing.Literal["_mt5_last_error", b"_mt5_last_error", "_mt5_retcode", b"_mt5_retcode", "_position_by_ticket", b"_position_by_ticket", "_position_ticket", b"_position_ticket", "_price", b"_price", "_reason", b"_reason", "_stop_limit_price", b"_stop_limit_price", "_ticket", b"_ticket", "mt5_last_error", b"mt5_last_error", "mt5_retcode", b"mt5_retcode", "position_by_ticket", b"position_by_ticket", "position_ticket", b"position_ticket", "price", b"price", "reason", b"reason", "stop_limit_price", b"stop_limit_price", "ticket", b"ticket"]  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["_mt5_last_error", b"_mt5_last_error", "_mt5_retcode", b"_mt5_retcode", "_price", b"_price", "_reason", b"_reason", "_ticket", b"_ticket", "client_order_id", b"client_order_id", "mt5_last_error", b"mt5_last_error", "mt5_retcode", b"mt5_retcode", "order_type", b"order_type", "price", b"price", "reason", b"reason", "side", b"side", "state", b"state", "symbol", b"symbol", "ticket", b"ticket", "time_in_force", b"time_in_force", "volume", b"volume"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["_mt5_last_error", b"_mt5_last_error", "_mt5_retcode", b"_mt5_retcode", "_position_by_ticket", b"_position_by_ticket", "_position_ticket", b"_position_ticket", "_price", b"_price", "_reason", b"_reason", "_stop_limit_price", b"_stop_limit_price", "_ticket", b"_ticket", "client_order_id", b"client_order_id", "mt5_last_error", b"mt5_last_error", "mt5_retcode", b"mt5_retcode", "order_type", b"order_type", "position_by_ticket", b"position_by_ticket", "position_ticket", b"position_ticket", "price", b"price", "reason", b"reason", "side", b"side", "state", b"state", "stop_limit_price", b"stop_limit_price", "symbol", b"symbol", "ticket", b"ticket", "time_in_force", b"time_in_force", "volume", b"volume"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
     _WhichOneofReturnType__mt5_last_error: _TypeAlias = _typing.Literal["mt5_last_error"]  # noqa: Y015
     _WhichOneofArgType__mt5_last_error: _TypeAlias = _typing.Literal["_mt5_last_error", b"_mt5_last_error"]  # noqa: Y015
     _WhichOneofReturnType__mt5_retcode: _TypeAlias = _typing.Literal["mt5_retcode"]  # noqa: Y015
     _WhichOneofArgType__mt5_retcode: _TypeAlias = _typing.Literal["_mt5_retcode", b"_mt5_retcode"]  # noqa: Y015
+    _WhichOneofReturnType__position_by_ticket: _TypeAlias = _typing.Literal["position_by_ticket"]  # noqa: Y015
+    _WhichOneofArgType__position_by_ticket: _TypeAlias = _typing.Literal["_position_by_ticket", b"_position_by_ticket"]  # noqa: Y015
+    _WhichOneofReturnType__position_ticket: _TypeAlias = _typing.Literal["position_ticket"]  # noqa: Y015
+    _WhichOneofArgType__position_ticket: _TypeAlias = _typing.Literal["_position_ticket", b"_position_ticket"]  # noqa: Y015
     _WhichOneofReturnType__price: _TypeAlias = _typing.Literal["price"]  # noqa: Y015
     _WhichOneofArgType__price: _TypeAlias = _typing.Literal["_price", b"_price"]  # noqa: Y015
     _WhichOneofReturnType__reason: _TypeAlias = _typing.Literal["reason"]  # noqa: Y015
     _WhichOneofArgType__reason: _TypeAlias = _typing.Literal["_reason", b"_reason"]  # noqa: Y015
+    _WhichOneofReturnType__stop_limit_price: _TypeAlias = _typing.Literal["stop_limit_price"]  # noqa: Y015
+    _WhichOneofArgType__stop_limit_price: _TypeAlias = _typing.Literal["_stop_limit_price", b"_stop_limit_price"]  # noqa: Y015
     _WhichOneofReturnType__ticket: _TypeAlias = _typing.Literal["ticket"]  # noqa: Y015
     _WhichOneofArgType__ticket: _TypeAlias = _typing.Literal["_ticket", b"_ticket"]  # noqa: Y015
     @_typing.overload
@@ -1221,9 +1496,15 @@ class Order(_message.Message):
     @_typing.overload
     def WhichOneof(self, oneof_group: _WhichOneofArgType__mt5_retcode) -> _WhichOneofReturnType__mt5_retcode | None: ...
     @_typing.overload
+    def WhichOneof(self, oneof_group: _WhichOneofArgType__position_by_ticket) -> _WhichOneofReturnType__position_by_ticket | None: ...
+    @_typing.overload
+    def WhichOneof(self, oneof_group: _WhichOneofArgType__position_ticket) -> _WhichOneofReturnType__position_ticket | None: ...
+    @_typing.overload
     def WhichOneof(self, oneof_group: _WhichOneofArgType__price) -> _WhichOneofReturnType__price | None: ...
     @_typing.overload
     def WhichOneof(self, oneof_group: _WhichOneofArgType__reason) -> _WhichOneofReturnType__reason | None: ...
+    @_typing.overload
+    def WhichOneof(self, oneof_group: _WhichOneofArgType__stop_limit_price) -> _WhichOneofReturnType__stop_limit_price | None: ...
     @_typing.overload
     def WhichOneof(self, oneof_group: _WhichOneofArgType__ticket) -> _WhichOneofReturnType__ticket | None: ...
 
@@ -1233,14 +1514,21 @@ Global___Order: _TypeAlias = Order  # noqa: Y015
 class ListOpenOrdersRequest(_message.Message):
     DESCRIPTOR: _descriptor.Descriptor
 
+    SYMBOL_FIELD_NUMBER: _builtins.int
+    symbol: _builtins.str
+    """Only the orders of this symbol."""
     def __init__(
         self,
+        *,
+        symbol: _builtins.str | None = ...,
     ) -> None: ...
-    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    _HasFieldArgType: _TypeAlias = _typing.Literal["_symbol", b"_symbol", "symbol", b"symbol"]  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["_symbol", b"_symbol", "symbol", b"symbol"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
-    def WhichOneof(self, oneof_group: _Never) -> None: ...
+    _WhichOneofReturnType__symbol: _TypeAlias = _typing.Literal["symbol"]  # noqa: Y015
+    _WhichOneofArgType__symbol: _TypeAlias = _typing.Literal["_symbol", b"_symbol"]  # noqa: Y015
+    def WhichOneof(self, oneof_group: _WhichOneofArgType__symbol) -> _WhichOneofReturnType__symbol | None: ...
 
 Global___ListOpenOrdersRequest: _TypeAlias = ListOpenOrdersRequest  # noqa: Y015
 
@@ -1287,14 +1575,21 @@ Global___GetOrderRequest: _TypeAlias = GetOrderRequest  # noqa: Y015
 class ListPositionsRequest(_message.Message):
     DESCRIPTOR: _descriptor.Descriptor
 
+    SYMBOL_FIELD_NUMBER: _builtins.int
+    symbol: _builtins.str
+    """Only the positions of this symbol."""
     def __init__(
         self,
+        *,
+        symbol: _builtins.str | None = ...,
     ) -> None: ...
-    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    _HasFieldArgType: _TypeAlias = _typing.Literal["_symbol", b"_symbol", "symbol", b"symbol"]  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["_symbol", b"_symbol", "symbol", b"symbol"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
-    def WhichOneof(self, oneof_group: _Never) -> None: ...
+    _WhichOneofReturnType__symbol: _TypeAlias = _typing.Literal["symbol"]  # noqa: Y015
+    _WhichOneofArgType__symbol: _TypeAlias = _typing.Literal["_symbol", b"_symbol"]  # noqa: Y015
+    def WhichOneof(self, oneof_group: _WhichOneofArgType__symbol) -> _WhichOneofReturnType__symbol | None: ...
 
 Global___ListPositionsRequest: _TypeAlias = ListPositionsRequest  # noqa: Y015
 
@@ -1307,11 +1602,30 @@ class Position(_message.Message):
     VOLUME_FIELD_NUMBER: _builtins.int
     PRICE_OPEN_FIELD_NUMBER: _builtins.int
     PRICE_CURRENT_FIELD_NUMBER: _builtins.int
+    TICKET_FIELD_NUMBER: _builtins.int
+    STOP_LOSS_FIELD_NUMBER: _builtins.int
+    TAKE_PROFIT_FIELD_NUMBER: _builtins.int
+    SWAP_FIELD_NUMBER: _builtins.int
+    PROFIT_FIELD_NUMBER: _builtins.int
+    TIME_OPEN_FIELD_NUMBER: _builtins.int
+    MAGIC_FIELD_NUMBER: _builtins.int
+    COMMENT_FIELD_NUMBER: _builtins.int
     symbol: _builtins.str
     side: Global___OrderSide.ValueType
     volume: _builtins.str
     price_open: _builtins.str
     price_current: _builtins.str
+    ticket: _builtins.int
+    """The terminal's position id: the ticket of the order that opened it."""
+    stop_loss: _builtins.str
+    take_profit: _builtins.str
+    swap: _builtins.str
+    profit: _builtins.str
+    """The floating profit at price_current, in the account currency."""
+    time_open: _builtins.int
+    """Epoch seconds."""
+    magic: _builtins.int
+    comment: _builtins.str
     def __init__(
         self,
         *,
@@ -1320,12 +1634,27 @@ class Position(_message.Message):
         volume: _builtins.str = ...,
         price_open: _builtins.str = ...,
         price_current: _builtins.str = ...,
+        ticket: _builtins.int = ...,
+        stop_loss: _builtins.str | None = ...,
+        take_profit: _builtins.str | None = ...,
+        swap: _builtins.str = ...,
+        profit: _builtins.str = ...,
+        time_open: _builtins.int = ...,
+        magic: _builtins.int = ...,
+        comment: _builtins.str = ...,
     ) -> None: ...
-    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    _HasFieldArgType: _TypeAlias = _typing.Literal["_stop_loss", b"_stop_loss", "_take_profit", b"_take_profit", "stop_loss", b"stop_loss", "take_profit", b"take_profit"]  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["price_current", b"price_current", "price_open", b"price_open", "side", b"side", "symbol", b"symbol", "volume", b"volume"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["_stop_loss", b"_stop_loss", "_take_profit", b"_take_profit", "comment", b"comment", "magic", b"magic", "price_current", b"price_current", "price_open", b"price_open", "profit", b"profit", "side", b"side", "stop_loss", b"stop_loss", "swap", b"swap", "symbol", b"symbol", "take_profit", b"take_profit", "ticket", b"ticket", "time_open", b"time_open", "volume", b"volume"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
-    def WhichOneof(self, oneof_group: _Never) -> None: ...
+    _WhichOneofReturnType__stop_loss: _TypeAlias = _typing.Literal["stop_loss"]  # noqa: Y015
+    _WhichOneofArgType__stop_loss: _TypeAlias = _typing.Literal["_stop_loss", b"_stop_loss"]  # noqa: Y015
+    _WhichOneofReturnType__take_profit: _TypeAlias = _typing.Literal["take_profit"]  # noqa: Y015
+    _WhichOneofArgType__take_profit: _TypeAlias = _typing.Literal["_take_profit", b"_take_profit"]  # noqa: Y015
+    @_typing.overload
+    def WhichOneof(self, oneof_group: _WhichOneofArgType__stop_loss) -> _WhichOneofReturnType__stop_loss | None: ...
+    @_typing.overload
+    def WhichOneof(self, oneof_group: _WhichOneofArgType__take_profit) -> _WhichOneofReturnType__take_profit | None: ...
 
 Global___Position: _TypeAlias = Position  # noqa: Y015
 
@@ -1350,6 +1679,93 @@ class ListPositionsResponse(_message.Message):
 Global___ListPositionsResponse: _TypeAlias = ListPositionsResponse  # noqa: Y015
 
 @_typing.final
+class GetPositionRequest(_message.Message):
+    DESCRIPTOR: _descriptor.Descriptor
+
+    TICKET_FIELD_NUMBER: _builtins.int
+    ticket: _builtins.int
+    def __init__(
+        self,
+        *,
+        ticket: _builtins.int = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["ticket", b"ticket"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___GetPositionRequest: _TypeAlias = GetPositionRequest  # noqa: Y015
+
+@_typing.final
+class AmendPositionRequest(_message.Message):
+    DESCRIPTOR: _descriptor.Descriptor
+
+    TICKET_FIELD_NUMBER: _builtins.int
+    STOP_LOSS_FIELD_NUMBER: _builtins.int
+    TAKE_PROFIT_FIELD_NUMBER: _builtins.int
+    UPDATE_MASK_FIELD_NUMBER: _builtins.int
+    ticket: _builtins.int
+    stop_loss: _builtins.str
+    take_profit: _builtins.str
+    @_builtins.property
+    def update_mask(self) -> _field_mask_pb2.FieldMask:
+        """The protections to change: "stop_loss", "take_profit" or both. A path
+        in the mask whose field is absent removes that protection; a field not
+        in the mask keeps its value. An empty mask changes nothing.
+        """
+
+    def __init__(
+        self,
+        *,
+        ticket: _builtins.int = ...,
+        stop_loss: _builtins.str | None = ...,
+        take_profit: _builtins.str | None = ...,
+        update_mask: _field_mask_pb2.FieldMask | None = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _typing.Literal["_stop_loss", b"_stop_loss", "_take_profit", b"_take_profit", "stop_loss", b"stop_loss", "take_profit", b"take_profit", "update_mask", b"update_mask"]  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["_stop_loss", b"_stop_loss", "_take_profit", b"_take_profit", "stop_loss", b"stop_loss", "take_profit", b"take_profit", "ticket", b"ticket", "update_mask", b"update_mask"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    _WhichOneofReturnType__stop_loss: _TypeAlias = _typing.Literal["stop_loss"]  # noqa: Y015
+    _WhichOneofArgType__stop_loss: _TypeAlias = _typing.Literal["_stop_loss", b"_stop_loss"]  # noqa: Y015
+    _WhichOneofReturnType__take_profit: _TypeAlias = _typing.Literal["take_profit"]  # noqa: Y015
+    _WhichOneofArgType__take_profit: _TypeAlias = _typing.Literal["_take_profit", b"_take_profit"]  # noqa: Y015
+    @_typing.overload
+    def WhichOneof(self, oneof_group: _WhichOneofArgType__stop_loss) -> _WhichOneofReturnType__stop_loss | None: ...
+    @_typing.overload
+    def WhichOneof(self, oneof_group: _WhichOneofArgType__take_profit) -> _WhichOneofReturnType__take_profit | None: ...
+
+Global___AmendPositionRequest: _TypeAlias = AmendPositionRequest  # noqa: Y015
+
+@_typing.final
+class ClosePositionByRequest(_message.Message):
+    DESCRIPTOR: _descriptor.Descriptor
+
+    TICKET_FIELD_NUMBER: _builtins.int
+    CLIENT_ORDER_ID_FIELD_NUMBER: _builtins.int
+    OPPOSITE_TICKET_FIELD_NUMBER: _builtins.int
+    ticket: _builtins.int
+    """The position to close."""
+    client_order_id: _builtins.str
+    opposite_ticket: _builtins.int
+    """An open position of the same symbol on the other side."""
+    def __init__(
+        self,
+        *,
+        ticket: _builtins.int = ...,
+        client_order_id: _builtins.str = ...,
+        opposite_ticket: _builtins.int = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["client_order_id", b"client_order_id", "opposite_ticket", b"opposite_ticket", "ticket", b"ticket"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___ClosePositionByRequest: _TypeAlias = ClosePositionByRequest  # noqa: Y015
+
+@_typing.final
 class HistoryRequest(_message.Message):
     """The terminal's own history between two instants, epoch seconds."""
 
@@ -1357,19 +1773,34 @@ class HistoryRequest(_message.Message):
 
     FROM_EPOCH_FIELD_NUMBER: _builtins.int
     TO_EPOCH_FIELD_NUMBER: _builtins.int
+    SYMBOL_FIELD_NUMBER: _builtins.int
+    POSITION_TICKET_FIELD_NUMBER: _builtins.int
     from_epoch: _builtins.int
     to_epoch: _builtins.int
+    symbol: _builtins.str
+    """Only the records of this symbol."""
+    position_ticket: _builtins.int
+    """Only the records of this position; the date range still applies."""
     def __init__(
         self,
         *,
         from_epoch: _builtins.int = ...,
         to_epoch: _builtins.int = ...,
+        symbol: _builtins.str | None = ...,
+        position_ticket: _builtins.int | None = ...,
     ) -> None: ...
-    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    _HasFieldArgType: _TypeAlias = _typing.Literal["_position_ticket", b"_position_ticket", "_symbol", b"_symbol", "position_ticket", b"position_ticket", "symbol", b"symbol"]  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["from_epoch", b"from_epoch", "to_epoch", b"to_epoch"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["_position_ticket", b"_position_ticket", "_symbol", b"_symbol", "from_epoch", b"from_epoch", "position_ticket", b"position_ticket", "symbol", b"symbol", "to_epoch", b"to_epoch"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
-    def WhichOneof(self, oneof_group: _Never) -> None: ...
+    _WhichOneofReturnType__position_ticket: _TypeAlias = _typing.Literal["position_ticket"]  # noqa: Y015
+    _WhichOneofArgType__position_ticket: _TypeAlias = _typing.Literal["_position_ticket", b"_position_ticket"]  # noqa: Y015
+    _WhichOneofReturnType__symbol: _TypeAlias = _typing.Literal["symbol"]  # noqa: Y015
+    _WhichOneofArgType__symbol: _TypeAlias = _typing.Literal["_symbol", b"_symbol"]  # noqa: Y015
+    @_typing.overload
+    def WhichOneof(self, oneof_group: _WhichOneofArgType__position_ticket) -> _WhichOneofReturnType__position_ticket | None: ...
+    @_typing.overload
+    def WhichOneof(self, oneof_group: _WhichOneofArgType__symbol) -> _WhichOneofReturnType__symbol | None: ...
 
 Global___HistoryRequest: _TypeAlias = HistoryRequest  # noqa: Y015
 
@@ -1388,6 +1819,7 @@ class HistoryOrder(_message.Message):
     PRICE_OPEN_FIELD_NUMBER: _builtins.int
     TIME_SETUP_FIELD_NUMBER: _builtins.int
     TIME_IN_FORCE_FIELD_NUMBER: _builtins.int
+    POSITION_TICKET_FIELD_NUMBER: _builtins.int
     ticket: _builtins.int
     symbol: _builtins.str
     side: Global___OrderSide.ValueType
@@ -1398,6 +1830,8 @@ class HistoryOrder(_message.Message):
     time_setup: _builtins.int
     """Epoch seconds."""
     time_in_force: Global___TimeInForce.ValueType
+    position_ticket: _builtins.int
+    """The position the order opened, changed or closed; absent before it dealt."""
     def __init__(
         self,
         *,
@@ -1410,12 +1844,15 @@ class HistoryOrder(_message.Message):
         price_open: _builtins.str = ...,
         time_setup: _builtins.int = ...,
         time_in_force: Global___TimeInForce.ValueType = ...,
+        position_ticket: _builtins.int | None = ...,
     ) -> None: ...
-    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    _HasFieldArgType: _TypeAlias = _typing.Literal["_position_ticket", b"_position_ticket", "position_ticket", b"position_ticket"]  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["order_type", b"order_type", "price_open", b"price_open", "side", b"side", "symbol", b"symbol", "ticket", b"ticket", "time_in_force", b"time_in_force", "time_setup", b"time_setup", "volume_current", b"volume_current", "volume_initial", b"volume_initial"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["_position_ticket", b"_position_ticket", "order_type", b"order_type", "position_ticket", b"position_ticket", "price_open", b"price_open", "side", b"side", "symbol", b"symbol", "ticket", b"ticket", "time_in_force", b"time_in_force", "time_setup", b"time_setup", "volume_current", b"volume_current", "volume_initial", b"volume_initial"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
-    def WhichOneof(self, oneof_group: _Never) -> None: ...
+    _WhichOneofReturnType__position_ticket: _TypeAlias = _typing.Literal["position_ticket"]  # noqa: Y015
+    _WhichOneofArgType__position_ticket: _TypeAlias = _typing.Literal["_position_ticket", b"_position_ticket"]  # noqa: Y015
+    def WhichOneof(self, oneof_group: _WhichOneofArgType__position_ticket) -> _WhichOneofReturnType__position_ticket | None: ...
 
 Global___HistoryOrder: _TypeAlias = HistoryOrder  # noqa: Y015
 
@@ -1453,6 +1890,8 @@ class Deal(_message.Message):
     SWAP_FIELD_NUMBER: _builtins.int
     PROFIT_FIELD_NUMBER: _builtins.int
     TIME_MSC_FIELD_NUMBER: _builtins.int
+    POSITION_TICKET_FIELD_NUMBER: _builtins.int
+    ENTRY_FIELD_NUMBER: _builtins.int
     ticket: _builtins.int
     order_ticket: _builtins.int
     symbol: _builtins.str
@@ -1464,6 +1903,8 @@ class Deal(_message.Message):
     profit: _builtins.str
     time_msc: _builtins.int
     """Epoch milliseconds."""
+    position_ticket: _builtins.int
+    entry: Global___DealEntry.ValueType
     def __init__(
         self,
         *,
@@ -1477,12 +1918,16 @@ class Deal(_message.Message):
         swap: _builtins.str = ...,
         profit: _builtins.str = ...,
         time_msc: _builtins.int = ...,
+        position_ticket: _builtins.int | None = ...,
+        entry: Global___DealEntry.ValueType = ...,
     ) -> None: ...
-    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    _HasFieldArgType: _TypeAlias = _typing.Literal["_position_ticket", b"_position_ticket", "position_ticket", b"position_ticket"]  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["commission", b"commission", "order_ticket", b"order_ticket", "price", b"price", "profit", b"profit", "side", b"side", "swap", b"swap", "symbol", b"symbol", "ticket", b"ticket", "time_msc", b"time_msc", "volume", b"volume"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["_position_ticket", b"_position_ticket", "commission", b"commission", "entry", b"entry", "order_ticket", b"order_ticket", "position_ticket", b"position_ticket", "price", b"price", "profit", b"profit", "side", b"side", "swap", b"swap", "symbol", b"symbol", "ticket", b"ticket", "time_msc", b"time_msc", "volume", b"volume"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
-    def WhichOneof(self, oneof_group: _Never) -> None: ...
+    _WhichOneofReturnType__position_ticket: _TypeAlias = _typing.Literal["position_ticket"]  # noqa: Y015
+    _WhichOneofArgType__position_ticket: _TypeAlias = _typing.Literal["_position_ticket", b"_position_ticket"]  # noqa: Y015
+    def WhichOneof(self, oneof_group: _WhichOneofArgType__position_ticket) -> _WhichOneofReturnType__position_ticket | None: ...
 
 Global___Deal: _TypeAlias = Deal  # noqa: Y015
 
@@ -1522,6 +1967,9 @@ class OrderRequest(_message.Message):
     STOP_LOSS_FIELD_NUMBER: _builtins.int
     TAKE_PROFIT_FIELD_NUMBER: _builtins.int
     EXPIRATION_FIELD_NUMBER: _builtins.int
+    STOP_LIMIT_PRICE_FIELD_NUMBER: _builtins.int
+    DEVIATION_FIELD_NUMBER: _builtins.int
+    POSITION_TICKET_FIELD_NUMBER: _builtins.int
     client_order_id: _builtins.str
     symbol: _builtins.str
     side: Global___OrderSide.ValueType
@@ -1532,7 +1980,17 @@ class OrderRequest(_message.Message):
     stop_loss: _builtins.str
     take_profit: _builtins.str
     expiration: _builtins.int
-    """Epoch seconds, for TIME_IN_FORCE_GTD."""
+    """Epoch seconds, for TIME_IN_FORCE_GTD and TIME_IN_FORCE_GTD_DAY."""
+    stop_limit_price: _builtins.str
+    """STOP_LIMIT only, and required there: the limit price placed once
+    `price` (the stop) trades.
+    """
+    deviation: _builtins.int
+    """MARKET only: the largest distance from the requested price, in points."""
+    position_ticket: _builtins.int
+    """The position this order closes or reduces: same symbol, opposite side,
+    at most its volume, or the order is REJECTED with the reason.
+    """
     def __init__(
         self,
         *,
@@ -1546,23 +2004,38 @@ class OrderRequest(_message.Message):
         stop_loss: _builtins.str | None = ...,
         take_profit: _builtins.str | None = ...,
         expiration: _builtins.int | None = ...,
+        stop_limit_price: _builtins.str | None = ...,
+        deviation: _builtins.int | None = ...,
+        position_ticket: _builtins.int | None = ...,
     ) -> None: ...
-    _HasFieldArgType: _TypeAlias = _typing.Literal["_expiration", b"_expiration", "_price", b"_price", "_stop_loss", b"_stop_loss", "_take_profit", b"_take_profit", "expiration", b"expiration", "price", b"price", "stop_loss", b"stop_loss", "take_profit", b"take_profit"]  # noqa: Y015
+    _HasFieldArgType: _TypeAlias = _typing.Literal["_deviation", b"_deviation", "_expiration", b"_expiration", "_position_ticket", b"_position_ticket", "_price", b"_price", "_stop_limit_price", b"_stop_limit_price", "_stop_loss", b"_stop_loss", "_take_profit", b"_take_profit", "deviation", b"deviation", "expiration", b"expiration", "position_ticket", b"position_ticket", "price", b"price", "stop_limit_price", b"stop_limit_price", "stop_loss", b"stop_loss", "take_profit", b"take_profit"]  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["_expiration", b"_expiration", "_price", b"_price", "_stop_loss", b"_stop_loss", "_take_profit", b"_take_profit", "client_order_id", b"client_order_id", "expiration", b"expiration", "price", b"price", "side", b"side", "stop_loss", b"stop_loss", "symbol", b"symbol", "take_profit", b"take_profit", "time_in_force", b"time_in_force", "type", b"type", "volume", b"volume"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["_deviation", b"_deviation", "_expiration", b"_expiration", "_position_ticket", b"_position_ticket", "_price", b"_price", "_stop_limit_price", b"_stop_limit_price", "_stop_loss", b"_stop_loss", "_take_profit", b"_take_profit", "client_order_id", b"client_order_id", "deviation", b"deviation", "expiration", b"expiration", "position_ticket", b"position_ticket", "price", b"price", "side", b"side", "stop_limit_price", b"stop_limit_price", "stop_loss", b"stop_loss", "symbol", b"symbol", "take_profit", b"take_profit", "time_in_force", b"time_in_force", "type", b"type", "volume", b"volume"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    _WhichOneofReturnType__deviation: _TypeAlias = _typing.Literal["deviation"]  # noqa: Y015
+    _WhichOneofArgType__deviation: _TypeAlias = _typing.Literal["_deviation", b"_deviation"]  # noqa: Y015
     _WhichOneofReturnType__expiration: _TypeAlias = _typing.Literal["expiration"]  # noqa: Y015
     _WhichOneofArgType__expiration: _TypeAlias = _typing.Literal["_expiration", b"_expiration"]  # noqa: Y015
+    _WhichOneofReturnType__position_ticket: _TypeAlias = _typing.Literal["position_ticket"]  # noqa: Y015
+    _WhichOneofArgType__position_ticket: _TypeAlias = _typing.Literal["_position_ticket", b"_position_ticket"]  # noqa: Y015
     _WhichOneofReturnType__price: _TypeAlias = _typing.Literal["price"]  # noqa: Y015
     _WhichOneofArgType__price: _TypeAlias = _typing.Literal["_price", b"_price"]  # noqa: Y015
+    _WhichOneofReturnType__stop_limit_price: _TypeAlias = _typing.Literal["stop_limit_price"]  # noqa: Y015
+    _WhichOneofArgType__stop_limit_price: _TypeAlias = _typing.Literal["_stop_limit_price", b"_stop_limit_price"]  # noqa: Y015
     _WhichOneofReturnType__stop_loss: _TypeAlias = _typing.Literal["stop_loss"]  # noqa: Y015
     _WhichOneofArgType__stop_loss: _TypeAlias = _typing.Literal["_stop_loss", b"_stop_loss"]  # noqa: Y015
     _WhichOneofReturnType__take_profit: _TypeAlias = _typing.Literal["take_profit"]  # noqa: Y015
     _WhichOneofArgType__take_profit: _TypeAlias = _typing.Literal["_take_profit", b"_take_profit"]  # noqa: Y015
     @_typing.overload
+    def WhichOneof(self, oneof_group: _WhichOneofArgType__deviation) -> _WhichOneofReturnType__deviation | None: ...
+    @_typing.overload
     def WhichOneof(self, oneof_group: _WhichOneofArgType__expiration) -> _WhichOneofReturnType__expiration | None: ...
     @_typing.overload
+    def WhichOneof(self, oneof_group: _WhichOneofArgType__position_ticket) -> _WhichOneofReturnType__position_ticket | None: ...
+    @_typing.overload
     def WhichOneof(self, oneof_group: _WhichOneofArgType__price) -> _WhichOneofReturnType__price | None: ...
+    @_typing.overload
+    def WhichOneof(self, oneof_group: _WhichOneofArgType__stop_limit_price) -> _WhichOneofReturnType__stop_limit_price | None: ...
     @_typing.overload
     def WhichOneof(self, oneof_group: _WhichOneofArgType__stop_loss) -> _WhichOneofReturnType__stop_loss | None: ...
     @_typing.overload
@@ -1637,11 +2110,14 @@ class AmendOrderRequest(_message.Message):
     STOP_LOSS_FIELD_NUMBER: _builtins.int
     TAKE_PROFIT_FIELD_NUMBER: _builtins.int
     EXPIRATION_FIELD_NUMBER: _builtins.int
+    STOP_LIMIT_PRICE_FIELD_NUMBER: _builtins.int
     client_order_id: _builtins.str
     price: _builtins.str
     stop_loss: _builtins.str
     take_profit: _builtins.str
     expiration: _builtins.int
+    stop_limit_price: _builtins.str
+    """A STOP_LIMIT order's limit price."""
     def __init__(
         self,
         *,
@@ -1650,15 +2126,18 @@ class AmendOrderRequest(_message.Message):
         stop_loss: _builtins.str | None = ...,
         take_profit: _builtins.str | None = ...,
         expiration: _builtins.int | None = ...,
+        stop_limit_price: _builtins.str | None = ...,
     ) -> None: ...
-    _HasFieldArgType: _TypeAlias = _typing.Literal["_expiration", b"_expiration", "_price", b"_price", "_stop_loss", b"_stop_loss", "_take_profit", b"_take_profit", "expiration", b"expiration", "price", b"price", "stop_loss", b"stop_loss", "take_profit", b"take_profit"]  # noqa: Y015
+    _HasFieldArgType: _TypeAlias = _typing.Literal["_expiration", b"_expiration", "_price", b"_price", "_stop_limit_price", b"_stop_limit_price", "_stop_loss", b"_stop_loss", "_take_profit", b"_take_profit", "expiration", b"expiration", "price", b"price", "stop_limit_price", b"stop_limit_price", "stop_loss", b"stop_loss", "take_profit", b"take_profit"]  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["_expiration", b"_expiration", "_price", b"_price", "_stop_loss", b"_stop_loss", "_take_profit", b"_take_profit", "client_order_id", b"client_order_id", "expiration", b"expiration", "price", b"price", "stop_loss", b"stop_loss", "take_profit", b"take_profit"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["_expiration", b"_expiration", "_price", b"_price", "_stop_limit_price", b"_stop_limit_price", "_stop_loss", b"_stop_loss", "_take_profit", b"_take_profit", "client_order_id", b"client_order_id", "expiration", b"expiration", "price", b"price", "stop_limit_price", b"stop_limit_price", "stop_loss", b"stop_loss", "take_profit", b"take_profit"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
     _WhichOneofReturnType__expiration: _TypeAlias = _typing.Literal["expiration"]  # noqa: Y015
     _WhichOneofArgType__expiration: _TypeAlias = _typing.Literal["_expiration", b"_expiration"]  # noqa: Y015
     _WhichOneofReturnType__price: _TypeAlias = _typing.Literal["price"]  # noqa: Y015
     _WhichOneofArgType__price: _TypeAlias = _typing.Literal["_price", b"_price"]  # noqa: Y015
+    _WhichOneofReturnType__stop_limit_price: _TypeAlias = _typing.Literal["stop_limit_price"]  # noqa: Y015
+    _WhichOneofArgType__stop_limit_price: _TypeAlias = _typing.Literal["_stop_limit_price", b"_stop_limit_price"]  # noqa: Y015
     _WhichOneofReturnType__stop_loss: _TypeAlias = _typing.Literal["stop_loss"]  # noqa: Y015
     _WhichOneofArgType__stop_loss: _TypeAlias = _typing.Literal["_stop_loss", b"_stop_loss"]  # noqa: Y015
     _WhichOneofReturnType__take_profit: _TypeAlias = _typing.Literal["take_profit"]  # noqa: Y015
@@ -1667,6 +2146,8 @@ class AmendOrderRequest(_message.Message):
     def WhichOneof(self, oneof_group: _WhichOneofArgType__expiration) -> _WhichOneofReturnType__expiration | None: ...
     @_typing.overload
     def WhichOneof(self, oneof_group: _WhichOneofArgType__price) -> _WhichOneofReturnType__price | None: ...
+    @_typing.overload
+    def WhichOneof(self, oneof_group: _WhichOneofArgType__stop_limit_price) -> _WhichOneofReturnType__stop_limit_price | None: ...
     @_typing.overload
     def WhichOneof(self, oneof_group: _WhichOneofArgType__stop_loss) -> _WhichOneofReturnType__stop_loss | None: ...
     @_typing.overload
@@ -1690,6 +2171,8 @@ class ReplaceOrderRequest(_message.Message):
     STOP_LOSS_FIELD_NUMBER: _builtins.int
     TAKE_PROFIT_FIELD_NUMBER: _builtins.int
     EXPIRATION_FIELD_NUMBER: _builtins.int
+    STOP_LIMIT_PRICE_FIELD_NUMBER: _builtins.int
+    DEVIATION_FIELD_NUMBER: _builtins.int
     client_order_id: _builtins.str
     """The order to replace."""
     operation_id: _builtins.str
@@ -1704,6 +2187,8 @@ class ReplaceOrderRequest(_message.Message):
     stop_loss: _builtins.str
     take_profit: _builtins.str
     expiration: _builtins.int
+    stop_limit_price: _builtins.str
+    deviation: _builtins.int
     def __init__(
         self,
         *,
@@ -1719,23 +2204,33 @@ class ReplaceOrderRequest(_message.Message):
         stop_loss: _builtins.str | None = ...,
         take_profit: _builtins.str | None = ...,
         expiration: _builtins.int | None = ...,
+        stop_limit_price: _builtins.str | None = ...,
+        deviation: _builtins.int | None = ...,
     ) -> None: ...
-    _HasFieldArgType: _TypeAlias = _typing.Literal["_expiration", b"_expiration", "_price", b"_price", "_stop_loss", b"_stop_loss", "_take_profit", b"_take_profit", "expiration", b"expiration", "price", b"price", "stop_loss", b"stop_loss", "take_profit", b"take_profit"]  # noqa: Y015
+    _HasFieldArgType: _TypeAlias = _typing.Literal["_deviation", b"_deviation", "_expiration", b"_expiration", "_price", b"_price", "_stop_limit_price", b"_stop_limit_price", "_stop_loss", b"_stop_loss", "_take_profit", b"_take_profit", "deviation", b"deviation", "expiration", b"expiration", "price", b"price", "stop_limit_price", b"stop_limit_price", "stop_loss", b"stop_loss", "take_profit", b"take_profit"]  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["_expiration", b"_expiration", "_price", b"_price", "_stop_loss", b"_stop_loss", "_take_profit", b"_take_profit", "client_order_id", b"client_order_id", "expiration", b"expiration", "new_client_order_id", b"new_client_order_id", "operation_id", b"operation_id", "price", b"price", "side", b"side", "stop_loss", b"stop_loss", "symbol", b"symbol", "take_profit", b"take_profit", "time_in_force", b"time_in_force", "type", b"type", "volume", b"volume"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["_deviation", b"_deviation", "_expiration", b"_expiration", "_price", b"_price", "_stop_limit_price", b"_stop_limit_price", "_stop_loss", b"_stop_loss", "_take_profit", b"_take_profit", "client_order_id", b"client_order_id", "deviation", b"deviation", "expiration", b"expiration", "new_client_order_id", b"new_client_order_id", "operation_id", b"operation_id", "price", b"price", "side", b"side", "stop_limit_price", b"stop_limit_price", "stop_loss", b"stop_loss", "symbol", b"symbol", "take_profit", b"take_profit", "time_in_force", b"time_in_force", "type", b"type", "volume", b"volume"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    _WhichOneofReturnType__deviation: _TypeAlias = _typing.Literal["deviation"]  # noqa: Y015
+    _WhichOneofArgType__deviation: _TypeAlias = _typing.Literal["_deviation", b"_deviation"]  # noqa: Y015
     _WhichOneofReturnType__expiration: _TypeAlias = _typing.Literal["expiration"]  # noqa: Y015
     _WhichOneofArgType__expiration: _TypeAlias = _typing.Literal["_expiration", b"_expiration"]  # noqa: Y015
     _WhichOneofReturnType__price: _TypeAlias = _typing.Literal["price"]  # noqa: Y015
     _WhichOneofArgType__price: _TypeAlias = _typing.Literal["_price", b"_price"]  # noqa: Y015
+    _WhichOneofReturnType__stop_limit_price: _TypeAlias = _typing.Literal["stop_limit_price"]  # noqa: Y015
+    _WhichOneofArgType__stop_limit_price: _TypeAlias = _typing.Literal["_stop_limit_price", b"_stop_limit_price"]  # noqa: Y015
     _WhichOneofReturnType__stop_loss: _TypeAlias = _typing.Literal["stop_loss"]  # noqa: Y015
     _WhichOneofArgType__stop_loss: _TypeAlias = _typing.Literal["_stop_loss", b"_stop_loss"]  # noqa: Y015
     _WhichOneofReturnType__take_profit: _TypeAlias = _typing.Literal["take_profit"]  # noqa: Y015
     _WhichOneofArgType__take_profit: _TypeAlias = _typing.Literal["_take_profit", b"_take_profit"]  # noqa: Y015
     @_typing.overload
+    def WhichOneof(self, oneof_group: _WhichOneofArgType__deviation) -> _WhichOneofReturnType__deviation | None: ...
+    @_typing.overload
     def WhichOneof(self, oneof_group: _WhichOneofArgType__expiration) -> _WhichOneofReturnType__expiration | None: ...
     @_typing.overload
     def WhichOneof(self, oneof_group: _WhichOneofArgType__price) -> _WhichOneofReturnType__price | None: ...
+    @_typing.overload
+    def WhichOneof(self, oneof_group: _WhichOneofArgType__stop_limit_price) -> _WhichOneofReturnType__stop_limit_price | None: ...
     @_typing.overload
     def WhichOneof(self, oneof_group: _WhichOneofArgType__stop_loss) -> _WhichOneofReturnType__stop_loss | None: ...
     @_typing.overload
@@ -2073,8 +2568,9 @@ class StreamEvent(_message.Message):
     EXECUTION_FIELD_NUMBER: _builtins.int
     STATUS_FIELD_NUMBER: _builtins.int
     ACCOUNT_FIELD_NUMBER: _builtins.int
+    POSITION_FIELD_NUMBER: _builtins.int
     class_uid: _builtins.int
-    """0 Base Event (ticks, bars, book, account), 3004 Entity Management
+    """0 Base Event (ticks, bars, book, account, positions), 3004 Entity Management
     (executions), 6002 Application Lifecycle (status), 6003 API Activity
     (pong, RESYNC_REQUIRED).
     """
@@ -2125,6 +2621,8 @@ class StreamEvent(_message.Message):
     def status(self) -> Global___StatusPayload: ...
     @_builtins.property
     def account(self) -> Global___AccountPayload: ...
+    @_builtins.property
+    def position(self) -> Global___PositionPayload: ...
     def __init__(
         self,
         *,
@@ -2151,10 +2649,11 @@ class StreamEvent(_message.Message):
         execution: Global___ExecutionPayload | None = ...,
         status: Global___StatusPayload | None = ...,
         account: Global___AccountPayload | None = ...,
+        position: Global___PositionPayload | None = ...,
     ) -> None: ...
-    _HasFieldArgType: _TypeAlias = _typing.Literal["_actor", b"_actor", "_api", b"_api", "_message", b"_message", "_src_endpoint", b"_src_endpoint", "_status_code", b"_status_code", "_status_detail", b"_status_detail", "_status_id", b"_status_id", "account", b"account", "actor", b"actor", "api", b"api", "bar", b"bar", "book", b"book", "execution", b"execution", "message", b"message", "metadata", b"metadata", "payload", b"payload", "src_endpoint", b"src_endpoint", "status", b"status", "status_code", b"status_code", "status_detail", b"status_detail", "status_id", b"status_id", "tick", b"tick"]  # noqa: Y015
+    _HasFieldArgType: _TypeAlias = _typing.Literal["_actor", b"_actor", "_api", b"_api", "_message", b"_message", "_src_endpoint", b"_src_endpoint", "_status_code", b"_status_code", "_status_detail", b"_status_detail", "_status_id", b"_status_id", "account", b"account", "actor", b"actor", "api", b"api", "bar", b"bar", "book", b"book", "execution", b"execution", "message", b"message", "metadata", b"metadata", "payload", b"payload", "position", b"position", "src_endpoint", b"src_endpoint", "status", b"status", "status_code", b"status_code", "status_detail", b"status_detail", "status_id", b"status_id", "tick", b"tick"]  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["_actor", b"_actor", "_api", b"_api", "_message", b"_message", "_src_endpoint", b"_src_endpoint", "_status_code", b"_status_code", "_status_detail", b"_status_detail", "_status_id", b"_status_id", "account", b"account", "activity_id", b"activity_id", "activity_name", b"activity_name", "actor", b"actor", "api", b"api", "bar", b"bar", "book", b"book", "category_uid", b"category_uid", "class_uid", b"class_uid", "execution", b"execution", "message", b"message", "metadata", b"metadata", "payload", b"payload", "severity_id", b"severity_id", "source_time_unit", b"source_time_unit", "src_endpoint", b"src_endpoint", "status", b"status", "status_code", b"status_code", "status_detail", b"status_detail", "status_id", b"status_id", "tick", b"tick", "time", b"time", "time_basis", b"time_basis", "type_uid", b"type_uid"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["_actor", b"_actor", "_api", b"_api", "_message", b"_message", "_src_endpoint", b"_src_endpoint", "_status_code", b"_status_code", "_status_detail", b"_status_detail", "_status_id", b"_status_id", "account", b"account", "activity_id", b"activity_id", "activity_name", b"activity_name", "actor", b"actor", "api", b"api", "bar", b"bar", "book", b"book", "category_uid", b"category_uid", "class_uid", b"class_uid", "execution", b"execution", "message", b"message", "metadata", b"metadata", "payload", b"payload", "position", b"position", "severity_id", b"severity_id", "source_time_unit", b"source_time_unit", "src_endpoint", b"src_endpoint", "status", b"status", "status_code", b"status_code", "status_detail", b"status_detail", "status_id", b"status_id", "tick", b"tick", "time", b"time", "time_basis", b"time_basis", "type_uid", b"type_uid"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
     _WhichOneofReturnType__actor: _TypeAlias = _typing.Literal["actor"]  # noqa: Y015
     _WhichOneofArgType__actor: _TypeAlias = _typing.Literal["_actor", b"_actor"]  # noqa: Y015
@@ -2170,7 +2669,7 @@ class StreamEvent(_message.Message):
     _WhichOneofArgType__status_detail: _TypeAlias = _typing.Literal["_status_detail", b"_status_detail"]  # noqa: Y015
     _WhichOneofReturnType__status_id: _TypeAlias = _typing.Literal["status_id"]  # noqa: Y015
     _WhichOneofArgType__status_id: _TypeAlias = _typing.Literal["_status_id", b"_status_id"]  # noqa: Y015
-    _WhichOneofReturnType_payload: _TypeAlias = _typing.Literal["tick", "bar", "book", "execution", "status", "account"]  # noqa: Y015
+    _WhichOneofReturnType_payload: _TypeAlias = _typing.Literal["tick", "bar", "book", "execution", "status", "account", "position"]  # noqa: Y015
     _WhichOneofArgType_payload: _TypeAlias = _typing.Literal["payload", b"payload"]  # noqa: Y015
     @_typing.overload
     def WhichOneof(self, oneof_group: _WhichOneofArgType__actor) -> _WhichOneofReturnType__actor | None: ...
@@ -2588,10 +3087,13 @@ class AccountPayload(_message.Message):
     EQUITY_FIELD_NUMBER: _builtins.int
     MARGIN_FIELD_NUMBER: _builtins.int
     MARGIN_FREE_FIELD_NUMBER: _builtins.int
+    LOGIN_FIELD_NUMBER: _builtins.int
     balance: _builtins.str
     equity: _builtins.str
     margin: _builtins.str
     margin_free: _builtins.str
+    login: _builtins.int
+    """The account the figures are of; it changes with an account switch."""
     def __init__(
         self,
         *,
@@ -2599,11 +3101,175 @@ class AccountPayload(_message.Message):
         equity: _builtins.str = ...,
         margin: _builtins.str = ...,
         margin_free: _builtins.str = ...,
+        login: _builtins.int = ...,
     ) -> None: ...
     _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["balance", b"balance", "equity", b"equity", "margin", b"margin", "margin_free", b"margin_free"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["balance", b"balance", "equity", b"equity", "login", b"login", "margin", b"margin", "margin_free", b"margin_free"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
     def WhichOneof(self, oneof_group: _Never) -> None: ...
 
 Global___AccountPayload: _TypeAlias = AccountPayload  # noqa: Y015
+
+@_typing.final
+class PositionPayload(_message.Message):
+    DESCRIPTOR: _descriptor.Descriptor
+
+    TICKET_FIELD_NUMBER: _builtins.int
+    SYMBOL_FIELD_NUMBER: _builtins.int
+    SIDE_FIELD_NUMBER: _builtins.int
+    VOLUME_FIELD_NUMBER: _builtins.int
+    PRICE_OPEN_FIELD_NUMBER: _builtins.int
+    PRICE_CURRENT_FIELD_NUMBER: _builtins.int
+    STOP_LOSS_FIELD_NUMBER: _builtins.int
+    TAKE_PROFIT_FIELD_NUMBER: _builtins.int
+    SWAP_FIELD_NUMBER: _builtins.int
+    PROFIT_FIELD_NUMBER: _builtins.int
+    STATE_FIELD_NUMBER: _builtins.int
+    ticket: _builtins.int
+    symbol: _builtins.str
+    side: Global___OrderSide.ValueType
+    volume: _builtins.str
+    price_open: _builtins.str
+    price_current: _builtins.str
+    stop_loss: _builtins.str
+    take_profit: _builtins.str
+    swap: _builtins.str
+    profit: _builtins.str
+    state: Global___PositionState.ValueType
+    def __init__(
+        self,
+        *,
+        ticket: _builtins.int = ...,
+        symbol: _builtins.str = ...,
+        side: Global___OrderSide.ValueType = ...,
+        volume: _builtins.str = ...,
+        price_open: _builtins.str = ...,
+        price_current: _builtins.str = ...,
+        stop_loss: _builtins.str | None = ...,
+        take_profit: _builtins.str | None = ...,
+        swap: _builtins.str = ...,
+        profit: _builtins.str = ...,
+        state: Global___PositionState.ValueType = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _typing.Literal["_stop_loss", b"_stop_loss", "_take_profit", b"_take_profit", "stop_loss", b"stop_loss", "take_profit", b"take_profit"]  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["_stop_loss", b"_stop_loss", "_take_profit", b"_take_profit", "price_current", b"price_current", "price_open", b"price_open", "profit", b"profit", "side", b"side", "state", b"state", "stop_loss", b"stop_loss", "swap", b"swap", "symbol", b"symbol", "take_profit", b"take_profit", "ticket", b"ticket", "volume", b"volume"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    _WhichOneofReturnType__stop_loss: _TypeAlias = _typing.Literal["stop_loss"]  # noqa: Y015
+    _WhichOneofArgType__stop_loss: _TypeAlias = _typing.Literal["_stop_loss", b"_stop_loss"]  # noqa: Y015
+    _WhichOneofReturnType__take_profit: _TypeAlias = _typing.Literal["take_profit"]  # noqa: Y015
+    _WhichOneofArgType__take_profit: _TypeAlias = _typing.Literal["_take_profit", b"_take_profit"]  # noqa: Y015
+    @_typing.overload
+    def WhichOneof(self, oneof_group: _WhichOneofArgType__stop_loss) -> _WhichOneofReturnType__stop_loss | None: ...
+    @_typing.overload
+    def WhichOneof(self, oneof_group: _WhichOneofArgType__take_profit) -> _WhichOneofReturnType__take_profit | None: ...
+
+Global___PositionPayload: _TypeAlias = PositionPayload  # noqa: Y015
+
+@_typing.final
+class ListAccountsRequest(_message.Message):
+    DESCRIPTOR: _descriptor.Descriptor
+
+    def __init__(
+        self,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___ListAccountsRequest: _TypeAlias = ListAccountsRequest  # noqa: Y015
+
+@_typing.final
+class AccountEntry(_message.Message):
+    DESCRIPTOR: _descriptor.Descriptor
+
+    ALIAS_FIELD_NUMBER: _builtins.int
+    LOGIN_FIELD_NUMBER: _builtins.int
+    SERVER_FIELD_NUMBER: _builtins.int
+    ACTIVE_FIELD_NUMBER: _builtins.int
+    alias: _builtins.str
+    login: _builtins.int
+    server: _builtins.str
+    active: _builtins.bool
+    """True for the account the bridge is bound to."""
+    def __init__(
+        self,
+        *,
+        alias: _builtins.str = ...,
+        login: _builtins.int = ...,
+        server: _builtins.str = ...,
+        active: _builtins.bool = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["active", b"active", "alias", b"alias", "login", b"login", "server", b"server"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___AccountEntry: _TypeAlias = AccountEntry  # noqa: Y015
+
+@_typing.final
+class ListAccountsResponse(_message.Message):
+    DESCRIPTOR: _descriptor.Descriptor
+
+    ACCOUNTS_FIELD_NUMBER: _builtins.int
+    @_builtins.property
+    def accounts(self) -> _containers.RepeatedCompositeFieldContainer[Global___AccountEntry]: ...
+    def __init__(
+        self,
+        *,
+        accounts: _abc.Iterable[Global___AccountEntry] | None = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["accounts", b"accounts"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___ListAccountsResponse: _TypeAlias = ListAccountsResponse  # noqa: Y015
+
+@_typing.final
+class ActivateAccountRequest(_message.Message):
+    DESCRIPTOR: _descriptor.Descriptor
+
+    ALIAS_FIELD_NUMBER: _builtins.int
+    alias: _builtins.str
+    def __init__(
+        self,
+        *,
+        alias: _builtins.str = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["alias", b"alias"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___ActivateAccountRequest: _TypeAlias = ActivateAccountRequest  # noqa: Y015
+
+@_typing.final
+class AccountActivation(_message.Message):
+    DESCRIPTOR: _descriptor.Descriptor
+
+    ACCOUNT_FIELD_NUMBER: _builtins.int
+    SWITCHED_FIELD_NUMBER: _builtins.int
+    switched: _builtins.bool
+    """False when the account was already active and nothing was done."""
+    @_builtins.property
+    def account(self) -> Global___AccountEntry: ...
+    def __init__(
+        self,
+        *,
+        account: Global___AccountEntry | None = ...,
+        switched: _builtins.bool = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _typing.Literal["account", b"account"]  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["account", b"account", "switched", b"switched"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___AccountActivation: _TypeAlias = AccountActivation  # noqa: Y015

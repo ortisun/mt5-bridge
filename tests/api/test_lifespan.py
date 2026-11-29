@@ -45,6 +45,7 @@ async def test_the_lifespan_schedules_every_background_loop() -> None:
             "mt5-bridge-dead-man-sweep",
             "mt5-bridge-clock-drift",
             "mt5-bridge-equity-snapshot",
+            "mt5-bridge-book-release",
             "mt5-bridge-terminal-watchdog",
         }
         for _ in range(200):  # bounded wait: up to ~2s for a 10ms-interval loop

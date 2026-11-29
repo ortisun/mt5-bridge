@@ -4,6 +4,22 @@ One section per release, newest first, written by `make bump` from the commit
 messages (docs/release.md). An entry with the scope **contract** changes the
 REST, WebSocket or gRPC contract.
 
+## v1.3.0 (2026-11-29)
+
+### Feat
+
+- **contract**: read accounts from openbao and switch between them
+- **contract**: support hedging accounts and position protections
+- **contract**: add stop-limit orders, deviation, gtd_day and position records
+- **contract**: add margin and profit calculators, tick kinds and depth release
+
+### Fix
+
+- **mt5**: read symbol flags by their own MQL5 values
+- **core**: reconcile an unknown close-by from its deals and positions
+- **mt5**: answer IOC and FOK validities without calling the terminal
+- **core**: leave the order being decided out of its own limits
+
 ## v1.2.0 (2026-11-28)
 
 ### Feat

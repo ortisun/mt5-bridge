@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.1.0",
+  "contract_version": "1.2.0",
   "operations": [
     {
       "name": "get_health",
@@ -95,7 +95,9 @@
           "algo_trading_enabled",
           "build",
           "name",
-          "company"
+          "company",
+          "version",
+          "build_date"
         ],
         "properties": {
           "connected": {
@@ -112,6 +114,20 @@
           },
           "company": {
             "type": "string"
+          },
+          "version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The terminal's version number (500 for MetaTrader 5); null when it does not say."
+          },
+          "build_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The release date of the build as the terminal reports it, e.g. \"21 Nov 2026\"."
           }
         }
       },
@@ -137,6 +153,8 @@
       "output_schema": {
         "type": "object",
         "required": [
+          "alias",
+          "server",
           "login",
           "balance",
           "equity",
@@ -147,6 +165,16 @@
           "trade_allowed"
         ],
         "properties": {
+          "alias": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The catalogue alias of the account; null when the bridge was not bound through a catalogue."
+          },
+          "server": {
+            "type": "string"
+          },
           "login": {
             "type": "integer"
           },
@@ -189,6 +217,142 @@
       },
       "wraps_result": false,
       "path_params": [],
+      "query_params": [],
+      "body_params": []
+    },
+    {
+      "name": "list_accounts",
+      "title": "List accounts",
+      "operation_id": "listAccounts",
+      "method": "GET",
+      "path": "/v1/accounts",
+      "access": "read",
+      "description": "The accounts of the operator's catalogue; the active one is marked. The accounts the operator registered in the secret store (OpenBao, MT5_BRIDGE_SECRET_BACKEND=openbao), each with its alias, login and server; never a password. Without a catalogue the answer is accounts-unavailable.",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/AccountEntry"
+            }
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "AccountEntry": {
+            "type": "object",
+            "required": [
+              "alias",
+              "login",
+              "server",
+              "active"
+            ],
+            "properties": {
+              "alias": {
+                "type": "string",
+                "description": "The name of the account in the catalogue."
+              },
+              "login": {
+                "type": "integer"
+              },
+              "server": {
+                "type": "string"
+              },
+              "active": {
+                "type": "boolean",
+                "description": "True for the account the bridge is bound to."
+              }
+            }
+          }
+        }
+      },
+      "wraps_result": true,
+      "path_params": [],
+      "query_params": [],
+      "body_params": []
+    },
+    {
+      "name": "activate_account",
+      "title": "Activate account",
+      "operation_id": "activateAccount",
+      "method": "POST",
+      "path": "/v1/accounts/{alias}/activate",
+      "access": "operator",
+      "description": "Log the terminal in to another account of the catalogue. Binds the bridge to the catalogue account alias. Allowed only when the current account leaves nothing behind: no order the journal still follows (open, RECEIVED or UNKNOWN), no open order and no open position at the terminal, and a kill switch in state NORMAL (account-switch-blocked). New orders are refused while the switch runs. The new account must belong to the deployment's environment, keep its position accounting, and be the login and server of its secret; otherwise the terminal is logged back in to the previous account and the answer is account-switch-refused. The new account keeps its own daily-loss baseline, survives a restart, and is published on the account channel. Activating the active account changes nothing (switched false), so repeating the request is safe. Audited.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "alias": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._-]{1,64}$"
+          }
+        },
+        "required": [
+          "alias"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "allOf": [
+          {
+            "$ref": "#/$defs/AccountEntry"
+          },
+          {
+            "type": "object",
+            "required": [
+              "switched"
+            ],
+            "properties": {
+              "switched": {
+                "type": "boolean",
+                "description": "False when the account was already active and nothing was done."
+              }
+            }
+          }
+        ],
+        "$defs": {
+          "AccountEntry": {
+            "type": "object",
+            "required": [
+              "alias",
+              "login",
+              "server",
+              "active"
+            ],
+            "properties": {
+              "alias": {
+                "type": "string",
+                "description": "The name of the account in the catalogue."
+              },
+              "login": {
+                "type": "integer"
+              },
+              "server": {
+                "type": "string"
+              },
+              "active": {
+                "type": "boolean",
+                "description": "True for the account the bridge is bound to."
+              }
+            }
+          }
+        }
+      },
+      "wraps_result": false,
+      "path_params": [
+        "alias"
+      ],
       "query_params": [],
       "body_params": []
     },
@@ -364,12 +528,14 @@
           },
           "TimeInForce": {
             "type": "string",
+            "description": "GTD lasts until expiration; GTD_DAY until the end of the day expiration falls on. Both need expiration. A symbol accepts the validities GET /v1/symbols/{symbol} lists in time_in_force_modes.",
             "enum": [
               "DAY",
               "GTC",
               "IOC",
               "FOK",
-              "GTD"
+              "GTD",
+              "GTD_DAY"
             ]
           },
           "TradingPhase": {
@@ -390,6 +556,211 @@
         "symbol"
       ],
       "query_params": [],
+      "body_params": []
+    },
+    {
+      "name": "get_symbol_margin",
+      "title": "Get symbol margin",
+      "operation_id": "getSymbolMargin",
+      "method": "GET",
+      "path": "/v1/symbols/{symbol}/margin",
+      "access": "read",
+      "description": "The margin one order would need (order_calc_margin); nothing is sent. The terminal's own margin calculation for one order of the given side, volume and price, in the account currency. Nothing is sent and no margin is reserved; the answer is what the terminal computes now and can differ from what an order sent later needs.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "symbol": {
+            "type": "string"
+          },
+          "side": {
+            "type": "string",
+            "enum": [
+              "BUY",
+              "SELL"
+            ]
+          },
+          "volume": {
+            "type": "string",
+            "description": "Lots; greater than zero.",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+          },
+          "price": {
+            "type": "string",
+            "description": "The price the order would execute at; greater than zero.",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+          }
+        },
+        "required": [
+          "symbol",
+          "side",
+          "volume",
+          "price"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "required": [
+          "symbol",
+          "side",
+          "volume",
+          "price",
+          "margin",
+          "currency"
+        ],
+        "properties": {
+          "symbol": {
+            "type": "string"
+          },
+          "side": {
+            "$ref": "#/$defs/OrderSide"
+          },
+          "volume": {
+            "$ref": "#/$defs/Decimal"
+          },
+          "price": {
+            "$ref": "#/$defs/Decimal"
+          },
+          "margin": {
+            "$ref": "#/$defs/Decimal"
+          },
+          "currency": {
+            "type": "string",
+            "description": "The account currency the margin is in."
+          }
+        },
+        "$defs": {
+          "Decimal": {
+            "type": "string",
+            "description": "A base-10 decimal amount, always transmitted as a string (never a bare JSON number) so a client's JSON parser cannot round a price or quantity through float.",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+          },
+          "OrderSide": {
+            "type": "string",
+            "enum": [
+              "BUY",
+              "SELL"
+            ]
+          }
+        }
+      },
+      "wraps_result": false,
+      "path_params": [
+        "symbol"
+      ],
+      "query_params": [
+        "side",
+        "volume",
+        "price"
+      ],
+      "body_params": []
+    },
+    {
+      "name": "get_symbol_profit",
+      "title": "Get symbol profit",
+      "operation_id": "getSymbolProfit",
+      "method": "GET",
+      "path": "/v1/symbols/{symbol}/profit",
+      "access": "read",
+      "description": "The profit of one trade between two prices (order_calc_profit). The terminal's own profit calculation for a position of the given side and volume opened at price_open and closed at price_close, in the account currency, before commission and swap. A loss is a negative amount. Nothing is sent.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "symbol": {
+            "type": "string"
+          },
+          "side": {
+            "type": "string",
+            "enum": [
+              "BUY",
+              "SELL"
+            ]
+          },
+          "volume": {
+            "type": "string",
+            "description": "Lots; greater than zero.",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+          },
+          "price_open": {
+            "type": "string",
+            "description": "The price the position opens at; greater than zero.",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+          },
+          "price_close": {
+            "type": "string",
+            "description": "The price the position closes at; greater than zero.",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+          }
+        },
+        "required": [
+          "symbol",
+          "side",
+          "volume",
+          "price_open",
+          "price_close"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "required": [
+          "symbol",
+          "side",
+          "volume",
+          "price_open",
+          "price_close",
+          "profit",
+          "currency"
+        ],
+        "properties": {
+          "symbol": {
+            "type": "string"
+          },
+          "side": {
+            "$ref": "#/$defs/OrderSide"
+          },
+          "volume": {
+            "$ref": "#/$defs/Decimal"
+          },
+          "price_open": {
+            "$ref": "#/$defs/Decimal"
+          },
+          "price_close": {
+            "$ref": "#/$defs/Decimal"
+          },
+          "profit": {
+            "$ref": "#/$defs/Decimal"
+          },
+          "currency": {
+            "type": "string",
+            "description": "The account currency the profit is in."
+          }
+        },
+        "$defs": {
+          "Decimal": {
+            "type": "string",
+            "description": "A base-10 decimal amount, always transmitted as a string (never a bare JSON number) so a client's JSON parser cannot round a price or quantity through float.",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+          },
+          "OrderSide": {
+            "type": "string",
+            "enum": [
+              "BUY",
+              "SELL"
+            ]
+          }
+        }
+      },
+      "wraps_result": false,
+      "path_params": [
+        "symbol"
+      ],
+      "query_params": [
+        "side",
+        "volume",
+        "price_open",
+        "price_close"
+      ],
       "body_params": []
     },
     {
@@ -652,7 +1023,7 @@
       "method": "GET",
       "path": "/v1/ticks",
       "access": "read",
-      "description": "Trade ticks of a date range, one page at a time. The trade ticks with from_time_msc <= time_msc < to_time_msc, oldest first, read in pages of at most 1000 ticks. Every tick is a deal; a change of the quote without a deal is not returned. Ticks are asked for by date range, never by quantity. The number of ticks in a period is not known before reading them, so there is no page count: send the first request without cursor, then repeat it with the next_cursor of each answer until next_cursor is null. A page can hold fewer than 1000 ticks, or none, and still have a next_cursor. Keep symbol, from_time_msc and to_time_msc the same for every page of one range.",
+      "description": "Ticks of a date range, one page at a time. The ticks of the given kind with from_time_msc <= time_msc < to_time_msc, oldest first, read in pages of at most 1000 ticks. With kind TRADE (the default) every tick is a deal and a change of the quote without a deal is not returned; INFO returns the changes of the best bid or ask; ALL returns both. Ticks are asked for by date range, never by quantity. The number of ticks in a period is not known before reading them, so there is no page count: send the first request without cursor, then repeat it with the next_cursor of each answer until next_cursor is null. A page can hold fewer than 1000 ticks, or none, and still have a next_cursor. Keep symbol, kind, from_time_msc and to_time_msc the same for every page of one range.",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -672,6 +1043,15 @@
           "cursor": {
             "type": "string",
             "description": "The next_cursor of the previous page; omit it for the first page."
+          },
+          "kind": {
+            "type": "string",
+            "description": "Which ticks to read; TRADE when omitted.",
+            "enum": [
+              "TRADE",
+              "INFO",
+              "ALL"
+            ]
           }
         },
         "required": [
@@ -685,6 +1065,7 @@
         "type": "object",
         "required": [
           "symbol",
+          "kind",
           "from_time_msc",
           "to_time_msc",
           "next_cursor",
@@ -693,6 +1074,9 @@
         "properties": {
           "symbol": {
             "type": "string"
+          },
+          "kind": {
+            "$ref": "#/$defs/TickKind"
           },
           "from_time_msc": {
             "type": "integer"
@@ -763,6 +1147,15 @@
                 ]
               }
             }
+          },
+          "TickKind": {
+            "type": "string",
+            "description": "TRADE, the deals (COPY_TICKS_TRADE); INFO, the changes of the best bid or ask (COPY_TICKS_INFO); ALL, both (COPY_TICKS_ALL).",
+            "enum": [
+              "TRADE",
+              "INFO",
+              "ALL"
+            ]
           }
         }
       },
@@ -772,7 +1165,8 @@
         "symbol",
         "from_time_msc",
         "to_time_msc",
-        "cursor"
+        "cursor",
+        "kind"
       ],
       "body_params": []
     },
@@ -783,7 +1177,7 @@
       "method": "GET",
       "path": "/v1/book/{symbol}",
       "access": "read",
-      "description": "Depth, if supplied by the broker.",
+      "description": "Depth, if supplied by the broker. The first read of a symbol subscribes the terminal to its depth and can answer empty while the first snapshot arrives. The subscription lasts while a stream holds the book channel of the symbol, and for MT5_BRIDGE_BOOK_IDLE_SECONDS (60 by default) after the last read.",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -858,7 +1252,12 @@
       "description": "Open orders (bridge journal view). This is the bridge's own journal; an order sent outside the bridge is not here.",
       "input_schema": {
         "type": "object",
-        "properties": {},
+        "properties": {
+          "symbol": {
+            "type": "string",
+            "description": "Only the records of this symbol, compared exactly."
+          }
+        },
         "required": [],
         "additionalProperties": false
       },
@@ -952,6 +1351,31 @@
                   "string",
                   "null"
                 ]
+              },
+              "stop_limit_price": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Decimal"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "STOP_LIMIT only; null for every other type."
+              },
+              "position_ticket": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "The position the order closes or reduces; null for an order that opens one."
+              },
+              "position_by_ticket": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "CLOSE_BY only; the opposite position."
               }
             }
           },
@@ -982,28 +1406,34 @@
           },
           "OrderType": {
             "type": "string",
+            "description": "CLOSE_BY is the type of the order a close-by journals (POST /v1/positions/{ticket}/close-by); POST /v1/orders refuses it.",
             "enum": [
               "MARKET",
               "LIMIT",
               "STOP",
-              "STOP_LIMIT"
+              "STOP_LIMIT",
+              "CLOSE_BY"
             ]
           },
           "TimeInForce": {
             "type": "string",
+            "description": "GTD lasts until expiration; GTD_DAY until the end of the day expiration falls on. Both need expiration. A symbol accepts the validities GET /v1/symbols/{symbol} lists in time_in_force_modes.",
             "enum": [
               "DAY",
               "GTC",
               "IOC",
               "FOK",
-              "GTD"
+              "GTD",
+              "GTD_DAY"
             ]
           }
         }
       },
       "wraps_result": true,
       "path_params": [],
-      "query_params": [],
+      "query_params": [
+        "symbol"
+      ],
       "body_params": []
     },
     {
@@ -1033,11 +1463,13 @@
           },
           "type": {
             "type": "string",
+            "description": "CLOSE_BY is the type of the order a close-by journals (POST /v1/positions/{ticket}/close-by); POST /v1/orders refuses it.",
             "enum": [
               "MARKET",
               "LIMIT",
               "STOP",
-              "STOP_LIMIT"
+              "STOP_LIMIT",
+              "CLOSE_BY"
             ]
           },
           "volume": {
@@ -1047,12 +1479,14 @@
           },
           "time_in_force": {
             "type": "string",
+            "description": "GTD lasts until expiration; GTD_DAY until the end of the day expiration falls on. Both need expiration. A symbol accepts the validities GET /v1/symbols/{symbol} lists in time_in_force_modes.",
             "enum": [
               "DAY",
               "GTC",
               "IOC",
               "FOK",
-              "GTD"
+              "GTD",
+              "GTD_DAY"
             ]
           },
           "price": {
@@ -1072,6 +1506,20 @@
           },
           "expiration": {
             "type": "integer"
+          },
+          "stop_limit_price": {
+            "type": "string",
+            "description": "A base-10 decimal amount, always transmitted as a string (never a bare JSON number) so a client's JSON parser cannot round a price or quantity through float.",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+          },
+          "deviation": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "MARKET only: the largest distance from the requested price, in points, the order may fill at. Exchange execution ignores it."
+          },
+          "position_ticket": {
+            "type": "integer",
+            "description": "The position this order closes or reduces. The order must be on the position's symbol, on the opposite side, for at most the volume other open orders against the position do not already close; otherwise it is journaled as REJECTED with the reason. A MARKET order that fits only lowers exposure, so the open-notional, daily-loss and fresh-quote rules do not block it; a resting one keeps every rule. The kill switch blocks both. On a hedging account an order without it opens a new position even when it is opposite to an open one."
           }
         },
         "required": [
@@ -1154,6 +1602,31 @@
               "string",
               "null"
             ]
+          },
+          "stop_limit_price": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/Decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "STOP_LIMIT only; null for every other type."
+          },
+          "position_ticket": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The position the order closes or reduces; null for an order that opens one."
+          },
+          "position_by_ticket": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "CLOSE_BY only; the opposite position."
           }
         },
         "$defs": {
@@ -1189,21 +1662,25 @@
           },
           "OrderType": {
             "type": "string",
+            "description": "CLOSE_BY is the type of the order a close-by journals (POST /v1/positions/{ticket}/close-by); POST /v1/orders refuses it.",
             "enum": [
               "MARKET",
               "LIMIT",
               "STOP",
-              "STOP_LIMIT"
+              "STOP_LIMIT",
+              "CLOSE_BY"
             ]
           },
           "TimeInForce": {
             "type": "string",
+            "description": "GTD lasts until expiration; GTD_DAY until the end of the day expiration falls on. Both need expiration. A symbol accepts the validities GET /v1/symbols/{symbol} lists in time_in_force_modes.",
             "enum": [
               "DAY",
               "GTC",
               "IOC",
               "FOK",
-              "GTD"
+              "GTD",
+              "GTD_DAY"
             ]
           }
         }
@@ -1221,7 +1698,10 @@
         "price",
         "stop_loss",
         "take_profit",
-        "expiration"
+        "expiration",
+        "stop_limit_price",
+        "deviation",
+        "position_ticket"
       ]
     },
     {
@@ -1251,11 +1731,13 @@
           },
           "type": {
             "type": "string",
+            "description": "CLOSE_BY is the type of the order a close-by journals (POST /v1/positions/{ticket}/close-by); POST /v1/orders refuses it.",
             "enum": [
               "MARKET",
               "LIMIT",
               "STOP",
-              "STOP_LIMIT"
+              "STOP_LIMIT",
+              "CLOSE_BY"
             ]
           },
           "volume": {
@@ -1265,12 +1747,14 @@
           },
           "time_in_force": {
             "type": "string",
+            "description": "GTD lasts until expiration; GTD_DAY until the end of the day expiration falls on. Both need expiration. A symbol accepts the validities GET /v1/symbols/{symbol} lists in time_in_force_modes.",
             "enum": [
               "DAY",
               "GTC",
               "IOC",
               "FOK",
-              "GTD"
+              "GTD",
+              "GTD_DAY"
             ]
           },
           "price": {
@@ -1290,6 +1774,20 @@
           },
           "expiration": {
             "type": "integer"
+          },
+          "stop_limit_price": {
+            "type": "string",
+            "description": "A base-10 decimal amount, always transmitted as a string (never a bare JSON number) so a client's JSON parser cannot round a price or quantity through float.",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+          },
+          "deviation": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "MARKET only: the largest distance from the requested price, in points, the order may fill at. Exchange execution ignores it."
+          },
+          "position_ticket": {
+            "type": "integer",
+            "description": "The position this order closes or reduces. The order must be on the position's symbol, on the opposite side, for at most the volume other open orders against the position do not already close; otherwise it is journaled as REJECTED with the reason. A MARKET order that fits only lowers exposure, so the open-notional, daily-loss and fresh-quote rules do not block it; a resting one keeps every rule. The kill switch blocks both. On a hedging account an order without it opens a new position even when it is opposite to an open one."
           }
         },
         "required": [
@@ -1353,7 +1851,10 @@
         "price",
         "stop_loss",
         "take_profit",
-        "expiration"
+        "expiration",
+        "stop_limit_price",
+        "deviation",
+        "position_ticket"
       ]
     },
     {
@@ -1446,6 +1947,31 @@
               "string",
               "null"
             ]
+          },
+          "stop_limit_price": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/Decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "STOP_LIMIT only; null for every other type."
+          },
+          "position_ticket": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The position the order closes or reduces; null for an order that opens one."
+          },
+          "position_by_ticket": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "CLOSE_BY only; the opposite position."
           }
         },
         "$defs": {
@@ -1481,21 +2007,25 @@
           },
           "OrderType": {
             "type": "string",
+            "description": "CLOSE_BY is the type of the order a close-by journals (POST /v1/positions/{ticket}/close-by); POST /v1/orders refuses it.",
             "enum": [
               "MARKET",
               "LIMIT",
               "STOP",
-              "STOP_LIMIT"
+              "STOP_LIMIT",
+              "CLOSE_BY"
             ]
           },
           "TimeInForce": {
             "type": "string",
+            "description": "GTD lasts until expiration; GTD_DAY until the end of the day expiration falls on. Both need expiration. A symbol accepts the validities GET /v1/symbols/{symbol} lists in time_in_force_modes.",
             "enum": [
               "DAY",
               "GTC",
               "IOC",
               "FOK",
-              "GTD"
+              "GTD",
+              "GTD_DAY"
             ]
           }
         }
@@ -1538,6 +2068,11 @@
           },
           "expiration": {
             "type": "integer"
+          },
+          "stop_limit_price": {
+            "type": "string",
+            "description": "A base-10 decimal amount, always transmitted as a string (never a bare JSON number) so a client's JSON parser cannot round a price or quantity through float.",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
           }
         },
         "required": [
@@ -1615,6 +2150,31 @@
               "string",
               "null"
             ]
+          },
+          "stop_limit_price": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/Decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "STOP_LIMIT only; null for every other type."
+          },
+          "position_ticket": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The position the order closes or reduces; null for an order that opens one."
+          },
+          "position_by_ticket": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "CLOSE_BY only; the opposite position."
           }
         },
         "$defs": {
@@ -1650,21 +2210,25 @@
           },
           "OrderType": {
             "type": "string",
+            "description": "CLOSE_BY is the type of the order a close-by journals (POST /v1/positions/{ticket}/close-by); POST /v1/orders refuses it.",
             "enum": [
               "MARKET",
               "LIMIT",
               "STOP",
-              "STOP_LIMIT"
+              "STOP_LIMIT",
+              "CLOSE_BY"
             ]
           },
           "TimeInForce": {
             "type": "string",
+            "description": "GTD lasts until expiration; GTD_DAY until the end of the day expiration falls on. Both need expiration. A symbol accepts the validities GET /v1/symbols/{symbol} lists in time_in_force_modes.",
             "enum": [
               "DAY",
               "GTC",
               "IOC",
               "FOK",
-              "GTD"
+              "GTD",
+              "GTD_DAY"
             ]
           }
         }
@@ -1678,7 +2242,8 @@
         "price",
         "stop_loss",
         "take_profit",
-        "expiration"
+        "expiration",
+        "stop_limit_price"
       ]
     },
     {
@@ -1771,6 +2336,31 @@
               "string",
               "null"
             ]
+          },
+          "stop_limit_price": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/Decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "STOP_LIMIT only; null for every other type."
+          },
+          "position_ticket": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The position the order closes or reduces; null for an order that opens one."
+          },
+          "position_by_ticket": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "CLOSE_BY only; the opposite position."
           }
         },
         "$defs": {
@@ -1806,21 +2396,25 @@
           },
           "OrderType": {
             "type": "string",
+            "description": "CLOSE_BY is the type of the order a close-by journals (POST /v1/positions/{ticket}/close-by); POST /v1/orders refuses it.",
             "enum": [
               "MARKET",
               "LIMIT",
               "STOP",
-              "STOP_LIMIT"
+              "STOP_LIMIT",
+              "CLOSE_BY"
             ]
           },
           "TimeInForce": {
             "type": "string",
+            "description": "GTD lasts until expiration; GTD_DAY until the end of the day expiration falls on. Both need expiration. A symbol accepts the validities GET /v1/symbols/{symbol} lists in time_in_force_modes.",
             "enum": [
               "DAY",
               "GTC",
               "IOC",
               "FOK",
-              "GTD"
+              "GTD",
+              "GTD_DAY"
             ]
           }
         }
@@ -1866,11 +2460,13 @@
           },
           "type": {
             "type": "string",
+            "description": "CLOSE_BY is the type of the order a close-by journals (POST /v1/positions/{ticket}/close-by); POST /v1/orders refuses it.",
             "enum": [
               "MARKET",
               "LIMIT",
               "STOP",
-              "STOP_LIMIT"
+              "STOP_LIMIT",
+              "CLOSE_BY"
             ]
           },
           "volume": {
@@ -1880,12 +2476,14 @@
           },
           "time_in_force": {
             "type": "string",
+            "description": "GTD lasts until expiration; GTD_DAY until the end of the day expiration falls on. Both need expiration. A symbol accepts the validities GET /v1/symbols/{symbol} lists in time_in_force_modes.",
             "enum": [
               "DAY",
               "GTC",
               "IOC",
               "FOK",
-              "GTD"
+              "GTD",
+              "GTD_DAY"
             ]
           },
           "price": {
@@ -1905,6 +2503,16 @@
           },
           "expiration": {
             "type": "integer"
+          },
+          "stop_limit_price": {
+            "type": "string",
+            "description": "A base-10 decimal amount, always transmitted as a string (never a bare JSON number) so a client's JSON parser cannot round a price or quantity through float.",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+          },
+          "deviation": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "MARKET only: the largest distance from the requested price, in points, the order may fill at. Exchange execution ignores it."
           }
         },
         "required": [
@@ -2017,6 +2625,31 @@
                   "string",
                   "null"
                 ]
+              },
+              "stop_limit_price": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Decimal"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "STOP_LIMIT only; null for every other type."
+              },
+              "position_ticket": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "The position the order closes or reduces; null for an order that opens one."
+              },
+              "position_by_ticket": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "CLOSE_BY only; the opposite position."
               }
             }
           },
@@ -2047,11 +2680,13 @@
           },
           "OrderType": {
             "type": "string",
+            "description": "CLOSE_BY is the type of the order a close-by journals (POST /v1/positions/{ticket}/close-by); POST /v1/orders refuses it.",
             "enum": [
               "MARKET",
               "LIMIT",
               "STOP",
-              "STOP_LIMIT"
+              "STOP_LIMIT",
+              "CLOSE_BY"
             ]
           },
           "ReplaceOutcomeAmended": {
@@ -2186,12 +2821,14 @@
           },
           "TimeInForce": {
             "type": "string",
+            "description": "GTD lasts until expiration; GTD_DAY until the end of the day expiration falls on. Both need expiration. A symbol accepts the validities GET /v1/symbols/{symbol} lists in time_in_force_modes.",
             "enum": [
               "DAY",
               "GTC",
               "IOC",
               "FOK",
-              "GTD"
+              "GTD",
+              "GTD_DAY"
             ]
           }
         }
@@ -2212,7 +2849,9 @@
         "price",
         "stop_loss",
         "take_profit",
-        "expiration"
+        "expiration",
+        "stop_limit_price",
+        "deviation"
       ]
     },
     {
@@ -2222,7 +2861,7 @@
       "method": "POST",
       "path": "/v1/orders/{client_order_id}/reconcile",
       "access": "operator",
-      "description": "Re-examine one UNKNOWN order against the terminal. Audited. A known ticket takes the terminal's state; an entry without a ticket resolves to a unique magic+tag candidate, or to REJECTED only when the terminal holds no order or deal with this bridge's magic in a window covering the entry. Anything else stays UNKNOWN and keeps its symbol blocked. For an operator resolving an order stuck in UNKNOWN.",
+      "description": "Re-examine one UNKNOWN order against the terminal. Audited. A known ticket takes the terminal's state; an entry without a ticket resolves to a unique magic+tag candidate, or to REJECTED only when the terminal holds no order or deal with this bridge's magic in a window covering the entry. A CLOSE_BY entry, which the terminal's order lists leave out, is FILLED when one order left an OUT_BY deal on each of its two positions, and REJECTED when both positions are still open and no OUT_BY deal names either. Anything else stays UNKNOWN and keeps its symbol blocked. For an operator resolving an order stuck in UNKNOWN.",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -2305,6 +2944,31 @@
               "string",
               "null"
             ]
+          },
+          "stop_limit_price": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/Decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "STOP_LIMIT only; null for every other type."
+          },
+          "position_ticket": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The position the order closes or reduces; null for an order that opens one."
+          },
+          "position_by_ticket": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "CLOSE_BY only; the opposite position."
           }
         },
         "$defs": {
@@ -2340,21 +3004,25 @@
           },
           "OrderType": {
             "type": "string",
+            "description": "CLOSE_BY is the type of the order a close-by journals (POST /v1/positions/{ticket}/close-by); POST /v1/orders refuses it.",
             "enum": [
               "MARKET",
               "LIMIT",
               "STOP",
-              "STOP_LIMIT"
+              "STOP_LIMIT",
+              "CLOSE_BY"
             ]
           },
           "TimeInForce": {
             "type": "string",
+            "description": "GTD lasts until expiration; GTD_DAY until the end of the day expiration falls on. Both need expiration. A symbol accepts the validities GET /v1/symbols/{symbol} lists in time_in_force_modes.",
             "enum": [
               "DAY",
               "GTC",
               "IOC",
               "FOK",
-              "GTD"
+              "GTD",
+              "GTD_DAY"
             ]
           }
         }
@@ -2373,10 +3041,15 @@
       "method": "GET",
       "path": "/v1/positions",
       "access": "read",
-      "description": "",
+      "description": "Open positions, read from the terminal.",
       "input_schema": {
         "type": "object",
-        "properties": {},
+        "properties": {
+          "symbol": {
+            "type": "string",
+            "description": "Only the records of this symbol, compared exactly."
+          }
+        },
         "required": [],
         "additionalProperties": false
       },
@@ -2410,13 +3083,25 @@
           "Position": {
             "type": "object",
             "required": [
+              "ticket",
               "symbol",
               "side",
               "volume",
               "price_open",
-              "price_current"
+              "price_current",
+              "stop_loss",
+              "take_profit",
+              "swap",
+              "profit",
+              "time_open",
+              "magic",
+              "comment"
             ],
             "properties": {
+              "ticket": {
+                "type": "integer",
+                "description": "The terminal's position id: the ticket of the order that opened it. Deals and history orders name it in position_ticket."
+              },
               "symbol": {
                 "type": "string"
               },
@@ -2431,6 +3116,42 @@
               },
               "price_current": {
                 "$ref": "#/$defs/Decimal"
+              },
+              "stop_loss": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Decimal"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "take_profit": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Decimal"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "swap": {
+                "$ref": "#/$defs/Decimal"
+              },
+              "profit": {
+                "$ref": "#/$defs/Decimal"
+              },
+              "time_open": {
+                "type": "integer",
+                "description": "Seconds since the Unix epoch."
+              },
+              "magic": {
+                "type": "integer"
+              },
+              "comment": {
+                "type": "string"
               }
             }
           }
@@ -2438,8 +3159,465 @@
       },
       "wraps_result": true,
       "path_params": [],
+      "query_params": [
+        "symbol"
+      ],
+      "body_params": []
+    },
+    {
+      "name": "get_position",
+      "title": "Get position",
+      "operation_id": "getPosition",
+      "method": "GET",
+      "path": "/v1/positions/{ticket}",
+      "access": "read",
+      "description": "One open position, read from the terminal.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "ticket": {
+            "type": "integer",
+            "description": "The terminal's position id (Position.ticket)."
+          }
+        },
+        "required": [
+          "ticket"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "required": [
+          "ticket",
+          "symbol",
+          "side",
+          "volume",
+          "price_open",
+          "price_current",
+          "stop_loss",
+          "take_profit",
+          "swap",
+          "profit",
+          "time_open",
+          "magic",
+          "comment"
+        ],
+        "properties": {
+          "ticket": {
+            "type": "integer",
+            "description": "The terminal's position id: the ticket of the order that opened it. Deals and history orders name it in position_ticket."
+          },
+          "symbol": {
+            "type": "string"
+          },
+          "side": {
+            "$ref": "#/$defs/OrderSide"
+          },
+          "volume": {
+            "$ref": "#/$defs/Decimal"
+          },
+          "price_open": {
+            "$ref": "#/$defs/Decimal"
+          },
+          "price_current": {
+            "$ref": "#/$defs/Decimal"
+          },
+          "stop_loss": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/Decimal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "take_profit": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/Decimal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "swap": {
+            "$ref": "#/$defs/Decimal"
+          },
+          "profit": {
+            "$ref": "#/$defs/Decimal"
+          },
+          "time_open": {
+            "type": "integer",
+            "description": "Seconds since the Unix epoch."
+          },
+          "magic": {
+            "type": "integer"
+          },
+          "comment": {
+            "type": "string"
+          }
+        },
+        "$defs": {
+          "Decimal": {
+            "type": "string",
+            "description": "A base-10 decimal amount, always transmitted as a string (never a bare JSON number) so a client's JSON parser cannot round a price or quantity through float.",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+          },
+          "OrderSide": {
+            "type": "string",
+            "enum": [
+              "BUY",
+              "SELL"
+            ]
+          }
+        }
+      },
+      "wraps_result": false,
+      "path_params": [
+        "ticket"
+      ],
       "query_params": [],
       "body_params": []
+    },
+    {
+      "name": "amend_position",
+      "title": "Amend position",
+      "operation_id": "amendPosition",
+      "method": "PATCH",
+      "path": "/v1/positions/{ticket}",
+      "access": "trade",
+      "description": "Set the stop loss and take profit of an open position. A JSON merge patch (RFC 7396) of the position's protections: a member left out keeps its value, a member sent as null removes the protection. The terminal replaces both at once (TRADE_ACTION_SLTP), so the bridge sends the one left out as it is. The request states the protections rather than a change to them, so repeating it is safe, also after a 503. Allowed in every kill-switch state: a protection never adds exposure. Audited. A refusal by the trade server is the problem trade-request-rejected, with its mt5_retcode.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "ticket": {
+            "type": "integer",
+            "description": "The terminal's position id (Position.ticket)."
+          },
+          "stop_loss": {
+            "oneOf": [
+              {
+                "type": "string",
+                "description": "A base-10 decimal amount, always transmitted as a string (never a bare JSON number) so a client's JSON parser cannot round a price or quantity through float.",
+                "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "take_profit": {
+            "oneOf": [
+              {
+                "type": "string",
+                "description": "A base-10 decimal amount, always transmitted as a string (never a bare JSON number) so a client's JSON parser cannot round a price or quantity through float.",
+                "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "ticket"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "required": [
+          "ticket",
+          "symbol",
+          "side",
+          "volume",
+          "price_open",
+          "price_current",
+          "stop_loss",
+          "take_profit",
+          "swap",
+          "profit",
+          "time_open",
+          "magic",
+          "comment"
+        ],
+        "properties": {
+          "ticket": {
+            "type": "integer",
+            "description": "The terminal's position id: the ticket of the order that opened it. Deals and history orders name it in position_ticket."
+          },
+          "symbol": {
+            "type": "string"
+          },
+          "side": {
+            "$ref": "#/$defs/OrderSide"
+          },
+          "volume": {
+            "$ref": "#/$defs/Decimal"
+          },
+          "price_open": {
+            "$ref": "#/$defs/Decimal"
+          },
+          "price_current": {
+            "$ref": "#/$defs/Decimal"
+          },
+          "stop_loss": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/Decimal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "take_profit": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/Decimal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "swap": {
+            "$ref": "#/$defs/Decimal"
+          },
+          "profit": {
+            "$ref": "#/$defs/Decimal"
+          },
+          "time_open": {
+            "type": "integer",
+            "description": "Seconds since the Unix epoch."
+          },
+          "magic": {
+            "type": "integer"
+          },
+          "comment": {
+            "type": "string"
+          }
+        },
+        "$defs": {
+          "Decimal": {
+            "type": "string",
+            "description": "A base-10 decimal amount, always transmitted as a string (never a bare JSON number) so a client's JSON parser cannot round a price or quantity through float.",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+          },
+          "OrderSide": {
+            "type": "string",
+            "enum": [
+              "BUY",
+              "SELL"
+            ]
+          }
+        }
+      },
+      "wraps_result": false,
+      "path_params": [
+        "ticket"
+      ],
+      "query_params": [],
+      "body_params": [
+        "stop_loss",
+        "take_profit"
+      ]
+    },
+    {
+      "name": "close_position_by",
+      "title": "Close position by",
+      "operation_id": "closePositionBy",
+      "method": "POST",
+      "path": "/v1/positions/{ticket}/close-by",
+      "access": "trade",
+      "description": "Close a position against an opposite one (hedging accounts). Closes the position against opposite_ticket, an opposite position of the same symbol, for the smaller of their volumes, with no market order (TRADE_ACTION_CLOSE_BY). Journaled as one order of type CLOSE_BY and idempotent by client_order_id like POST /v1/orders: repeating the request returns the recorded order, also once the positions are gone. It only lowers exposure, so the open-notional and daily-loss limits do not block it; the kill switch does. Audited. A netting account has no close-by: the answer is unsupported-venue-capability.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "ticket": {
+            "type": "integer",
+            "description": "The terminal's position id (Position.ticket)."
+          },
+          "client_order_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "opposite_ticket": {
+            "type": "integer",
+            "description": "An open position of the same symbol on the other side."
+          }
+        },
+        "required": [
+          "ticket",
+          "client_order_id",
+          "opposite_ticket"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "required": [
+          "client_order_id",
+          "symbol",
+          "side",
+          "order_type",
+          "volume",
+          "time_in_force",
+          "state",
+          "ticket",
+          "mt5_retcode",
+          "mt5_last_error",
+          "reason"
+        ],
+        "properties": {
+          "client_order_id": {
+            "type": "string"
+          },
+          "symbol": {
+            "type": "string"
+          },
+          "side": {
+            "$ref": "#/$defs/OrderSide"
+          },
+          "order_type": {
+            "$ref": "#/$defs/OrderType"
+          },
+          "volume": {
+            "$ref": "#/$defs/Decimal"
+          },
+          "price": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/Decimal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "time_in_force": {
+            "$ref": "#/$defs/TimeInForce"
+          },
+          "state": {
+            "$ref": "#/$defs/OrderState"
+          },
+          "ticket": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "mt5_retcode": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "mt5_last_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "stop_limit_price": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/Decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "STOP_LIMIT only; null for every other type."
+          },
+          "position_ticket": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The position the order closes or reduces; null for an order that opens one."
+          },
+          "position_by_ticket": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "CLOSE_BY only; the opposite position."
+          }
+        },
+        "$defs": {
+          "Decimal": {
+            "type": "string",
+            "description": "A base-10 decimal amount, always transmitted as a string (never a bare JSON number) so a client's JSON parser cannot round a price or quantity through float.",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+          },
+          "OrderSide": {
+            "type": "string",
+            "enum": [
+              "BUY",
+              "SELL"
+            ]
+          },
+          "OrderState": {
+            "type": "string",
+            "description": "The bridge journal's order-lifecycle vocabulary.",
+            "enum": [
+              "RECEIVED",
+              "SUBMITTED",
+              "ACKNOWLEDGED",
+              "PARTIALLY_FILLED",
+              "FILLED",
+              "PENDING_CANCEL",
+              "PENDING_REPLACE",
+              "REPLACED",
+              "REJECTED",
+              "CANCELED",
+              "EXPIRED",
+              "UNKNOWN"
+            ]
+          },
+          "OrderType": {
+            "type": "string",
+            "description": "CLOSE_BY is the type of the order a close-by journals (POST /v1/positions/{ticket}/close-by); POST /v1/orders refuses it.",
+            "enum": [
+              "MARKET",
+              "LIMIT",
+              "STOP",
+              "STOP_LIMIT",
+              "CLOSE_BY"
+            ]
+          },
+          "TimeInForce": {
+            "type": "string",
+            "description": "GTD lasts until expiration; GTD_DAY until the end of the day expiration falls on. Both need expiration. A symbol accepts the validities GET /v1/symbols/{symbol} lists in time_in_force_modes.",
+            "enum": [
+              "DAY",
+              "GTC",
+              "IOC",
+              "FOK",
+              "GTD",
+              "GTD_DAY"
+            ]
+          }
+        }
+      },
+      "wraps_result": false,
+      "path_params": [
+        "ticket"
+      ],
+      "query_params": [],
+      "body_params": [
+        "client_order_id",
+        "opposite_ticket"
+      ]
     },
     {
       "name": "list_history_orders",
@@ -2457,6 +3635,14 @@
           },
           "to_epoch": {
             "type": "integer"
+          },
+          "symbol": {
+            "type": "string",
+            "description": "Only the records of this symbol, compared exactly."
+          },
+          "position_ticket": {
+            "type": "integer",
+            "description": "Only the records of this position (the terminal's position id). The date range still applies: a position older than from_epoch shows only its records inside the range."
           }
         },
         "required": [
@@ -2525,6 +3711,13 @@
               },
               "time_in_force": {
                 "$ref": "#/$defs/TimeInForce"
+              },
+              "position_ticket": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "The position the order opened, changed or closed; null before it dealt."
               }
             }
           },
@@ -2537,21 +3730,25 @@
           },
           "OrderType": {
             "type": "string",
+            "description": "CLOSE_BY is the type of the order a close-by journals (POST /v1/positions/{ticket}/close-by); POST /v1/orders refuses it.",
             "enum": [
               "MARKET",
               "LIMIT",
               "STOP",
-              "STOP_LIMIT"
+              "STOP_LIMIT",
+              "CLOSE_BY"
             ]
           },
           "TimeInForce": {
             "type": "string",
+            "description": "GTD lasts until expiration; GTD_DAY until the end of the day expiration falls on. Both need expiration. A symbol accepts the validities GET /v1/symbols/{symbol} lists in time_in_force_modes.",
             "enum": [
               "DAY",
               "GTC",
               "IOC",
               "FOK",
-              "GTD"
+              "GTD",
+              "GTD_DAY"
             ]
           }
         }
@@ -2560,7 +3757,9 @@
       "path_params": [],
       "query_params": [
         "from_epoch",
-        "to_epoch"
+        "to_epoch",
+        "symbol",
+        "position_ticket"
       ],
       "body_params": []
     },
@@ -2580,6 +3779,14 @@
           },
           "to_epoch": {
             "type": "integer"
+          },
+          "symbol": {
+            "type": "string",
+            "description": "Only the records of this symbol, compared exactly."
+          },
+          "position_ticket": {
+            "type": "integer",
+            "description": "Only the records of this position (the terminal's position id). The date range still applies: a position older than from_epoch shows only its records inside the range."
           }
         },
         "required": [
@@ -2608,8 +3815,10 @@
             "required": [
               "ticket",
               "order_ticket",
+              "position_ticket",
               "symbol",
               "side",
+              "entry",
               "volume",
               "price",
               "commission",
@@ -2624,11 +3833,20 @@
               "order_ticket": {
                 "type": "integer"
               },
+              "position_ticket": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "symbol": {
                 "type": "string"
               },
               "side": {
                 "$ref": "#/$defs/OrderSide"
+              },
+              "entry": {
+                "$ref": "#/$defs/DealEntry"
               },
               "volume": {
                 "$ref": "#/$defs/Decimal"
@@ -2650,6 +3868,16 @@
               }
             }
           },
+          "DealEntry": {
+            "type": "string",
+            "description": "IN opens or adds to a position, OUT reduces or closes it, INOUT reverses a netting position, OUT_BY closes it against an opposite one.",
+            "enum": [
+              "IN",
+              "OUT",
+              "INOUT",
+              "OUT_BY"
+            ]
+          },
           "Decimal": {
             "type": "string",
             "description": "A base-10 decimal amount, always transmitted as a string (never a bare JSON number) so a client's JSON parser cannot round a price or quantity through float.",
@@ -2668,7 +3896,9 @@
       "path_params": [],
       "query_params": [
         "from_epoch",
-        "to_epoch"
+        "to_epoch",
+        "symbol",
+        "position_ticket"
       ],
       "body_params": []
     },

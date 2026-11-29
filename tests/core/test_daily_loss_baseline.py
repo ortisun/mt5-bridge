@@ -153,3 +153,56 @@ class TestDailyLossBaselineResolve:
         )
         assert still_bound.stale is False
         assert still_bound.baseline_equity == Decimal(100_000)
+
+
+def test_the_single_row_of_an_earlier_version_is_carried_over(tmp_path: Path) -> None:
+    import sqlite3
+
+    db_path = str(tmp_path / "old.db")
+    old = sqlite3.connect(db_path)
+    old.executescript(
+        "CREATE TABLE daily_loss_baseline (id INTEGER PRIMARY KEY CHECK (id = 1), "
+        "account_id TEXT NOT NULL, trading_day TEXT NOT NULL, baseline_equity TEXT NOT NULL, "
+        "updated_at TEXT NOT NULL);"
+        "INSERT INTO daily_loss_baseline VALUES (1, '123', '2026-01-01', '70000', 'x');"
+    )
+    old.commit()
+    old.close()
+
+    resolution = DailyLossBaseline(BridgeDatabase(db_path)).resolve(
+        account_id="999",
+        trading_day_policy=SAO_PAULO,
+        now=DAY_1_NOON_UTC,
+        current_equity=Decimal(1),
+    )
+
+    # The carried-over row still guards a single-account deployment.
+    assert resolution.stale is True
+    assert "'123'" in (resolution.reason or "")
+
+
+def test_a_catalogue_account_starts_its_own_baseline_beside_another(tmp_path: Path) -> None:
+    baselines = DailyLossBaseline(BridgeDatabase(str(tmp_path / "bridge.db")))
+    baselines.resolve(
+        account_id="123",
+        trading_day_policy=SAO_PAULO,
+        now=DAY_1_NOON_UTC,
+        current_equity=Decimal(100_000),
+    )
+
+    other = baselines.resolve(
+        account_id="999",
+        trading_day_policy=SAO_PAULO,
+        now=DAY_1_NOON_UTC,
+        current_equity=Decimal(5_000),
+        new_account_allowed=True,
+    )
+    first_again = baselines.resolve(
+        account_id="123",
+        trading_day_policy=SAO_PAULO,
+        now=DAY_1_LATE_UTC_STILL_DAY_1_LOCAL,
+        current_equity=Decimal(1),
+    )
+
+    assert (other.stale, other.baseline_equity) == (False, Decimal(5_000))
+    assert (first_again.stale, first_again.baseline_equity) == (False, Decimal(100_000))

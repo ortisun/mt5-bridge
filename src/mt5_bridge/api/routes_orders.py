@@ -1,6 +1,7 @@
 """Orders, positions, history, order lifecycle, kill switch, heartbeat."""
 
 import hashlib
+from decimal import Decimal
 
 from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel
@@ -16,6 +17,8 @@ from mt5_bridge.api.errors import (
 from mt5_bridge.api.run_on_worker import run_on_worker
 from mt5_bridge.api.schemas import (
     AmendOrderRequest,
+    AmendPositionRequest,
+    ClosePositionByRequest,
     DealResponse,
     HistoryOrderResponse,
     KillSwitchRequest,
@@ -27,11 +30,13 @@ from mt5_bridge.api.schemas import (
     ReplaceOrderResponse,
     SubmitOrderRequest,
 )
+from mt5_bridge.core.history_filter import history_filter
 from mt5_bridge.core.kill_switch import KillSwitchAction
 from mt5_bridge.core.order_journal import JournalEntry
 from mt5_bridge.core.order_service import ReplaceOrderSpec, select_filling_mode
+from mt5_bridge.core.order_shape import InvalidOrderShape, order_shape_faults
 from mt5_bridge.core.worker import CommandPriority
-from mt5_bridge.mt5.models import NewOrderIntent
+from mt5_bridge.mt5.models import Mt5Position, NewOrderIntent
 
 router = APIRouter(prefix="/v1", tags=["orders"])
 
@@ -50,6 +55,27 @@ def _entry_to_response(entry: JournalEntry) -> OrderResponse:
         mt5_retcode=entry.mt5_retcode,
         mt5_last_error=entry.mt5_last_error,
         reason=entry.reason,
+        stop_limit_price=entry.stop_limit_price,
+        position_ticket=entry.position_ticket,
+        position_by_ticket=entry.position_by_ticket,
+    )
+
+
+def position_response(position: Mt5Position) -> PositionResponse:
+    return PositionResponse(
+        ticket=position.ticket,
+        symbol=position.symbol,
+        side=position.side,
+        volume=position.volume,
+        price_open=position.price_open,
+        price_current=position.price_current,
+        stop_loss=position.stop_loss,
+        take_profit=position.take_profit,
+        swap=position.swap,
+        profit=position.profit,
+        time_open=position.time_open,
+        magic=position.magic,
+        comment=position.comment,
     )
 
 
@@ -58,9 +84,13 @@ def _payload_hash(body: BaseModel) -> str:
 
 
 @router.get("/orders", response_model=list[OrderResponse])
-async def list_open_orders(*, request: Request) -> list[OrderResponse]:
+async def list_open_orders(*, request: Request, symbol: str | None = None) -> list[OrderResponse]:
     state = get_state(request)
-    return [_entry_to_response(e) for e in state.journal.list_open_no_transaction()]
+    return [
+        _entry_to_response(e)
+        for e in state.journal.list_open_no_transaction()
+        if symbol is None or e.symbol == symbol
+    ]
 
 
 @router.get("/orders/{client_order_id}", response_model=OrderResponse)
@@ -77,19 +107,71 @@ async def get_order(
 
 
 @router.get("/positions", response_model=list[PositionResponse])
-async def positions(*, request: Request) -> list[PositionResponse]:
+async def positions(*, request: Request, symbol: str | None = None) -> list[PositionResponse]:
     state = get_state(request)
     raw = await run_on_worker(state.worker, CommandPriority.MARKET_POLL, lambda c: c.positions())
-    return [
-        PositionResponse(
-            symbol=p.symbol,
-            side=p.side,
-            volume=p.volume,
-            price_open=p.price_open,
-            price_current=p.price_current,
-        )
-        for p in raw
+    return [position_response(p) for p in raw if symbol is None or p.symbol == symbol]
+
+
+@router.get("/positions/{ticket}", response_model=PositionResponse)
+async def get_position(ticket: int, *, request: Request) -> PositionResponse:
+    state = get_state(request)
+    return position_response(await state.order_service.get_position(ticket))
+
+
+@router.patch("/positions/{ticket}", response_model=PositionResponse)
+async def amend_position(
+    ticket: int, body: AmendPositionRequest, *, request: Request
+) -> PositionResponse:
+    """Set a position's protections (merge patch: absent keeps, null removes)."""
+    state = get_state(request)
+    changes: dict[str, Decimal | None] = {
+        name: getattr(body, name)
+        for name in ("stop_loss", "take_profit")
+        if name in body.model_fields_set
+    }
+    faults = [
+        {"pointer": f"#/{name}", "detail": "must be greater than zero; send null to remove it"}
+        for name, value in changes.items()
+        if value is not None and value <= 0
     ]
+    if faults:
+        raise ProblemError(VALIDATION_ERROR, "a protection must be a positive price", errors=faults)
+    position = await state.order_service.amend_position(ticket, **changes)
+    state.audit.record(
+        now=state.clock.now_utc(),
+        account_id=state.expected_account_id,
+        method="PATCH",
+        path=f"/v1/positions/{ticket}",
+        payload_hash=_payload_hash(body),
+        outcome="DONE",
+        client=request.client,
+    )
+    return position_response(position)
+
+
+@router.post("/positions/{ticket}/close-by", response_model=OrderResponse)
+async def close_position_by(
+    ticket: int, body: ClosePositionByRequest, response: Response, *, request: Request
+) -> OrderResponse:
+    """Close a position against an opposite one (hedging accounts)."""
+    state = get_state(request)
+    result = await state.order_service.close_position_by(
+        client_order_id=body.client_order_id,
+        position_ticket=ticket,
+        opposite_ticket=body.opposite_ticket,
+    )
+    response.status_code = 200 if result.replayed else 201
+    state.audit.record(
+        now=state.clock.now_utc(),
+        account_id=state.expected_account_id,
+        method="POST",
+        path=f"/v1/positions/{ticket}/close-by",
+        payload_hash=_payload_hash(body),
+        outcome=result.entry.state.value,
+        client=request.client,
+    )
+    return _entry_to_response(result.entry)
 
 
 @router.get("/history/orders", response_model=list[HistoryOrderResponse])
@@ -98,6 +180,8 @@ async def history_orders(
     request: Request,
     from_epoch: int,
     to_epoch: int,
+    symbol: str | None = None,
+    position_ticket: int | None = None,
 ) -> list[HistoryOrderResponse]:
     state = get_state(request)
     raw = await run_on_worker(
@@ -116,8 +200,9 @@ async def history_orders(
             price_open=o.price_open,
             time_setup=o.time_setup,
             time_in_force=o.time_in_force,
+            position_ticket=o.position_ticket,
         )
-        for o in raw
+        for o in history_filter(raw, symbol=symbol, position_ticket=position_ticket)
     ]
 
 
@@ -127,6 +212,8 @@ async def history_deals(
     request: Request,
     from_epoch: int,
     to_epoch: int,
+    symbol: str | None = None,
+    position_ticket: int | None = None,
 ) -> list[DealResponse]:
     state = get_state(request)
     raw = await run_on_worker(
@@ -138,8 +225,10 @@ async def history_deals(
         DealResponse(
             ticket=d.ticket,
             order_ticket=d.order_ticket,
+            position_ticket=d.position_ticket,
             symbol=d.symbol,
             side=d.side,
+            entry=d.entry,
             volume=d.volume,
             price=d.price,
             commission=d.commission,
@@ -147,7 +236,7 @@ async def history_deals(
             profit=d.profit,
             time_msc=d.time_msc,
         )
-        for d in raw
+        for d in history_filter(raw, symbol=symbol, position_ticket=position_ticket)
     ]
 
 
@@ -158,6 +247,15 @@ async def check_order(
     request: Request,
 ) -> OrderCheckResponse:
     state = get_state(request)
+    faults = order_shape_faults(
+        order_type=body.type,
+        time_in_force=body.time_in_force,
+        expiration=body.expiration,
+        stop_limit_price=body.stop_limit_price,
+        deviation=body.deviation,
+    )
+    if faults:
+        raise InvalidOrderShape(faults)
     symbol_info = await run_on_worker(
         state.worker, CommandPriority.ORDER, lambda c: c.symbol_info(body.symbol)
     )
@@ -181,6 +279,8 @@ async def check_order(
         expiration=body.expiration,
         magic=state.settings.magic,
         comment="check",
+        stop_limit_price=body.stop_limit_price,
+        deviation=body.deviation,
     )
     result = await run_on_worker(
         state.worker, CommandPriority.ORDER, lambda c: c.order_check(intent)
@@ -215,6 +315,9 @@ async def submit_order(
         stop_loss=body.stop_loss,
         take_profit=body.take_profit,
         expiration=body.expiration,
+        stop_limit_price=body.stop_limit_price,
+        deviation=body.deviation,
+        position_ticket=body.position_ticket,
     )
     response.status_code = 200 if result.replayed else 201
     state.audit.record(
@@ -260,6 +363,7 @@ async def amend_order(
         stop_loss=body.stop_loss,
         take_profit=body.take_profit,
         expiration=body.expiration,
+        stop_limit_price=body.stop_limit_price,
     )
     state.audit.record(
         now=state.clock.now_utc(),
@@ -295,6 +399,8 @@ async def replace_order(
             stop_loss=body.stop_loss,
             take_profit=body.take_profit,
             expiration=body.expiration,
+            stop_limit_price=body.stop_limit_price,
+            deviation=body.deviation,
         ),
     )
     state.audit.record(

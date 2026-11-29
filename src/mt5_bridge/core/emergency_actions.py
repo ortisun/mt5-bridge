@@ -44,7 +44,9 @@ def cancel_all_open_orders(client: Mt5Client) -> CancelAllReport:
     )
 
 
-def flatten_positions(client: Mt5Client, *, magic: int, comment: str) -> tuple[NewOrderIntent, ...]:
+def flatten_positions(
+    client: Mt5Client, *, magic: int, comment: str, hedging: bool = False
+) -> tuple[NewOrderIntent, ...]:
     """Build one closing MARKET intent per open position.
 
     Volume is exactly the currently reconciled position — never rounded up,
@@ -52,9 +54,14 @@ def flatten_positions(client: Mt5Client, *, magic: int, comment: str) -> tuple[N
     sending every returned intent can only reduce exposure, never add to or
     reverse it. Building intents never sends them: the caller submits each
     through the normal, journaled ``order_send`` path for auditability.
+
+    On a hedging account each intent names its position (``position``):
+    without it an opposite order opens a second position instead of closing
+    the first. A netting account nets by symbol and needs no name.
     """
     intents: list[NewOrderIntent] = []
-    for position in client.positions():
+    # Strict: a terminal that cannot answer is not a flat account.
+    for position in client.positions(strict=True):
         if position.volume <= 0:
             continue
         symbol = client.symbol_info(position.symbol)
@@ -76,6 +83,7 @@ def flatten_positions(client: Mt5Client, *, magic: int, comment: str) -> tuple[N
                 filling_mode=next(iter(symbol.filling_modes)),
                 magic=magic,
                 comment=comment,
+                position=position.ticket if hedging else None,
             )
         )
     return tuple(intents)

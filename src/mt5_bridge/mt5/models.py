@@ -59,6 +59,10 @@ class OrderType(StrEnum):
     LIMIT = "LIMIT"
     STOP = "STOP"
     STOP_LIMIT = "STOP_LIMIT"
+    CLOSE_BY = "CLOSE_BY"
+    """Hedging accounts only: closes one position against an opposite one of
+    the same symbol (MQL5 ``TRADE_ACTION_CLOSE_BY``). Never sent through a
+    plain order submission; ``OrderService.close_position_by`` builds it."""
 
 
 class TimeInForce(StrEnum):
@@ -67,6 +71,10 @@ class TimeInForce(StrEnum):
     IOC = "IOC"
     FOK = "FOK"
     GTD = "GTD"
+    """Until ``expiration`` (MQL5 ``ORDER_TIME_SPECIFIED``)."""
+    GTD_DAY = "GTD_DAY"
+    """Until the end of the day ``expiration`` falls on (MQL5
+    ``ORDER_TIME_SPECIFIED_DAY``)."""
 
 
 class FillingMode(StrEnum):
@@ -157,6 +165,19 @@ class Mt5RetCode(IntEnum):
     NO_CHANGES = 10025
     INVALID_FILL = 10030
     CONNECTION = 10031
+
+
+class TickKind(StrEnum):
+    """Which ticks a tick-history read returns (MQL5 ``COPY_TICKS_*``).
+
+    ``TRADE`` ticks are deals (``COPY_TICKS_TRADE``), ``INFO`` ticks are
+    changes of the best bid or ask (``COPY_TICKS_INFO``), ``ALL`` is both
+    (``COPY_TICKS_ALL``).
+    """
+
+    TRADE = "TRADE"
+    INFO = "INFO"
+    ALL = "ALL"
 
 
 class Timeframe(StrEnum):
@@ -307,6 +328,12 @@ class TerminalInfo:
     build: int
     name: str
     company: str
+    version: int | None = None
+    """The terminal's version number (``MetaTrader5.version()[0]``, 500 for
+    MetaTrader 5); ``None`` when the terminal did not report it."""
+    build_date: str | None = None
+    """The release date of the build, as the terminal reports it
+    (``MetaTrader5.version()[2]``, e.g. ``'21 Nov 2026'``)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -353,6 +380,18 @@ class NewOrderIntent:
     stop_loss: Decimal | None = None
     take_profit: Decimal | None = None
     expiration: int | None = None
+    stop_limit_price: Decimal | None = None
+    """STOP_LIMIT only: the price of the limit order placed once ``price``
+    (the stop) trades (MQL5 ``stoplimit``)."""
+    deviation: int | None = None
+    """MARKET only: the largest distance from the requested price, in points,
+    the order may fill at (MQL5 ``deviation``). Exchange execution ignores it."""
+    position: int | None = None
+    """Hedging accounts: the position this order reduces or closes (MQL5
+    ``position``). ``None`` opens a new position."""
+    position_by: int | None = None
+    """CLOSE_BY only: the opposite position ``position`` is closed against
+    (MQL5 ``position_by``)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -362,6 +401,38 @@ class ModifyOrderRequest:
     stop_loss: Decimal | None = None
     take_profit: Decimal | None = None
     expiration: int | None = None
+    stop_limit_price: Decimal | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class MarginEstimate:
+    """``order_calc_margin``: the margin one hypothetical order would need,
+    in the account currency. Nothing is sent and nothing is reserved."""
+
+    margin: Decimal
+    currency: str
+
+
+@dataclass(frozen=True, slots=True)
+class ProfitEstimate:
+    """``order_calc_profit``: the profit (negative: the loss) of one
+    hypothetical trade from ``price_open`` to ``price_close``, in the account
+    currency, before commission and swap."""
+
+    profit: Decimal
+    currency: str
+
+
+@dataclass(frozen=True, slots=True)
+class ModifyPositionRequest:
+    """MQL5 ``TRADE_ACTION_SLTP``: the protections a position keeps. The
+    terminal replaces both at once, so ``None`` means "no stop loss" (or "no
+    take profit"), never "leave it as it is"."""
+
+    ticket: int
+    symbol: str
+    stop_loss: Decimal | None
+    take_profit: Decimal | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -402,6 +473,10 @@ class Mt5Order:
     comment: str
     time_in_force: TimeInForce
     filling_mode: FillingMode
+    stop_limit_price: Decimal | None = None
+    position_ticket: int | None = None
+    """The position this order opened, changed or closed (MQL5
+    ``ORDER_POSITION_ID``); ``None`` before it dealt."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -417,6 +492,8 @@ class Mt5Position:
     time_open: int
     magic: int
     comment: str
+    stop_loss: Decimal | None = None
+    take_profit: Decimal | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -434,6 +511,9 @@ class Mt5Deal:
     time_msc: int
     magic: int
     comment: str
+    position_ticket: int | None = None
+    """The position the deal opened, changed or closed (MQL5
+    ``DEAL_POSITION_ID``)."""
 
 
 __all__ = [
@@ -445,22 +525,26 @@ __all__ = [
     "FillingMode",
     "Mt5Credentials",
     "Mt5Deal",
+    "MarginEstimate",
     "Mt5ErrorInfo",
     "Mt5Order",
     "Mt5OrderState",
     "Mt5Position",
     "Mt5RetCode",
     "ModifyOrderRequest",
+    "ModifyPositionRequest",
     "NewOrderIntent",
     "OrderCheckResult",
     "OrderSendResult",
     "OrderSide",
     "OrderType",
     "PositionAccounting",
+    "ProfitEstimate",
     "SessionWindow",
     "SourceTimeUnit",
     "SymbolInfo",
     "Tick",
+    "TickKind",
     "Timeframe",
     "TimeBasis",
     "TimeInForce",

@@ -146,6 +146,27 @@ class TestComputeLimitsState:
 
         assert state.orders_in_last_minute == 1
 
+    def test_the_order_being_decided_is_left_out_of_both_figures(self) -> None:
+        # Its RECEIVED row is journaled before the check, and its own
+        # estimate reaches LimitsGuard separately: counting the row too
+        # would count the order twice.
+        db = BridgeDatabase(":memory:")
+        journal = OrderJournal(db)
+        clock = FixedClock(NOW_MS)
+        submit(journal, "co-open", volume=Decimal(2), price=Decimal(100))
+        acknowledge(journal, "co-open", ticket=1, now=NOW)
+        submit(journal, "co-deciding", volume=Decimal(3), price=Decimal(50))
+
+        state = compute_limits_state(
+            journal=journal,
+            equity_tracker=AccountEquityTracker(),
+            clock=clock,
+            excluding="co-deciding",
+        )
+
+        assert state.open_notional == Decimal(200)
+        assert state.orders_in_last_minute == 1
+
     def test_open_notional_sums_price_times_volume_for_open_priced_orders(self) -> None:
         db = BridgeDatabase(":memory:")
         journal = OrderJournal(db)

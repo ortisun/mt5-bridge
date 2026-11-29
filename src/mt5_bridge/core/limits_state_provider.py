@@ -53,6 +53,26 @@ class AccountEquityTracker:
     def mark_unavailable(self, reason: str) -> None:
         self.evidence_unavailable_reason = reason
 
+    def rebind(
+        self,
+        *,
+        baseline_equity: Decimal | None,
+        current_equity: Decimal,
+        now: datetime,
+        unavailable_reason: str | None = None,
+    ) -> None:
+        """Start over on another account (``core.account_switch``): its own
+        persisted baseline, its own equity. The evidence of the account left
+        behind says nothing about this one, so an earlier
+        ``mark_unavailable`` does not carry over; ``unavailable_reason`` sets
+        it again when this account's baseline is itself unusable."""
+        self.session_start_equity = baseline_equity
+        self.current_equity = current_equity
+        self.last_recorded_at = now
+        self.evidence_unavailable_reason = unavailable_reason
+        if baseline_equity is None:
+            self.session_start_equity = current_equity
+
     def daily_loss(self) -> Decimal:
         if self.session_start_equity is None or self.current_equity is None:
             return Decimal(0)
@@ -74,9 +94,11 @@ def _daily_loss_evidence_is_stale(
 
 
 def _exposure_price(entry: JournalEntry) -> Decimal | None:
-    """The order's own price when known, otherwise the fresh-quote bound
-    recorded at submit for an unpriced (MARKET) order (audit F2)."""
-    return entry.price if entry.price is not None else entry.notional_price
+    """The bound recorded at submit when there is one, otherwise the order's
+    own price. A bound is recorded for an unpriced MARKET order (the fresh
+    quote, audit F2) and for a STOP_LIMIT order (the higher of its stop and
+    limit prices), whose own ``price`` is only the stop."""
+    return entry.notional_price if entry.notional_price is not None else entry.price
 
 
 def compute_limits_state(
@@ -86,8 +108,15 @@ def compute_limits_state(
     clock: Clock,
     window_seconds: int = _DEFAULT_WINDOW_SECONDS,
     equity_max_age_seconds: float | None = None,
+    excluding: str | None = None,
 ) -> LimitsState:
-    """``equity_max_age_seconds`` gates the age-based half of the staleness
+    """``excluding`` is the client_order_id of the order LimitsGuard is
+    deciding. ``OrderService`` journals it as RECEIVED before the check (so a
+    restart still counts it, plan rule 43) and passes its own estimate to the
+    guard: counted here as well, it would be counted twice, both in the open
+    notional and in the orders of the last minute.
+
+    ``equity_max_age_seconds`` gates the age-based half of the staleness
     check (audit F1's "unavailable equity fails closed"): ``None`` (the
     default) disables only that half, not the other, unconditional one — a
     tracker that never recorded anything at all (``session_start_equity`` or
@@ -96,12 +125,14 @@ def compute_limits_state(
     """
     now = clock.now_utc()
     since = now - timedelta(seconds=window_seconds)
-    orders_in_last_minute = journal.count_created_since_no_transaction(since=since)
+    orders_in_last_minute = journal.count_created_since_no_transaction(
+        since=since, excluding=excluding
+    )
     open_notional = sum(
         (
             entry.volume * price
             for entry in journal.list_open_exposure_no_transaction()
-            if (price := _exposure_price(entry)) is not None
+            if entry.client_order_id != excluding and (price := _exposure_price(entry)) is not None
         ),
         start=Decimal(0),
     )

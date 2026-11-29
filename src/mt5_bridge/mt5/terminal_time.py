@@ -20,6 +20,7 @@ can still show what the terminal said rather than what the bridge computed.
 
 import dataclasses
 from datetime import UTC, datetime
+from decimal import Decimal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from mt5_bridge.mt5.client import Mt5Client
@@ -27,7 +28,9 @@ from mt5_bridge.mt5.models import (
     AccountInfo,
     Bar,
     BookLevel,
+    MarginEstimate,
     ModifyOrderRequest,
+    ModifyPositionRequest,
     Mt5Credentials,
     Mt5Deal,
     Mt5ErrorInfo,
@@ -36,10 +39,13 @@ from mt5_bridge.mt5.models import (
     NewOrderIntent,
     OrderCheckResult,
     OrderSendResult,
+    OrderSide,
+    ProfitEstimate,
     SymbolInfo,
     TerminalAttachment,
     TerminalInfo,
     Tick,
+    TickKind,
     Timeframe,
 )
 
@@ -102,6 +108,9 @@ class ServerWallClockTerminal:
     def attach(self, attachment: TerminalAttachment) -> None:
         self._inner.attach(attachment)
 
+    def login(self, credentials: Mt5Credentials) -> None:
+        self._inner.login(credentials)
+
     def disconnect(self) -> None:
         self._inner.disconnect()
 
@@ -147,20 +156,42 @@ class ServerWallClockTerminal:
             for bar in bars
         )
 
-    def copy_ticks(self, symbol: str, date_from_msc: int, count: int) -> tuple[Tick, ...]:
+    def copy_ticks(
+        self, symbol: str, date_from_msc: int, count: int, kind: TickKind = TickKind.TRADE
+    ) -> tuple[Tick, ...]:
         wall_from = self._clock.to_wall_msc(date_from_msc)
-        return tuple(self._tick(tick) for tick in self._inner.copy_ticks(symbol, wall_from, count))
+        return tuple(
+            self._tick(tick) for tick in self._inner.copy_ticks(symbol, wall_from, count, kind)
+        )
 
     def order_book(self, symbol: str) -> tuple[BookLevel, ...] | None:
         return self._inner.order_book(symbol)
 
-    def orders(self) -> tuple[Mt5Order, ...]:
-        return tuple(self._order(order) for order in self._inner.orders())
+    def release_order_book(self, symbol: str) -> None:
+        self._inner.release_order_book(symbol)
 
-    def positions(self) -> tuple[Mt5Position, ...]:
+    def calc_margin(
+        self, side: OrderSide, symbol: str, volume: Decimal, price: Decimal
+    ) -> MarginEstimate:
+        return self._inner.calc_margin(side, symbol, volume, price)
+
+    def calc_profit(
+        self,
+        side: OrderSide,
+        symbol: str,
+        volume: Decimal,
+        price_open: Decimal,
+        price_close: Decimal,
+    ) -> ProfitEstimate:
+        return self._inner.calc_profit(side, symbol, volume, price_open, price_close)
+
+    def orders(self, *, strict: bool = False) -> tuple[Mt5Order, ...]:
+        return tuple(self._order(order) for order in self._inner.orders(strict=strict))
+
+    def positions(self, *, strict: bool = False) -> tuple[Mt5Position, ...]:
         return tuple(
             dataclasses.replace(position, time_open=self._clock.to_utc_seconds(position.time_open))
-            for position in self._inner.positions()
+            for position in self._inner.positions(strict=strict)
         )
 
     def history_orders(self, date_from_epoch: int, date_to_epoch: int) -> tuple[Mt5Order, ...]:
@@ -195,6 +226,9 @@ class ServerWallClockTerminal:
 
     def cancel_order(self, ticket: int) -> OrderSendResult:
         return self._inner.cancel_order(ticket)
+
+    def modify_position(self, request: ModifyPositionRequest) -> OrderSendResult:
+        return self._inner.modify_position(request)
 
     def last_error(self) -> Mt5ErrorInfo:
         return self._inner.last_error()

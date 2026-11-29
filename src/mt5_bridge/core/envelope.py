@@ -37,6 +37,7 @@ from mt5_bridge.core.oms_state import BridgeOrderState
 from mt5_bridge.mt5.models import SourceTimeUnit, TimeBasis
 
 EXECUTIONS_CHANNEL = "executions"
+POSITIONS_CHANNEL = "positions"
 STATUS_CHANNEL = "status"
 PONG_EVENT_CODE = "pong"
 RESYNC_REQUIRED_EVENT_CODE = "RESYNC_REQUIRED"
@@ -55,6 +56,7 @@ _UNCLASSIFIED_ACTIVITY_NAMES: Mapping[str, str] = {
     "bars": "Bar",
     "book": "Book Snapshot",
     "account": "Account Snapshot",
+    "positions": "Position Snapshot",
 }
 
 # A journal outcome as an Entity Management activity: the order is created

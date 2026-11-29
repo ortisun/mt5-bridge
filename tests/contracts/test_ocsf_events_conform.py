@@ -86,6 +86,7 @@ def test_every_stream_message_is_a_valid_ocsf_event() -> None:
         {"op": "subscribe", "channel": "executions"},
         {"op": "subscribe", "channel": "status"},
         {"op": "subscribe", "channel": "account"},
+        {"op": "subscribe", "channel": "positions"},
     ]
     messages: list[dict[str, Any]] = []
     with TypedTestClient(app) as http:
@@ -98,7 +99,16 @@ def test_every_stream_message_is_a_valid_ocsf_event() -> None:
                 messages.append(ws.receive_json())
 
     seen = {message["metadata"]["event_code"] for message in messages}
-    assert seen == {"ticks", "bars", "book", "executions", "status", "account", "pong"}
+    assert seen == {
+        "ticks",
+        "bars",
+        "book",
+        "executions",
+        "status",
+        "account",
+        "positions",
+        "pong",
+    }
     for message in messages:
         assert_is_ocsf_event(message)
 

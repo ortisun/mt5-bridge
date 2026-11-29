@@ -28,10 +28,12 @@ from mt5_bridge.api.errors import (
     VALIDATION_ERROR,
     ProblemError,
     ProblemType,
+    mt5_retcode_of,
     problem_for,
 )
 from mt5_bridge.api.grpc_api.generated import mt5_bridge_pb2 as pb
 from mt5_bridge.api.grpc_api.telemetry import Context, GrpcTelemetry
+from mt5_bridge.core.order_shape import InvalidOrderShape
 
 PROBLEM_METADATA_KEY = "mt5-bridge-problem-bin"
 
@@ -46,6 +48,7 @@ class Failure:
     problem_type: ProblemType
     detail: str
     errors: Sequence[Mapping[str, str]] | None = None
+    mt5_retcode: int | None = None
 
     @property
     def status(self) -> grpc.StatusCode:
@@ -68,10 +71,16 @@ def failure_for(error: Exception) -> Failure:
     secret or an internal path."""
     if isinstance(error, ProblemError):
         return Failure(error.problem_type, error.detail, error.errors)
+    if isinstance(error, InvalidOrderShape):
+        return Failure(
+            VALIDATION_ERROR,
+            str(error),
+            [{"field": fault.field, "detail": fault.detail} for fault in error.faults],
+        )
     problem_type = problem_for(error)
     if problem_type is None:
         return Failure(INTERNAL_ERROR, INTERNAL_ERROR_DETAIL)
-    return Failure(problem_type, str(error))
+    return Failure(problem_type, str(error), mt5_retcode=mt5_retcode_of(error))
 
 
 def problem_message(failure: Failure, *, instance: str) -> pb.Problem:
@@ -86,6 +95,7 @@ def problem_message(failure: Failure, *, instance: str) -> pb.Problem:
         code=problem_type.code,
         retryable=problem_type.retryable,
         retry_after_seconds=problem_type.retry_after_seconds,
+        mt5_retcode=failure.mt5_retcode,
         errors=[
             pb.InvalidValue(field=error.get("field", ""), detail=error.get("detail", ""))
             for error in failure.errors or ()

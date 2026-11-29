@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: mt5-bridge
-  version: "1.1.0"
+  version: "1.2.0"
   description: >
     REST v1 contract for the MT5 bridge (plan §114). The bridge is a thin,
     idempotent gateway between its clients and a Windows MetaTrader5 terminal:
@@ -63,6 +63,71 @@ paths:
               schema: { $ref: "#/components/schemas/AccountResponse" }
         "500": { $ref: "#/components/responses/InternalError" }
         "503": { $ref: "#/components/responses/ServiceUnavailable" }
+  /v1/accounts:
+    get:
+      operationId: listAccounts
+      summary: The accounts of the operator's catalogue; the active one is marked.
+      description: >
+        The accounts the operator registered in the secret store (OpenBao,
+        MT5_BRIDGE_SECRET_BACKEND=openbao), each with its alias, login and
+        server; never a password. Without a catalogue the answer is
+        accounts-unavailable.
+      responses:
+        "200":
+          description: The catalogue, sorted by alias.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/AccountEntry" }
+        "409":
+          description: No account catalogue is configured (accounts-unavailable).
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+  /v1/accounts/{alias}/activate:
+    post:
+      operationId: activateAccount
+      summary: Log the terminal in to another account of the catalogue.
+      description: >
+        Binds the bridge to the catalogue account alias. Allowed only when
+        the current account leaves nothing behind: no order the journal still
+        follows (open, RECEIVED or UNKNOWN), no open order and no open
+        position at the terminal, and a kill switch in state NORMAL
+        (account-switch-blocked). New orders are
+        refused while the switch runs. The new account must belong to the
+        deployment's environment, keep its position accounting, and be the
+        login and server of its secret; otherwise the terminal is logged
+        back in to the previous account and the answer is
+        account-switch-refused. The new account keeps its own daily-loss
+        baseline, survives a restart, and is published on the account
+        channel. Activating the active account changes nothing (switched
+        false), so repeating the request is safe. Audited.
+      parameters:
+        - name: alias
+          in: path
+          required: true
+          schema: { type: string, pattern: "^[A-Za-z0-9._-]{1,64}$" }
+      responses:
+        "200":
+          description: The account now active.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccountActivation" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: >
+            No catalogue (accounts-unavailable), something is left on the
+            current account (account-switch-blocked), or the new account was
+            refused (account-switch-refused).
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
   /v1/symbols:
     get:
       operationId: listSymbols
@@ -99,6 +164,67 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/SymbolDetail" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+  /v1/symbols/{symbol}/margin:
+    get:
+      operationId: getSymbolMargin
+      summary: The margin one order would need (order_calc_margin); nothing is sent.
+      description: >
+        The terminal's own margin calculation for one order of the given
+        side, volume and price, in the account currency. Nothing is sent
+        and no margin is reserved; the answer is what the terminal computes
+        now and can differ from what an order sent later needs.
+      parameters:
+        - { $ref: "#/components/parameters/Symbol" }
+        - { $ref: "#/components/parameters/Side" }
+        - { $ref: "#/components/parameters/Volume" }
+        - name: price
+          in: query
+          required: true
+          description: The price the order would execute at; greater than zero.
+          schema: { $ref: "#/components/schemas/Decimal" }
+      responses:
+        "200":
+          description: The margin, with the request it answers.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MarginEstimate" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+  /v1/symbols/{symbol}/profit:
+    get:
+      operationId: getSymbolProfit
+      summary: The profit of one trade between two prices (order_calc_profit).
+      description: >
+        The terminal's own profit calculation for a position of the given
+        side and volume opened at price_open and closed at price_close, in
+        the account currency, before commission and swap. A loss is a
+        negative amount. Nothing is sent.
+      parameters:
+        - { $ref: "#/components/parameters/Symbol" }
+        - { $ref: "#/components/parameters/Side" }
+        - { $ref: "#/components/parameters/Volume" }
+        - name: price_open
+          in: query
+          required: true
+          description: The price the position opens at; greater than zero.
+          schema: { $ref: "#/components/schemas/Decimal" }
+        - name: price_close
+          in: query
+          required: true
+          description: The price the position closes at; greater than zero.
+          schema: { $ref: "#/components/schemas/Decimal" }
+      responses:
+        "200":
+          description: The profit, with the request it answers.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProfitEstimate" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
         "500": { $ref: "#/components/responses/InternalError" }
         "503": { $ref: "#/components/responses/ServiceUnavailable" }
   /v1/bars:
@@ -177,16 +303,18 @@ paths:
   /v1/ticks:
     get:
       operationId: getTicks
-      summary: Trade ticks of a date range, one page at a time.
+      summary: Ticks of a date range, one page at a time.
       description: >
-        The trade ticks with from_time_msc <= time_msc < to_time_msc, oldest
-        first, read in pages of at most 1000 ticks. Every tick is a deal;
-        a change of the quote without a deal is not returned. Ticks are asked for by date
+        The ticks of the given kind with from_time_msc <= time_msc <
+        to_time_msc, oldest first, read in pages of at most 1000 ticks. With
+        kind TRADE (the default) every tick is a deal and a change of the
+        quote without a deal is not returned; INFO returns the changes of
+        the best bid or ask; ALL returns both. Ticks are asked for by date
         range, never by quantity. The number of ticks in a period is not
         known before reading them, so there is no page count: send the first
         request without cursor, then repeat it with the next_cursor of each
         answer until next_cursor is null. A page can hold fewer than 1000
-        ticks, or none, and still have a next_cursor. Keep symbol,
+        ticks, or none, and still have a next_cursor. Keep symbol, kind,
         from_time_msc and to_time_msc the same for every page of one range.
       parameters:
         - name: symbol
@@ -208,6 +336,11 @@ paths:
           required: false
           description: The next_cursor of the previous page; omit it for the first page.
           schema: { type: string }
+        - name: kind
+          in: query
+          required: false
+          description: Which ticks to read; TRADE when omitted.
+          schema: { $ref: "#/components/schemas/TickKind" }
       responses:
         "200":
           description: One page of ticks, oldest first.
@@ -221,6 +354,11 @@ paths:
     get:
       operationId: getBook
       summary: Depth, if supplied by the broker.
+      description: >
+        The first read of a symbol subscribes the terminal to its depth and
+        can answer empty while the first snapshot arrives. The subscription
+        lasts while a stream holds the book channel of the symbol, and for
+        MT5_BRIDGE_BOOK_IDLE_SECONDS (60 by default) after the last read.
       parameters:
         - name: symbol
           in: path
@@ -240,6 +378,8 @@ paths:
     get:
       operationId: listOpenOrders
       summary: Open orders (bridge journal view).
+      parameters:
+        - { $ref: "#/components/parameters/SymbolFilter" }
       responses:
         "200":
           description: Open orders.
@@ -393,8 +533,11 @@ paths:
         Audited. A known ticket takes the terminal's state; an entry without
         a ticket resolves to a unique magic+tag candidate, or to REJECTED only
         when the terminal holds no order or deal with this bridge's magic in a
-        window covering the entry. Anything else stays UNKNOWN and keeps its
-        symbol blocked.
+        window covering the entry. A CLOSE_BY entry, which the terminal's
+        order lists leave out, is FILLED when one order left an OUT_BY deal
+        on each of its two positions, and REJECTED when both positions are
+        still open and no OUT_BY deal names either. Anything else stays
+        UNKNOWN and keeps its symbol blocked.
       parameters:
         - { $ref: "#/components/parameters/ClientOrderId" }
       responses:
@@ -414,6 +557,9 @@ paths:
   /v1/positions:
     get:
       operationId: listPositions
+      summary: Open positions, read from the terminal.
+      parameters:
+        - { $ref: "#/components/parameters/SymbolFilter" }
       responses:
         "200":
           description: Open positions.
@@ -424,12 +570,113 @@ paths:
                 items: { $ref: "#/components/schemas/Position" }
         "500": { $ref: "#/components/responses/InternalError" }
         "503": { $ref: "#/components/responses/ServiceUnavailable" }
+  /v1/positions/{ticket}:
+    get:
+      operationId: getPosition
+      summary: One open position, read from the terminal.
+      parameters:
+        - { $ref: "#/components/parameters/PositionTicket" }
+      responses:
+        "200":
+          description: The position.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Position" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+    patch:
+      operationId: amendPosition
+      summary: Set the stop loss and take profit of an open position.
+      description: >
+        A JSON merge patch (RFC 7396) of the position's protections: a
+        member left out keeps its value, a member sent as null removes the
+        protection. The terminal replaces both at once (TRADE_ACTION_SLTP),
+        so the bridge sends the one left out as it is. The request states the
+        protections rather than a change to them, so repeating it is safe,
+        also after a 503. Allowed in every kill-switch state: a protection
+        never adds exposure. Audited. A refusal by the trade server is the
+        problem trade-request-rejected, with its mt5_retcode.
+      parameters:
+        - { $ref: "#/components/parameters/PositionTicket" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AmendPositionRequest" }
+          application/merge-patch+json:
+            schema: { $ref: "#/components/schemas/AmendPositionRequest" }
+      responses:
+        "200":
+          description: The position after the change, read again from the terminal.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Position" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: The trade server refused the protections (trade-request-rejected).
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+  /v1/positions/{ticket}/close-by:
+    post:
+      operationId: closePositionBy
+      summary: Close a position against an opposite one (hedging accounts).
+      description: >
+        Closes the position against opposite_ticket, an opposite position of
+        the same symbol, for the smaller of their volumes, with no market
+        order (TRADE_ACTION_CLOSE_BY). Journaled as one order of type
+        CLOSE_BY and idempotent by client_order_id like POST /v1/orders:
+        repeating the request returns the recorded order, also once the
+        positions are gone. It only lowers exposure, so the open-notional and
+        daily-loss limits do not block it; the kill switch does. Audited. A
+        netting account has no close-by: the answer is
+        unsupported-venue-capability.
+      parameters:
+        - { $ref: "#/components/parameters/PositionTicket" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ClosePositionByRequest" }
+      responses:
+        "201":
+          description: A new client_order_id was received; the order says the outcome.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Order" }
+        "200":
+          description: Replay of an existing client_order_id with the same request.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Order" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: >
+            The client_order_id was used with another request
+            (idempotency-conflict), the positions are not opposite positions
+            of one symbol (position-state-conflict), or the account nets
+            positions (unsupported-venue-capability).
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
   /v1/history/orders:
     get:
       operationId: listHistoryOrders
       parameters:
         - { $ref: "#/components/parameters/FromEpoch" }
         - { $ref: "#/components/parameters/ToEpoch" }
+        - { $ref: "#/components/parameters/SymbolFilter" }
+        - { $ref: "#/components/parameters/PositionTicketFilter" }
       responses:
         "200":
           description: Terminal order history (not the bridge journal).
@@ -447,6 +694,8 @@ paths:
       parameters:
         - { $ref: "#/components/parameters/FromEpoch" }
         - { $ref: "#/components/parameters/ToEpoch" }
+        - { $ref: "#/components/parameters/SymbolFilter" }
+        - { $ref: "#/components/parameters/PositionTicketFilter" }
       responses:
         "200":
           description: Terminal deal history.
@@ -503,6 +752,43 @@ paths:
         "503": { $ref: "#/components/responses/ServiceUnavailable" }
 components:
   parameters:
+    Symbol:
+      name: symbol
+      in: path
+      required: true
+      schema: { type: string }
+    Side:
+      name: side
+      in: query
+      required: true
+      schema: { $ref: "#/components/schemas/OrderSide" }
+    Volume:
+      name: volume
+      in: query
+      required: true
+      description: Lots; greater than zero.
+      schema: { $ref: "#/components/schemas/Decimal" }
+    SymbolFilter:
+      name: symbol
+      in: query
+      required: false
+      description: Only the records of this symbol, compared exactly.
+      schema: { type: string }
+    PositionTicketFilter:
+      name: position_ticket
+      in: query
+      required: false
+      description: >
+        Only the records of this position (the terminal's position id). The
+        date range still applies: a position older than from_epoch shows
+        only its records inside the range.
+      schema: { type: integer }
+    PositionTicket:
+      name: ticket
+      in: path
+      required: true
+      description: The terminal's position id (Position.ticket).
+      schema: { type: integer }
     ClientOrderId:
       name: client_order_id
       in: path
@@ -520,7 +806,7 @@ components:
       schema: { type: integer }
   responses:
     NotFound:
-      description: Unknown symbol or client_order_id.
+      description: Unknown symbol, client_order_id, position or account.
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
@@ -541,8 +827,8 @@ components:
           schema: { $ref: "#/components/schemas/Problem" }
     ServiceUnavailable:
       description: >
-        The bridge worker or the terminal cannot serve the request now, or
-        the clock drift is over its threshold. `retryable` is true and
+        The bridge worker, the terminal or the secret store cannot serve the
+        request now, or the clock drift is over its threshold. `retryable` is true and
         Retry-After says when to try again.
       headers:
         Retry-After: { $ref: "#/components/headers/Retry-After" }
@@ -628,16 +914,29 @@ components:
       enum: [BUY, SELL]
     OrderType:
       type: string
-      enum: [MARKET, LIMIT, STOP, STOP_LIMIT]
+      description: >
+        CLOSE_BY is the type of the order a close-by journals
+        (POST /v1/positions/{ticket}/close-by); POST /v1/orders refuses it.
+      enum: [MARKET, LIMIT, STOP, STOP_LIMIT, CLOSE_BY]
     TimeInForce:
       type: string
-      enum: [DAY, GTC, IOC, FOK, GTD]
+      description: >
+        GTD lasts until expiration; GTD_DAY until the end of the day
+        expiration falls on. Both need expiration. A symbol accepts the
+        validities GET /v1/symbols/{symbol} lists in time_in_force_modes.
+      enum: [DAY, GTC, IOC, FOK, GTD, GTD_DAY]
     FillingMode:
       type: string
       enum: [FOK, IOC, RETURN]
     Timeframe:
       type: string
       enum: [M1, M5, M15, M30, H1, H4, D1, W1, MN1]
+    TickKind:
+      type: string
+      description: >
+        TRADE, the deals (COPY_TICKS_TRADE); INFO, the changes of the best
+        bid or ask (COPY_TICKS_INFO); ALL, both (COPY_TICKS_ALL).
+      enum: [TRADE, INFO, ALL]
     PositionAccounting:
       type: string
       enum: [NETTING, HEDGING]
@@ -686,16 +985,41 @@ components:
         execution_poll_latency_seconds: { type: ["number", "null"] }
     TerminalResponse:
       type: object
-      required: [connected, algo_trading_enabled, build, name, company]
+      required: [connected, algo_trading_enabled, build, name, company, version, build_date]
       properties:
         connected: { type: boolean }
         algo_trading_enabled: { type: boolean }
         build: { type: integer }
         name: { type: string }
         company: { type: string }
+        version:
+          type: ["integer", "null"]
+          description: The terminal's version number (500 for MetaTrader 5); null when it does not say.
+        build_date:
+          type: ["string", "null"]
+          description: The release date of the build as the terminal reports it, e.g. "21 Nov 2026".
+    AccountEntry:
+      type: object
+      required: [alias, login, server, active]
+      properties:
+        alias: { type: string, description: The name of the account in the catalogue. }
+        login: { type: integer }
+        server: { type: string }
+        active: { type: boolean, description: True for the account the bridge is bound to. }
+    AccountActivation:
+      allOf:
+        - $ref: "#/components/schemas/AccountEntry"
+        - type: object
+          required: [switched]
+          properties:
+            switched:
+              type: boolean
+              description: False when the account was already active and nothing was done.
     AccountResponse:
       type: object
       required:
+        - alias
+        - server
         - login
         - balance
         - equity
@@ -705,6 +1029,10 @@ components:
         - position_accounting
         - trade_allowed
       properties:
+        alias:
+          type: ["string", "null"]
+          description: The catalogue alias of the account; null when the bridge was not bound through a catalogue.
+        server: { type: string }
         login: { type: integer }
         balance: { $ref: "#/components/schemas/Decimal" }
         equity: { $ref: "#/components/schemas/Decimal" }
@@ -805,9 +1133,10 @@ components:
           items: { $ref: "#/components/schemas/Bar" }
     TicksPage:
       type: object
-      required: [symbol, from_time_msc, to_time_msc, next_cursor, ticks]
+      required: [symbol, kind, from_time_msc, to_time_msc, next_cursor, ticks]
       properties:
         symbol: { type: string }
+        kind: { $ref: "#/components/schemas/TickKind" }
         from_time_msc: { type: integer }
         to_time_msc: { type: integer }
         next_cursor:
@@ -818,6 +1147,29 @@ components:
         ticks:
           type: array
           items: { $ref: "#/components/schemas/Tick" }
+    MarginEstimate:
+      type: object
+      required: [symbol, side, volume, price, margin, currency]
+      properties:
+        symbol: { type: string }
+        side: { $ref: "#/components/schemas/OrderSide" }
+        volume: { $ref: "#/components/schemas/Decimal" }
+        price: { $ref: "#/components/schemas/Decimal" }
+        margin: { $ref: "#/components/schemas/Decimal" }
+        currency: { type: string, description: The account currency the margin is in. }
+    ProfitEstimate:
+      type: object
+      required: [symbol, side, volume, price_open, price_close, profit, currency]
+      properties:
+        symbol: { type: string }
+        side: { $ref: "#/components/schemas/OrderSide" }
+        volume: { $ref: "#/components/schemas/Decimal" }
+        price_open: { $ref: "#/components/schemas/Decimal" }
+        price_close: { $ref: "#/components/schemas/Decimal" }
+        profit:
+          $ref: "#/components/schemas/Decimal"
+          description: Negative for a loss; before commission and swap.
+        currency: { type: string, description: The account currency the profit is in. }
     BookLevel:
       type: object
       required: [side, price, volume]
@@ -852,15 +1204,51 @@ components:
         mt5_retcode: { type: ["integer", "null"] }
         mt5_last_error: { type: ["string", "null"] }
         reason: { type: ["string", "null"] }
+        stop_limit_price:
+          oneOf: [{ $ref: "#/components/schemas/Decimal" }, { type: "null" }]
+          description: STOP_LIMIT only; null for every other type.
+        position_ticket:
+          type: ["integer", "null"]
+          description: The position the order closes or reduces; null for an order that opens one.
+        position_by_ticket:
+          type: ["integer", "null"]
+          description: CLOSE_BY only; the opposite position.
     Position:
       type: object
-      required: [symbol, side, volume, price_open, price_current]
+      required:
+        - ticket
+        - symbol
+        - side
+        - volume
+        - price_open
+        - price_current
+        - stop_loss
+        - take_profit
+        - swap
+        - profit
+        - time_open
+        - magic
+        - comment
       properties:
+        ticket:
+          type: integer
+          description: >
+            The terminal's position id: the ticket of the order that opened
+            it. Deals and history orders name it in position_ticket.
         symbol: { type: string }
         side: { $ref: "#/components/schemas/OrderSide" }
         volume: { $ref: "#/components/schemas/Decimal" }
         price_open: { $ref: "#/components/schemas/Decimal" }
         price_current: { $ref: "#/components/schemas/Decimal" }
+        stop_loss: { oneOf: [{ $ref: "#/components/schemas/Decimal" }, { type: "null" }] }
+        take_profit: { oneOf: [{ $ref: "#/components/schemas/Decimal" }, { type: "null" }] }
+        swap: { $ref: "#/components/schemas/Decimal" }
+        profit:
+          $ref: "#/components/schemas/Decimal"
+          description: The floating profit at price_current, in the account currency.
+        time_open: { type: integer, description: Seconds since the Unix epoch. }
+        magic: { type: integer }
+        comment: { type: string }
     HistoryOrder:
       type: object
       required:
@@ -883,13 +1271,24 @@ components:
         price_open: { $ref: "#/components/schemas/Decimal" }
         time_setup: { type: integer }
         time_in_force: { $ref: "#/components/schemas/TimeInForce" }
+        position_ticket:
+          type: ["integer", "null"]
+          description: The position the order opened, changed or closed; null before it dealt.
+    DealEntry:
+      type: string
+      description: >
+        IN opens or adds to a position, OUT reduces or closes it, INOUT
+        reverses a netting position, OUT_BY closes it against an opposite one.
+      enum: [IN, OUT, INOUT, OUT_BY]
     Deal:
       type: object
       required:
         - ticket
         - order_ticket
+        - position_ticket
         - symbol
         - side
+        - entry
         - volume
         - price
         - commission
@@ -899,8 +1298,10 @@ components:
       properties:
         ticket: { type: integer }
         order_ticket: { type: integer }
+        position_ticket: { type: ["integer", "null"] }
         symbol: { type: string }
         side: { $ref: "#/components/schemas/OrderSide" }
+        entry: { $ref: "#/components/schemas/DealEntry" }
         volume: { $ref: "#/components/schemas/Decimal" }
         price: { $ref: "#/components/schemas/Decimal" }
         commission: { $ref: "#/components/schemas/Decimal" }
@@ -921,6 +1322,45 @@ components:
         stop_loss: { $ref: "#/components/schemas/Decimal" }
         take_profit: { $ref: "#/components/schemas/Decimal" }
         expiration: { type: integer }
+        stop_limit_price:
+          $ref: "#/components/schemas/Decimal"
+          description: >
+            STOP_LIMIT only, and required there: the price of the limit
+            order placed once price (the stop) trades.
+        deviation:
+          type: integer
+          minimum: 0
+          description: >
+            MARKET only: the largest distance from the requested price, in
+            points, the order may fill at. Exchange execution ignores it.
+        position_ticket:
+          type: integer
+          description: >
+            The position this order closes or reduces. The order must be on
+            the position's symbol, on the opposite side, for at most the
+            volume other open orders against the position do not already
+            close; otherwise it is journaled as REJECTED with the reason. A
+            MARKET order that fits only lowers exposure, so the
+            open-notional, daily-loss and fresh-quote rules do not block it;
+            a resting one keeps every rule. The kill switch blocks both. On a hedging account an order without it opens a new
+            position even when it is opposite to an open one.
+    AmendPositionRequest:
+      type: object
+      description: >
+        Merge patch: a member left out keeps its protection, null removes it.
+      properties:
+        stop_loss:
+          oneOf: [{ $ref: "#/components/schemas/Decimal" }, { type: "null" }]
+        take_profit:
+          oneOf: [{ $ref: "#/components/schemas/Decimal" }, { type: "null" }]
+    ClosePositionByRequest:
+      type: object
+      required: [client_order_id, opposite_ticket]
+      properties:
+        client_order_id: { type: string, minLength: 1 }
+        opposite_ticket:
+          type: integer
+          description: An open position of the same symbol on the other side.
     AmendOrderRequest:
       type: object
       properties:
@@ -928,6 +1368,9 @@ components:
         stop_loss: { $ref: "#/components/schemas/Decimal" }
         take_profit: { $ref: "#/components/schemas/Decimal" }
         expiration: { type: integer }
+        stop_limit_price:
+          $ref: "#/components/schemas/Decimal"
+          description: A STOP_LIMIT order's limit price; refused on another type.
     ReplaceOrderRequest:
       type: object
       required: [operation_id, new_client_order_id, symbol, side, type, volume, time_in_force]
@@ -943,6 +1386,17 @@ components:
         stop_loss: { $ref: "#/components/schemas/Decimal" }
         take_profit: { $ref: "#/components/schemas/Decimal" }
         expiration: { type: integer }
+        stop_limit_price:
+          $ref: "#/components/schemas/Decimal"
+          description: >
+            STOP_LIMIT only, and required there: the price of the limit
+            order placed once price (the stop) trades.
+        deviation:
+          type: integer
+          minimum: 0
+          description: >
+            MARKET only: the largest distance from the requested price, in
+            points, the order may fill at. Exchange execution ignores it.
     OrderCheckResult:
       type: object
       required: [retcode, comment, balance, equity, margin, margin_free]

@@ -493,3 +493,218 @@ class TestPeerAddress:
                 return peer
 
         assert peer_address(cast("Context", Peer())) == expected
+
+
+class TestCalculatorsAndTickKinds:
+    async def test_the_margin_and_profit_calculators_answer_like_rest(self) -> None:
+        state, _fake = build_test_app_state()
+        async with serve_grpc(state) as channel:
+            stub = pb_grpc.MarketDataStub(channel)
+            margin = await stub.GetSymbolMargin(
+                pb.GetSymbolMarginRequest(
+                    symbol=WINZ25, side=pb.ORDER_SIDE_SELL, volume="2", price="130000"
+                )
+            )
+            profit = await stub.GetSymbolProfit(
+                pb.GetSymbolProfitRequest(
+                    symbol=WINZ25,
+                    side=pb.ORDER_SIDE_BUY,
+                    volume="3",
+                    price_open="130000",
+                    price_close="129990",
+                )
+            )
+
+        assert (margin.margin, margin.currency, margin.side) == (
+            "260000",
+            "BRL",
+            pb.ORDER_SIDE_SELL,
+        )
+        assert Decimal(profit.profit) == Decimal(-6)
+
+    async def test_a_non_positive_price_names_the_field(self) -> None:
+        state, _fake = build_test_app_state()
+        async with serve_grpc(state) as channel:
+            with pytest.raises(grpc.aio.AioRpcError) as failed:
+                await pb_grpc.MarketDataStub(channel).GetSymbolMargin(
+                    pb.GetSymbolMarginRequest(
+                        symbol=WINZ25, side=pb.ORDER_SIDE_BUY, volume="1", price="0"
+                    )
+                )
+
+        problem = problem_of(failed.value)
+        assert failed.value.code() is grpc.StatusCode.INVALID_ARGUMENT
+        assert [(e.field, e.detail) for e in problem.errors] == [
+            ("price", "must be greater than zero")
+        ]
+
+    async def test_an_unknown_symbol_is_not_found(self) -> None:
+        state, _fake = build_test_app_state()
+        async with serve_grpc(state) as channel:
+            with pytest.raises(grpc.aio.AioRpcError) as failed:
+                await pb_grpc.MarketDataStub(channel).GetSymbolProfit(
+                    pb.GetSymbolProfitRequest(
+                        symbol="NOPE",
+                        side=pb.ORDER_SIDE_BUY,
+                        volume="1",
+                        price_open="1",
+                        price_close="2",
+                    )
+                )
+
+        assert failed.value.code() is grpc.StatusCode.NOT_FOUND
+
+    async def test_an_unspecified_tick_kind_reads_trades(self) -> None:
+        state, fake = build_test_app_state()
+        quote(fake)
+        fake.push_quote_tick(WINZ25, bid=Decimal(102), ask=Decimal(103))
+        async with serve_grpc(state) as channel:
+            stub = pb_grpc.MarketDataStub(channel)
+            trades = await stub.ListTicks(
+                pb.ListTicksRequest(symbol=WINZ25, from_time_msc=0, to_time_msc=2**62)
+            )
+            every = await stub.ListTicks(
+                pb.ListTicksRequest(
+                    symbol=WINZ25, from_time_msc=0, to_time_msc=2**62, kind=pb.TICK_KIND_ALL
+                )
+            )
+
+        assert trades.kind == pb.TICK_KIND_TRADE
+        assert [t.bid for t in trades.ticks] == ["100"]
+        assert sorted(t.bid for t in every.ticks) == ["100", "102"]
+
+
+class TestOrderTypesAndFilters:
+    async def test_a_stop_limit_order_carries_its_limit_price(self) -> None:
+        state, _fake = build_test_app_state()
+        request = pb.OrderRequest(
+            client_order_id="sl-1",
+            symbol=WINZ25,
+            side=pb.ORDER_SIDE_BUY,
+            type=pb.ORDER_TYPE_STOP_LIMIT,
+            volume="1",
+            time_in_force=pb.TIME_IN_FORCE_DAY,
+            price="120",
+            stop_limit_price="125",
+        )
+        async with serve_grpc(state) as channel:
+            response = await pb_grpc.TradingStub(channel).SubmitOrder(request)
+
+        assert response.order.state == pb.ORDER_STATE_ACKNOWLEDGED
+        assert response.order.stop_limit_price == "125"
+
+    async def test_a_field_that_does_not_fit_the_type_is_named(self) -> None:
+        state, fake = build_test_app_state()
+        quote(fake)
+        request = order_request()
+        request.stop_limit_price = "125"
+        async with serve_grpc(state) as channel:
+            with pytest.raises(grpc.aio.AioRpcError) as failed:
+                await pb_grpc.TradingStub(channel).SubmitOrder(request)
+
+        problem = problem_of(failed.value)
+        assert failed.value.code() is grpc.StatusCode.INVALID_ARGUMENT
+        assert [(e.field, e.detail) for e in problem.errors] == [
+            ("stop_limit_price", "is allowed only on a STOP_LIMIT order")
+        ]
+
+    async def test_positions_carry_their_ticket_and_filter_by_symbol(self) -> None:
+        state, fake = build_test_app_state()
+        quote(fake)
+        async with serve_grpc(state) as channel:
+            stub = pb_grpc.TradingStub(channel)
+            submitted = await stub.SubmitOrder(order_request())
+            mine = await stub.ListPositions(pb.ListPositionsRequest(symbol=WINZ25))
+            other = await stub.ListPositions(pb.ListPositionsRequest(symbol="PETR4"))
+
+        assert [p.ticket for p in mine.positions] == [submitted.order.ticket]
+        assert list(other.positions) == []
+
+
+class TestHedgingPositions:
+    async def test_get_amend_and_close_by_mirror_rest(self) -> None:
+        from google.protobuf.field_mask_pb2 import FieldMask
+
+        from mt5_bridge.mt5.models import PositionAccounting
+
+        state, fake = build_test_app_state(position_accounting=PositionAccounting.HEDGING)
+        quote(fake)
+        async with serve_grpc(state) as channel:
+            stub = pb_grpc.TradingStub(channel)
+            long = (await stub.SubmitOrder(order_request("o-1", volume="2"))).order.ticket
+            short_request = order_request("o-2")
+            short_request.side = pb.ORDER_SIDE_SELL
+            short = (await stub.SubmitOrder(short_request)).order.ticket
+
+            protected = await stub.AmendPosition(
+                pb.AmendPositionRequest(
+                    ticket=long,
+                    stop_loss="90",
+                    take_profit="130",
+                    update_mask=FieldMask(paths=["stop_loss", "take_profit"]),
+                )
+            )
+            removed = await stub.AmendPosition(
+                pb.AmendPositionRequest(ticket=long, update_mask=FieldMask(paths=["take_profit"]))
+            )
+            closed = await stub.ClosePositionBy(
+                pb.ClosePositionByRequest(
+                    ticket=long, client_order_id="cb-1", opposite_ticket=short
+                )
+            )
+            remaining = await stub.GetPosition(pb.GetPositionRequest(ticket=long))
+            with pytest.raises(grpc.aio.AioRpcError) as gone:
+                await stub.GetPosition(pb.GetPositionRequest(ticket=short))
+
+        assert (protected.stop_loss, protected.take_profit) == ("90", "130")
+        assert (removed.stop_loss, removed.HasField("take_profit")) == ("90", False)
+        assert closed.order.order_type == pb.ORDER_TYPE_CLOSE_BY
+        assert closed.order.state == pb.ORDER_STATE_FILLED
+        assert remaining.volume == "1"
+        assert gone.value.code() is grpc.StatusCode.NOT_FOUND
+        assert problem_of(gone.value).code == "PositionNotFound"
+
+    async def test_a_mask_path_that_is_not_a_protection_is_refused(self) -> None:
+        from google.protobuf.field_mask_pb2 import FieldMask
+
+        state, _fake = build_test_app_state()
+        async with serve_grpc(state) as channel:
+            with pytest.raises(grpc.aio.AioRpcError) as failed:
+                await pb_grpc.TradingStub(channel).AmendPosition(
+                    pb.AmendPositionRequest(ticket=1, update_mask=FieldMask(paths=["volume"]))
+                )
+
+        assert failed.value.code() is grpc.StatusCode.INVALID_ARGUMENT
+        assert [e.field for e in problem_of(failed.value).errors] == ["update_mask"]
+
+
+class TestAccounts:
+    async def test_list_and_activate_mirror_rest(self) -> None:
+        import dataclasses as dc
+
+        from testkit.accounts import FIRST, build_switching_app
+        from testkit.fixtures import default_account
+
+        second = dc.replace(default_account(login=87654321), server="Demo-2")
+        _app, _fake, state, _catalogue = build_switching_app({"second": (second, "pw-2")})
+        async with serve_grpc(state) as channel:
+            stub = pb_grpc.TradingStub(channel)
+            listed = await stub.ListAccounts(pb.ListAccountsRequest())
+            activated = await stub.ActivateAccount(pb.ActivateAccountRequest(alias="second"))
+            account = await pb_grpc.MarketDataStub(channel).GetAccount(pb.GetAccountRequest())
+            with pytest.raises(grpc.aio.AioRpcError) as malformed:
+                await stub.ActivateAccount(pb.ActivateAccountRequest(alias="../x"))
+
+        assert [(a.alias, a.active) for a in listed.accounts] == [(FIRST, True), ("second", False)]
+        assert (activated.account.login, activated.switched) == (87654321, True)
+        assert (account.alias, account.login, account.server) == ("second", 87654321, "Demo-2")
+        assert malformed.value.code() is grpc.StatusCode.INVALID_ARGUMENT
+
+    async def test_without_a_catalogue_it_is_a_failed_precondition(self) -> None:
+        state, _fake = build_test_app_state()
+        async with serve_grpc(state) as channel:
+            with pytest.raises(grpc.aio.AioRpcError) as failed:
+                await pb_grpc.TradingStub(channel).ListAccounts(pb.ListAccountsRequest())
+
+        assert failed.value.code() is grpc.StatusCode.FAILED_PRECONDITION
+        assert problem_of(failed.value).code == "AccountsUnavailable"

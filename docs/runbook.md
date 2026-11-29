@@ -85,6 +85,140 @@ resubmit an order believed lost; query `GET /v1/orders/{client_order_id}` by
 its known `client_order_id` instead — resubmission is idempotent by design,
 but a *new* `client_order_id` for the same intent is not the same order.
 
+## Market Watch and depth subscriptions
+
+The terminal streams quotes and depth only for the symbols in its Market
+Watch. The bridge adds a symbol there itself (`symbol_select`) the first
+time it reads that symbol's latest tick or depth in a terminal session, so
+an operator no longer has to add symbols by hand. `trading_allowed` on
+`GET /v1/symbols` comes from the broker's trade mode of the symbol (full,
+long only or short only), not from its presence in Market Watch.
+
+Reading a symbol's depth subscribes the terminal to it (`market_book_add`).
+The subscription ends (`market_book_release`) once no stream holds the
+`book` channel of the symbol and no `GET /v1/book/{symbol}` read it for
+`MT5_BRIDGE_BOOK_IDLE_SECONDS` (default 60). A background loop checks every
+`MT5_BRIDGE_BOOK_RELEASE_INTERVAL_SECONDS` (default 10). The first read
+after a release subscribes again and can answer empty while the first
+snapshot arrives.
+
+## Accounts in OpenBao
+
+With `MT5_BRIDGE_SECRET_BACKEND=openbao` the bridge reads its MT5 accounts
+from an OpenBao KV v2 engine. Each account is one secret at
+`<mount>/<prefix>/accounts/<alias>` (defaults `secret` and `mt5-bridge`)
+with the fields `login`, `password` and `server`. An alias is 1 to 64 of
+`A-Z a-z 0-9 . _ -`.
+
+```bash
+bao kv put -mount=secret mt5-bridge/accounts/demo-main \
+  login=12345678 password='...' server=Broker-DEMO
+```
+
+The bridge only reads and lists; give its token or AppRole a policy with no
+more than that:
+
+```hcl
+path "secret/data/mt5-bridge/accounts/*"     { capabilities = ["read"] }
+path "secret/metadata/mt5-bridge/accounts"   { capabilities = ["list"] }
+path "secret/metadata/mt5-bridge/accounts/*" { capabilities = ["list"] }
+```
+
+Set `MT5_BRIDGE_OPENBAO_ADDR` and either `MT5_BRIDGE_OPENBAO_TOKEN` or
+`MT5_BRIDGE_OPENBAO_ROLE_ID` and `MT5_BRIDGE_OPENBAO_SECRET_ID` (AppRole: the
+bridge logs in on first use and again when the token is refused). The
+address must be `https` unless the host is loopback; `MT5_BRIDGE_OPENBAO_CACERT`
+names the CA bundle. The token, the `secret_id` and every account password
+the bridge reads are redacted from its logs. `MT5_BRIDGE_ACCOUNT` names the
+account of the first boot; `MT5_BRIDGE_EXPECTED_LOGIN` and `_SERVER` are not
+needed, since each secret names its login and server and boot checks both.
+
+If OpenBao cannot be reached at boot, the bridge does not start. Later,
+`GET /v1/accounts` and an activation answer `secret-store-unavailable`
+(503, retryable); trading on the active account is not affected, and the
+watchdog reconnects with the credentials it already holds.
+
+## Switching accounts
+
+`GET /v1/accounts` lists the catalogue (alias, login, server, which one is
+active; never a password). `POST /v1/accounts/{alias}/activate` logs the
+terminal in to another account. It is refused (`account-switch-blocked`)
+while the current account has anything the bridge must not leave behind:
+an order the journal still follows (open, `RECEIVED` or `UNKNOWN`), or an
+open order or position at the terminal (read strictly: a terminal that
+cannot answer blocks the switch), or a kill switch in any state other than
+`NORMAL`. Cancel, reconcile or `FLATTEN` first, then rearm. While the switch
+runs every new order is rejected with "account switch in progress".
+
+The new account must pass the boot checks: the environment's trade mode
+(`MT5_BRIDGE_ENVIRONMENT`: a demo deployment never reaches a real account),
+the declared position accounting, and the login and server of its secret.
+If the terminal refuses it or a check fails, the bridge logs back in to the
+previous account, checks that it is really there, and answers
+`account-switch-refused`. The same happens when the bridge cannot record
+the new binding in its database. If even the way back fails, the kill
+switch goes to `HALT_NEW_ORDERS`, the terminal session is shut down and
+marked disconnected, and the watchdog logs in to the previous account;
+rearm only after `GET /v1/account` shows it.
+
+After a switch:
+
+- the daily-loss limit counts from the new account's own baseline for the
+  day (one per account, audit F1); switching back finds the first one again;
+- the active account is stored in the bridge's database, so a restart logs
+  in to it again, whatever `MT5_BRIDGE_ACCOUNT` says. If its secret now
+  names another login or server, boot refuses: restore the secret, or, once
+  the old account holds nothing, start once with
+  `MT5_BRIDGE_ACCOUNT_REBIND=<alias>`;
+- the kill switch and the dead-man lease are the bridge's, not the
+  account's, and carry over;
+- the `account` stream channel publishes the new account, and the audit
+  trail records the activation under the account it left. A refused or
+  blocked attempt is audited too, with its problem code as the outcome.
+
+## Hedging accounts
+
+A deployment declares how its account keeps positions with
+`MT5_BRIDGE_POSITION_ACCOUNTING`: `NETTING` (the default; one position per
+symbol, B3 exchange accounts included) or `HEDGING` (one position per
+opening order, so a symbol can hold several, long and short at once). Boot
+refuses an account whose mode differs from the declared one. Hedging was
+added on 2026-11-28 by owner decision; it has run only against the fake
+terminal, not against a real hedging account.
+
+On a hedging account an order opposite to an open position opens a second
+position unless it names the one it closes:
+
+- `POST /v1/orders` with `position_ticket` closes or reduces that position.
+  The order must be on the position's symbol, on the opposite side, for at
+  most the volume that other open orders against the position do not
+  already close, or it is journaled `REJECTED` with the reason. A `MARKET`
+  order that fits only lowers exposure, so the open-notional, daily-loss,
+  stale-evidence and fresh-quote rules do not block it (plan §107's
+  reduction policy); a resting one keeps every rule, since it can fill after
+  the position closed some other way. The kill switch blocks both: in any
+  state other than `NORMAL` only `FLATTEN` reduces.
+  `position_ticket` works on a netting account too, as the same check.
+- `POST /v1/positions/{ticket}/close-by` closes a position against an
+  opposite one of the same symbol, for the smaller volume, with no market
+  order. It is journaled as an order of type `CLOSE_BY`, idempotent by
+  `client_order_id`, and blocked by the kill switch like any order. A
+  netting account answers `unsupported-venue-capability`. The terminal's own
+  close-by orders are left out of `GET /v1/history/orders`; their `OUT_BY`
+  deals are in `GET /v1/history/deals`.
+- `FLATTEN` sends one closing order per position, each naming its ticket.
+
+`PATCH /v1/positions/{ticket}` sets a position's stop loss and take profit
+on either kind of account (a JSON merge patch: a member left out keeps its
+value, `null` removes it). It is allowed in every kill-switch state, since
+a protection never adds exposure, and it is audited. A refusal by the trade
+server is the problem `trade-request-rejected` with its `mt5_retcode`; after
+a `503` the same request can be repeated.
+
+The stream channel `positions` publishes a position when it opens, when its
+side, volume, open price or protections change, and once more, as `CLOSED`,
+when it is gone.
+
 ## Trading-phase evidence and auction participation (audit F4b)
 
 `GET /v1/symbols/{symbol}` reports `trading_phase`
@@ -122,7 +256,12 @@ bridge to re-examine one entry with `POST /v1/orders/{client_order_id}/reconcile
 (audited): a known ticket takes the terminal's state; an entry without a
 ticket takes a unique magic+tag candidate, or becomes `REJECTED` only when the
 terminal holds no order or deal with this bridge's magic in a window covering
-the entry. Anything else stays `UNKNOWN` and keeps the symbol blocked.
+the entry. A close-by (`order_type` `CLOSE_BY`) is not in the terminal's
+order lists, so it is decided from what it leaves behind: `FILLED` when one
+order left an `OUT_BY` deal on each of its two positions, `REJECTED` when both
+positions are still open and no `OUT_BY` deal names either. Boot
+reconciliation decides a crashed close-by the same way. Anything else stays
+`UNKNOWN` and keeps the symbol blocked.
 
 ## Rearming the kill switch
 

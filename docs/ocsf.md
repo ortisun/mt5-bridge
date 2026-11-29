@@ -25,7 +25,7 @@ schema version **1.9.0** (the stable version the site served on 2026-11-15).
 
 | Class | `class_uid` | Category | Used for |
 | --- | --- | --- | --- |
-| [Base Event](https://schema.ocsf.io/1.9.0/classes/base_event) | 0 | 0 Uncategorized | plain log lines; `ticks`, `bars`, `book`, `account` messages |
+| [Base Event](https://schema.ocsf.io/1.9.0/classes/base_event) | 0 | 0 Uncategorized | plain log lines; `ticks`, `bars`, `book`, `account`, `positions` messages |
 | [Entity Management](https://schema.ocsf.io/1.9.0/classes/entity_management) | 3004 | 3 Identity & Access Management | `executions` messages |
 | [Application Lifecycle](https://schema.ocsf.io/1.9.0/classes/application_lifecycle) | 6002 | 6 Application Activity | start and stop log lines; `status` messages |
 | [API Activity](https://schema.ocsf.io/1.9.0/classes/api_activity) | 6003 | 6 Application Activity | audit records; `pong` and `RESYNC_REQUIRED` messages |
@@ -165,6 +165,7 @@ A client dispatches on `metadata.event_code`: a channel name, `pong` or
 | `bars` | Base Event | 99 `Bar` | `unmapped.payload` |
 | `book` | Base Event | 99 `Book Snapshot` | `unmapped.payload` |
 | `account` | Base Event | 99 `Account Snapshot` | `unmapped.payload` |
+| `positions` | Base Event | 99 `Position Snapshot` | `unmapped.payload` |
 | `status` | Application Lifecycle | 99 `State Report` | `unmapped.payload`; `app` is the bridge |
 | `executions` | Entity Management | from the order state | `entity.data` |
 | `pong` | API Activity | 99 `Ping`, status Success | none |
@@ -188,7 +189,7 @@ and resumable by `metadata.sequence`, the other streams count per connection.
 The sequence log stores the domain payload, and the event is built when it
 is sent.
 
-**Market data and account** have no class in OCSF. They are Base Events with
+**Market data, account and positions** have no class in OCSF. They are Base Events with
 only the required attributes plus `activity_name`: no captions, no `message`.
 The classification and `metadata.version`/`metadata.product` add about 200
 bytes to each message.
@@ -241,7 +242,7 @@ The fields of `StreamEvent` have the names of the OCSF attributes:
 | `metadata.log_name`, `metadata.sequence`, `metadata.original_time`, `metadata.processed_time`, `metadata.uid`, `metadata.correlation_uid` | the same names under `metadata`, absent where the JSON has none |
 | `api.operation`, `actor.user`, `src_endpoint` (control replies) | `api.operation`, `actor.user`, `src_endpoint` |
 | `unmapped.source_time_unit`, `unmapped.time_basis` | `source_time_unit`, `time_basis` (enums; unspecified on a control reply) |
-| `unmapped.payload` (`ticks`, `bars`, `book`, `account`, `status`) | the `payload` oneof: `tick`, `bar`, `book`, `account`, `status` |
+| `unmapped.payload` (`ticks`, `bars`, `book`, `account`, `positions`, `status`) | the `payload` oneof: `tick`, `bar`, `book`, `account`, `position`, `status` |
 | `entity.data` (`executions`) | the `payload` oneof: `execution` |
 
 What the protobuf form leaves out, and why:
@@ -270,7 +271,8 @@ The source endpoint of a control reply is the gRPC peer.
   alternative is a Base Event, which says less.
 - **Status as Application Lifecycle.** The class has Start, Stop, Enable and
   Disable activities; a state report is none of them, so the activity is 99.
-- **Market data and account as Base Events.** OCSF has no market-data class.
+- **Market data, account and positions as Base Events.** OCSF has no
+  market-data or trading-position class.
   Almost all of the content is under `unmapped`, which OCSF tells consumers
   not to rely on; here the contract fixes its structure.
 - **`actor`.** Required by API Activity, but the bridge has no caller

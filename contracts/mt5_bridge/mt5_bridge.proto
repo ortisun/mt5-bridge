@@ -14,18 +14,23 @@
 // entry `mt5-bridge-problem-bin`, a serialized Problem. The problem types
 // are the ones of the REST API (docs/errors.md), each with one status:
 //
-//   NOT_FOUND           symbol-not-found, order-not-found
+//   NOT_FOUND           symbol-not-found, order-not-found, position-not-found,
+//                       account-not-found
 //   ALREADY_EXISTS      idempotency-conflict
-//   FAILED_PRECONDITION order-state-conflict, unsupported-venue-capability
+//   FAILED_PRECONDITION order-state-conflict, position-state-conflict,
+//                       trade-request-rejected, accounts-unavailable,
+//                       account-switch-blocked, account-switch-refused,
+//                       unsupported-venue-capability
 //   RESOURCE_EXHAUSTED  payload-too-large
 //   INVALID_ARGUMENT    validation-error
 //   INTERNAL            internal-error
 //   UNAVAILABLE         worker-unavailable, terminal-unavailable,
-//                       clock-drift-exceeded
+//                       clock-drift-exceeded, secret-store-unavailable
 syntax = "proto3";
 
 package mt5_bridge.v1;
 
+import "google/protobuf/field_mask.proto";
 import "google/protobuf/timestamp.proto";
 
 // ---------------------------------------------------------------- services
@@ -46,8 +51,13 @@ service MarketData {
   // The ticks of a date range, one page at a time: repeat the request with
   // `next_cursor` until the response has none.
   rpc ListTicks(ListTicksRequest) returns (ListTicksResponse);
-  // Empty when the terminal has no depth for the symbol.
+  // Empty when the terminal has no depth for the symbol. The first read
+  // subscribes the terminal to the depth and can be empty while the first
+  // snapshot arrives.
   rpc GetBook(GetBookRequest) returns (GetBookResponse);
+  // The terminal's margin and profit calculators; nothing is sent.
+  rpc GetSymbolMargin(GetSymbolMarginRequest) returns (MarginEstimate);
+  rpc GetSymbolProfit(GetSymbolProfitRequest) returns (ProfitEstimate);
 }
 
 // Orders, positions, history, the kill switch and the dead-man heartbeat.
@@ -55,6 +65,13 @@ service Trading {
   rpc ListOpenOrders(ListOpenOrdersRequest) returns (ListOrdersResponse);
   rpc GetOrder(GetOrderRequest) returns (Order);
   rpc ListPositions(ListPositionsRequest) returns (ListPositionsResponse);
+  rpc GetPosition(GetPositionRequest) returns (Position);
+  // Sets a position's protections. Allowed in every kill-switch state; a
+  // refusal is FAILED_PRECONDITION trade-request-rejected with mt5_retcode.
+  rpc AmendPosition(AmendPositionRequest) returns (Position);
+  // Hedging accounts: closes a position against an opposite one, journaled
+  // as a CLOSE_BY order and idempotent on client_order_id like SubmitOrder.
+  rpc ClosePositionBy(ClosePositionByRequest) returns (SubmitOrderResponse);
   rpc ListHistoryOrders(HistoryRequest) returns (ListHistoryOrdersResponse);
   rpc ListHistoryDeals(HistoryRequest) returns (ListHistoryDealsResponse);
   // Every heartbeat renews the dead-man lease.
@@ -72,6 +89,12 @@ service Trading {
   rpc RearmKillSwitch(RearmKillSwitchRequest) returns (KillSwitchStatus);
   // Re-examines one order in state UNKNOWN against the terminal.
   rpc ReconcileOrder(ReconcileOrderRequest) returns (Order);
+
+  // The accounts of the operator's catalogue (OpenBao); never a password.
+  rpc ListAccounts(ListAccountsRequest) returns (ListAccountsResponse);
+  // Logs the terminal in to another catalogue account; refused while the
+  // current account has open or unconfirmed orders or open positions.
+  rpc ActivateAccount(ActivateAccountRequest) returns (AccountActivation);
 }
 
 // The subscription stream: the gRPC form of the WebSocket endpoint /v1/stream.
@@ -97,6 +120,8 @@ enum OrderType {
   ORDER_TYPE_LIMIT = 2;
   ORDER_TYPE_STOP = 3;
   ORDER_TYPE_STOP_LIMIT = 4;
+  // The order a close-by journals; SubmitOrder refuses it.
+  ORDER_TYPE_CLOSE_BY = 5;
 }
 
 enum TimeInForce {
@@ -105,7 +130,20 @@ enum TimeInForce {
   TIME_IN_FORCE_GTC = 2;
   TIME_IN_FORCE_IOC = 3;
   TIME_IN_FORCE_FOK = 4;
+  // Until `expiration`.
   TIME_IN_FORCE_GTD = 5;
+  // Until the end of the day `expiration` falls on.
+  TIME_IN_FORCE_GTD_DAY = 6;
+}
+
+// IN opens or adds, OUT reduces or closes, INOUT reverses a netting
+// position, OUT_BY closes it against an opposite one.
+enum DealEntry {
+  DEAL_ENTRY_UNSPECIFIED = 0;
+  DEAL_ENTRY_IN = 1;
+  DEAL_ENTRY_OUT = 2;
+  DEAL_ENTRY_INOUT = 3;
+  DEAL_ENTRY_OUT_BY = 4;
 }
 
 enum FillingMode {
@@ -202,6 +240,9 @@ enum Channel {
   CHANNEL_EXECUTIONS = 4;
   CHANNEL_STATUS = 5;
   CHANNEL_ACCOUNT = 6;
+  // A position when it opens, when its side, volume, open price or
+  // protections change, and when it closes.
+  CHANNEL_POSITIONS = 7;
 }
 
 enum SourceTimeUnit {
@@ -277,6 +318,11 @@ message Terminal {
   int64 build = 3;
   string name = 4;
   string company = 5;
+  // The terminal's version number (500 for MetaTrader 5); absent when it
+  // does not say.
+  optional int64 version = 6;
+  // The release date of the build as the terminal reports it.
+  optional string build_date = 7;
 }
 
 message GetAccountRequest {}
@@ -290,6 +336,9 @@ message Account {
   string currency = 6;
   PositionAccounting position_accounting = 7;
   bool trade_allowed = 8;
+  // The catalogue alias; absent when the bridge was not bound through a catalogue.
+  optional string alias = 9;
+  string server = 10;
 }
 
 message ListSymbolsRequest {
@@ -391,6 +440,14 @@ message GetLatestTickResponse {
   optional Tick tick = 1;
 }
 
+// TRADE, the deals; INFO, the changes of the best bid or ask; ALL, both.
+enum TickKind {
+  TICK_KIND_UNSPECIFIED = 0;
+  TICK_KIND_TRADE = 1;
+  TICK_KIND_INFO = 2;
+  TICK_KIND_ALL = 3;
+}
+
 message ListTicksRequest {
   string symbol = 1;
   // Start of the range, inclusive, epoch milliseconds.
@@ -399,6 +456,8 @@ message ListTicksRequest {
   int64 to_time_msc = 3;
   // The `next_cursor` of the previous page; absent for the first page.
   optional string cursor = 4;
+  // Which ticks to read; UNSPECIFIED reads TRADE.
+  TickKind kind = 5;
 }
 
 message ListTicksResponse {
@@ -408,6 +467,7 @@ message ListTicksResponse {
   // Absent when the range has been read to its end.
   optional string next_cursor = 4;
   repeated Tick ticks = 5;
+  TickKind kind = 6;
 }
 
 message GetBookRequest {
@@ -422,6 +482,44 @@ message BookLevel {
 
 message GetBookResponse {
   repeated BookLevel levels = 1;
+}
+
+message GetSymbolMarginRequest {
+  string symbol = 1;
+  OrderSide side = 2;
+  // Lots, greater than zero.
+  string volume = 3;
+  // The price the order would execute at, greater than zero.
+  string price = 4;
+}
+
+message MarginEstimate {
+  string symbol = 1;
+  OrderSide side = 2;
+  string volume = 3;
+  string price = 4;
+  string margin = 5;
+  // The account currency the margin is in.
+  string currency = 6;
+}
+
+message GetSymbolProfitRequest {
+  string symbol = 1;
+  OrderSide side = 2;
+  string volume = 3;
+  string price_open = 4;
+  string price_close = 5;
+}
+
+message ProfitEstimate {
+  string symbol = 1;
+  OrderSide side = 2;
+  string volume = 3;
+  string price_open = 4;
+  string price_close = 5;
+  // Negative for a loss; before commission and swap.
+  string profit = 6;
+  string currency = 7;
 }
 
 // ----------------------------------------------------------------- trading
@@ -439,9 +537,18 @@ message Order {
   optional int64 mt5_retcode = 10;
   optional string mt5_last_error = 11;
   optional string reason = 12;
+  // STOP_LIMIT only.
+  optional string stop_limit_price = 13;
+  // The position the order closes or reduces; absent for an order that opens one.
+  optional int64 position_ticket = 14;
+  // CLOSE_BY only: the opposite position.
+  optional int64 position_by_ticket = 15;
 }
 
-message ListOpenOrdersRequest {}
+message ListOpenOrdersRequest {
+  // Only the orders of this symbol.
+  optional string symbol = 1;
+}
 
 message ListOrdersResponse {
   repeated Order orders = 1;
@@ -451,7 +558,10 @@ message GetOrderRequest {
   string client_order_id = 1;
 }
 
-message ListPositionsRequest {}
+message ListPositionsRequest {
+  // Only the positions of this symbol.
+  optional string symbol = 1;
+}
 
 message Position {
   string symbol = 1;
@@ -459,16 +569,53 @@ message Position {
   string volume = 3;
   string price_open = 4;
   string price_current = 5;
+  // The terminal's position id: the ticket of the order that opened it.
+  int64 ticket = 6;
+  optional string stop_loss = 7;
+  optional string take_profit = 8;
+  string swap = 9;
+  // The floating profit at price_current, in the account currency.
+  string profit = 10;
+  // Epoch seconds.
+  int64 time_open = 11;
+  int64 magic = 12;
+  string comment = 13;
 }
 
 message ListPositionsResponse {
   repeated Position positions = 1;
 }
 
+message GetPositionRequest {
+  int64 ticket = 1;
+}
+
+message AmendPositionRequest {
+  int64 ticket = 1;
+  optional string stop_loss = 2;
+  optional string take_profit = 3;
+  // The protections to change: "stop_loss", "take_profit" or both. A path
+  // in the mask whose field is absent removes that protection; a field not
+  // in the mask keeps its value. An empty mask changes nothing.
+  google.protobuf.FieldMask update_mask = 4;
+}
+
+message ClosePositionByRequest {
+  // The position to close.
+  int64 ticket = 1;
+  string client_order_id = 2;
+  // An open position of the same symbol on the other side.
+  int64 opposite_ticket = 3;
+}
+
 // The terminal's own history between two instants, epoch seconds.
 message HistoryRequest {
   int64 from_epoch = 1;
   int64 to_epoch = 2;
+  // Only the records of this symbol.
+  optional string symbol = 3;
+  // Only the records of this position; the date range still applies.
+  optional int64 position_ticket = 4;
 }
 
 // The terminal's record of an order, not the bridge journal's.
@@ -483,6 +630,8 @@ message HistoryOrder {
   // Epoch seconds.
   int64 time_setup = 8;
   TimeInForce time_in_force = 9;
+  // The position the order opened, changed or closed; absent before it dealt.
+  optional int64 position_ticket = 10;
 }
 
 message ListHistoryOrdersResponse {
@@ -501,6 +650,8 @@ message Deal {
   string profit = 9;
   // Epoch milliseconds.
   int64 time_msc = 10;
+  optional int64 position_ticket = 11;
+  DealEntry entry = 12;
 }
 
 message ListHistoryDealsResponse {
@@ -518,8 +669,16 @@ message OrderRequest {
   optional string price = 7;
   optional string stop_loss = 8;
   optional string take_profit = 9;
-  // Epoch seconds, for TIME_IN_FORCE_GTD.
+  // Epoch seconds, for TIME_IN_FORCE_GTD and TIME_IN_FORCE_GTD_DAY.
   optional int64 expiration = 10;
+  // STOP_LIMIT only, and required there: the limit price placed once
+  // `price` (the stop) trades.
+  optional string stop_limit_price = 11;
+  // MARKET only: the largest distance from the requested price, in points.
+  optional int64 deviation = 12;
+  // The position this order closes or reduces: same symbol, opposite side,
+  // at most its volume, or the order is REJECTED with the reason.
+  optional int64 position_ticket = 13;
 }
 
 message OrderCheck {
@@ -543,6 +702,8 @@ message AmendOrderRequest {
   optional string stop_loss = 3;
   optional string take_profit = 4;
   optional int64 expiration = 5;
+  // A STOP_LIMIT order's limit price.
+  optional string stop_limit_price = 6;
 }
 
 message ReplaceOrderRequest {
@@ -560,6 +721,8 @@ message ReplaceOrderRequest {
   optional string stop_loss = 10;
   optional string take_profit = 11;
   optional int64 expiration = 12;
+  optional string stop_limit_price = 13;
+  optional int64 deviation = 14;
 }
 
 message ReplaceOrderResponse {
@@ -632,7 +795,7 @@ message Ping {}
 // attribute names. A client dispatches on metadata.event_code: a channel
 // name, "pong" or "RESYNC_REQUIRED".
 message StreamEvent {
-  // 0 Base Event (ticks, bars, book, account), 3004 Entity Management
+  // 0 Base Event (ticks, bars, book, account, positions), 3004 Entity Management
   // (executions), 6002 Application Lifecycle (status), 6003 API Activity
   // (pong, RESYNC_REQUIRED).
   int32 class_uid = 1;
@@ -675,6 +838,7 @@ message StreamEvent {
     ExecutionPayload execution = 23;
     StatusPayload status = 24;
     AccountPayload account = 25;
+    PositionPayload position = 26;
   }
 }
 
@@ -775,4 +939,52 @@ message AccountPayload {
   string equity = 2;
   string margin = 3;
   string margin_free = 4;
+  // The account the figures are of; it changes with an account switch.
+  int64 login = 5;
+}
+
+enum PositionState {
+  POSITION_STATE_UNSPECIFIED = 0;
+  POSITION_STATE_OPEN = 1;
+  // The position is gone; the other fields are the last values seen while
+  // it was open.
+  POSITION_STATE_CLOSED = 2;
+}
+
+message PositionPayload {
+  int64 ticket = 1;
+  string symbol = 2;
+  OrderSide side = 3;
+  string volume = 4;
+  string price_open = 5;
+  string price_current = 6;
+  optional string stop_loss = 7;
+  optional string take_profit = 8;
+  string swap = 9;
+  string profit = 10;
+  PositionState state = 11;
+}
+
+message ListAccountsRequest {}
+
+message AccountEntry {
+  string alias = 1;
+  int64 login = 2;
+  string server = 3;
+  // True for the account the bridge is bound to.
+  bool active = 4;
+}
+
+message ListAccountsResponse {
+  repeated AccountEntry accounts = 1;
+}
+
+message ActivateAccountRequest {
+  string alias = 1;
+}
+
+message AccountActivation {
+  AccountEntry account = 1;
+  // False when the account was already active and nothing was done.
+  bool switched = 2;
 }

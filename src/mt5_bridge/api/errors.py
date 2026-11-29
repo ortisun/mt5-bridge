@@ -23,14 +23,26 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from mt5_bridge.accounts import AccountCatalogueError, InvalidAccountSecret
+from mt5_bridge.core.account_switch import (
+    AccountNotFound,
+    AccountsUnavailable,
+    AccountSwitchBlocked,
+    AccountSwitchRefused,
+)
 from mt5_bridge.core.order_service import (
     ClockDriftExceeded,
+    CloseByUnsupported,
     IdempotencyConflict,
     NotReconcilable,
     OrderNotAmendable,
     OrderNotFound,
+    PositionNotFound,
+    PositionsNotOpposite,
+    TradeRequestRejected,
     WorkerUnavailable,
 )
+from mt5_bridge.core.order_shape import InvalidOrderShape
 from mt5_bridge.core.worker import WorkerQueueSaturated, WorkerStopped
 from mt5_bridge.mt5.errors import Mt5ConnectionLost
 
@@ -63,6 +75,42 @@ class ProblemType:
 
 SYMBOL_NOT_FOUND = ProblemType("symbol-not-found", "Unknown symbol", 404, "NotFound", "NOT_FOUND")
 ORDER_NOT_FOUND = ProblemType("order-not-found", "Unknown order", 404, "OrderNotFound", "NOT_FOUND")
+ACCOUNT_NOT_FOUND = ProblemType(
+    "account-not-found", "Unknown account", 404, "AccountNotFound", "NOT_FOUND"
+)
+ACCOUNTS_UNAVAILABLE = ProblemType(
+    "accounts-unavailable",
+    "No account catalogue",
+    409,
+    "AccountsUnavailable",
+    "FAILED_PRECONDITION",
+)
+ACCOUNT_SWITCH_BLOCKED = ProblemType(
+    "account-switch-blocked",
+    "The current account cannot be left now",
+    409,
+    "AccountSwitchBlocked",
+    "FAILED_PRECONDITION",
+)
+ACCOUNT_SWITCH_REFUSED = ProblemType(
+    "account-switch-refused",
+    "The account was refused",
+    409,
+    "AccountSwitchRefused",
+    "FAILED_PRECONDITION",
+)
+SECRET_STORE_UNAVAILABLE = ProblemType(
+    "secret-store-unavailable",
+    "Secret store unavailable",
+    503,
+    "SecretStoreUnavailable",
+    "UNAVAILABLE",
+    retryable=True,
+    retry_after_seconds=5,
+)
+POSITION_NOT_FOUND = ProblemType(
+    "position-not-found", "Unknown position", 404, "PositionNotFound", "NOT_FOUND"
+)
 IDEMPOTENCY_CONFLICT = ProblemType(
     "idempotency-conflict", "Idempotency key reused", 409, "IdempotencyConflict", "ALREADY_EXISTS"
 )
@@ -71,6 +119,20 @@ ORDER_STATE_CONFLICT = ProblemType(
     "Order state does not allow this",
     409,
     "OrderStateConflict",
+    "FAILED_PRECONDITION",
+)
+POSITION_STATE_CONFLICT = ProblemType(
+    "position-state-conflict",
+    "Positions do not allow this",
+    409,
+    "PositionStateConflict",
+    "FAILED_PRECONDITION",
+)
+TRADE_REQUEST_REJECTED = ProblemType(
+    "trade-request-rejected",
+    "The trade server refused the request",
+    409,
+    "TradeRequestRejected",
     "FAILED_PRECONDITION",
 )
 UNSUPPORTED_VENUE_CAPABILITY = ProblemType(
@@ -118,8 +180,15 @@ CLOCK_DRIFT_EXCEEDED = ProblemType(
 CATALOGUE: tuple[ProblemType, ...] = (
     SYMBOL_NOT_FOUND,
     ORDER_NOT_FOUND,
+    POSITION_NOT_FOUND,
+    ACCOUNT_NOT_FOUND,
     IDEMPOTENCY_CONFLICT,
     ORDER_STATE_CONFLICT,
+    POSITION_STATE_CONFLICT,
+    TRADE_REQUEST_REJECTED,
+    ACCOUNTS_UNAVAILABLE,
+    ACCOUNT_SWITCH_BLOCKED,
+    ACCOUNT_SWITCH_REFUSED,
     UNSUPPORTED_VENUE_CAPABILITY,
     PAYLOAD_TOO_LARGE,
     VALIDATION_ERROR,
@@ -127,6 +196,7 @@ CATALOGUE: tuple[ProblemType, ...] = (
     WORKER_UNAVAILABLE,
     TERMINAL_UNAVAILABLE,
     CLOCK_DRIFT_EXCEEDED,
+    SECRET_STORE_UNAVAILABLE,
 )
 
 # Exceptions the service raises, and the problem each one is reported as.
@@ -137,6 +207,16 @@ _EXCEPTION_PROBLEMS: tuple[tuple[type[Exception], ProblemType], ...] = (
     (OrderNotFound, ORDER_NOT_FOUND),
     (NotReconcilable, ORDER_STATE_CONFLICT),
     (OrderNotAmendable, ORDER_STATE_CONFLICT),
+    (PositionNotFound, POSITION_NOT_FOUND),
+    (PositionsNotOpposite, POSITION_STATE_CONFLICT),
+    (CloseByUnsupported, UNSUPPORTED_VENUE_CAPABILITY),
+    (TradeRequestRejected, TRADE_REQUEST_REJECTED),
+    (AccountNotFound, ACCOUNT_NOT_FOUND),
+    (AccountsUnavailable, ACCOUNTS_UNAVAILABLE),
+    (InvalidAccountSecret, ACCOUNTS_UNAVAILABLE),
+    (AccountSwitchBlocked, ACCOUNT_SWITCH_BLOCKED),
+    (AccountSwitchRefused, ACCOUNT_SWITCH_REFUSED),
+    (AccountCatalogueError, SECRET_STORE_UNAVAILABLE),
     (WorkerUnavailable, WORKER_UNAVAILABLE),
     (WorkerQueueSaturated, WORKER_UNAVAILABLE),
     (WorkerStopped, WORKER_UNAVAILABLE),
@@ -161,6 +241,12 @@ class ProblemError(Exception):
         self.problem_type = problem_type
         self.detail = detail
         self.errors = errors
+
+
+def mt5_retcode_of(error: Exception) -> int | None:
+    """The terminal retcode a service exception carries (``TradeRequestRejected``)."""
+    retcode = getattr(error, "mt5_retcode", None)
+    return retcode if isinstance(retcode, int) else None
 
 
 def problem_for(error: Exception) -> ProblemType | None:
@@ -257,6 +343,7 @@ def install_error_handlers(app: FastAPI) -> None:
     for exception_class, problem_type in _EXCEPTION_PROBLEMS:
         app.add_exception_handler(exception_class, _catalogue_handler(problem_type))
     app.add_exception_handler(ProblemError, _handle_problem_error)
+    app.add_exception_handler(InvalidOrderShape, _handle_invalid_order_shape)
     app.add_exception_handler(StarletteHTTPException, _handle_http_exception)
     app.add_exception_handler(RequestValidationError, _handle_validation_error)
     app.add_exception_handler(Exception, _handle_unexpected_error)
@@ -300,7 +387,17 @@ def _catalogue_handler(
     problem_type: ProblemType,
 ) -> Callable[[Request, Exception], Awaitable[JSONResponse]]:
     async def handler(request: Request, exc: Exception) -> JSONResponse:
-        return problem_response(problem_type, detail=str(exc), instance=request.url.path)
+        return JSONResponse(
+            status_code=problem_type.status,
+            content=problem_body(
+                problem_type,
+                detail=str(exc),
+                instance=request.url.path,
+                mt5_retcode=mt5_retcode_of(exc),
+            ),
+            headers=problem_headers(problem_type),
+            media_type=PROBLEM_MEDIA_TYPE,
+        )
 
     return handler
 
@@ -313,6 +410,21 @@ async def _handle_problem_error(request: Request, exc: Exception) -> JSONRespons
         detail=exc.detail,
         instance=request.url.path,
         errors=exc.errors,
+    )
+
+
+async def _handle_invalid_order_shape(request: Request, exc: Exception) -> JSONResponse:
+    """A field that does not fit the order's type (``core.order_shape``),
+    located in the body like any other validation fault."""
+    if not isinstance(exc, InvalidOrderShape):  # pragma: no cover
+        raise exc
+    return problem_response(
+        VALIDATION_ERROR,
+        detail=str(exc),
+        instance=request.url.path,
+        errors=[
+            {"pointer": f"#/{_escape(fault.field)}", "detail": fault.detail} for fault in exc.faults
+        ],
     )
 
 

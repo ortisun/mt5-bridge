@@ -1,6 +1,6 @@
 [project]
 name = "mt5-bridge"
-version = "1.2.0"
+version = "1.3.0"
 description = "Isolated gateway for a Windows MetaTrader 5 terminal."
 readme = "README.md"
 requires-python = ">=3.14"
@@ -128,6 +128,8 @@ forbidden_modules = [
     "mt5_bridge.main",
     "mt5_bridge.settings",
     "mt5_bridge.secrets",
+    "mt5_bridge.accounts",
+    "mt5_bridge.openbao",
 ]
 
 [[tool.importlinter.contracts]]
@@ -140,5 +142,7 @@ source_modules = [
     "mt5_bridge.main",
     "mt5_bridge.settings",
     "mt5_bridge.secrets",
+    "mt5_bridge.accounts",
+    "mt5_bridge.openbao",
 ]
 forbidden_modules = ["mt5_bridge.mcp_adapter", "mcp"]

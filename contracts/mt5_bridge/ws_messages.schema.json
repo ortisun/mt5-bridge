@@ -6,7 +6,7 @@
   "$defs": {
     "Channel": {
       "type": "string",
-      "enum": ["ticks", "bars", "book", "executions", "account", "status"]
+      "enum": ["ticks", "bars", "book", "executions", "account", "status", "positions"]
     },
     "Timeframe": {
       "type": "string",
@@ -128,14 +128,44 @@
     },
     "AccountPayload": {
       "type": "object",
-      "required": ["balance", "equity", "margin", "margin_free"],
+      "required": ["login", "balance", "equity", "margin", "margin_free"],
       "properties": {
+        "login": {
+          "type": "integer",
+          "description": "The account the figures are of. A switch to another account (POST /v1/accounts/{alias}/activate) publishes the new one."
+        },
         "balance": { "$ref": "#/$defs/Decimal" },
         "equity": { "$ref": "#/$defs/Decimal" },
         "margin": { "$ref": "#/$defs/Decimal" },
         "margin_free": { "$ref": "#/$defs/Decimal" }
       },
       "additionalProperties": false
+    },
+    "PositionPayload": {
+      "type": "object",
+      "required": [
+        "ticket", "symbol", "side", "volume", "price_open", "price_current",
+        "stop_loss", "take_profit", "swap", "profit", "state"
+      ],
+      "properties": {
+        "ticket": { "type": "integer", "description": "The terminal's position id, as REST Position.ticket." },
+        "symbol": { "type": "string", "minLength": 1 },
+        "side": { "type": "string", "enum": ["BUY", "SELL"] },
+        "volume": { "$ref": "#/$defs/Decimal" },
+        "price_open": { "$ref": "#/$defs/Decimal" },
+        "price_current": { "$ref": "#/$defs/Decimal" },
+        "stop_loss": { "oneOf": [{ "$ref": "#/$defs/Decimal" }, { "type": "null" }] },
+        "take_profit": { "oneOf": [{ "$ref": "#/$defs/Decimal" }, { "type": "null" }] },
+        "swap": { "$ref": "#/$defs/Decimal" },
+        "profit": { "$ref": "#/$defs/Decimal" },
+        "state": {
+          "type": "string",
+          "enum": ["OPEN", "CLOSED"],
+          "description": "CLOSED once the position is gone; the other members are then the last values seen while it was open."
+        }
+      },
+      "additionalProperties": false,
+      "description": "One position, sent when it opens, when its side, volume, open price or protections change, and once when it closes. A change of price_current or profit alone sends nothing: subscribe to ticks for prices. The first message after subscribing is one per open position."
     },
     "SubscribeMessage": {
       "type": "object",
@@ -242,7 +272,7 @@
         "log_name": {
           "type": "string",
           "minLength": 1,
-          "description": "The stream id. 'executions'/'account'/'status' are single global streams; ticks/bars/book are one stream per subscription ('ticks:<symbol>', 'bars:<symbol>:<timeframe>', 'book:<symbol>'; plan section 114: 'filtered market streams receive their own per-subscription sequence')."
+          "description": "The stream id. 'executions'/'account'/'status'/'positions' are single global streams; ticks/bars/book are one stream per subscription ('ticks:<symbol>', 'bars:<symbol>:<timeframe>', 'book:<symbol>'; plan section 114: 'filtered market streams receive their own per-subscription sequence')."
         },
         "sequence": {
           "type": "integer",
@@ -442,11 +472,11 @@
         "unmapped": { "$ref": "#/$defs/StreamUnmapped" }
       },
       "additionalProperties": false,
-      "description": "A data message: an OCSF event whose class depends on the channel (metadata.event_code). ticks, bars, book and account are Base Events (class 0) with the payload under unmapped.payload and no optional captions; status is Application Lifecycle (class 6002) with the payload under unmapped.payload; executions is Entity Management (class 3004) with the payload under entity.data.",
+      "description": "A data message: an OCSF event whose class depends on the channel (metadata.event_code). ticks, bars, book, account and positions are Base Events (class 0) with the payload under unmapped.payload and no optional captions; status is Application Lifecycle (class 6002) with the payload under unmapped.payload; executions is Entity Management (class 3004) with the payload under entity.data.",
       "allOf": [
         {
           "if": {
-            "properties": { "metadata": { "properties": { "event_code": { "enum": ["ticks", "bars", "book", "account"] } }, "required": ["event_code"] } },
+            "properties": { "metadata": { "properties": { "event_code": { "enum": ["ticks", "bars", "book", "account", "positions"] } }, "required": ["event_code"] } },
             "required": ["metadata"]
           },
           "then": {
@@ -505,6 +535,18 @@
             "properties": {
               "activity_name": { "const": "Account Snapshot" },
               "unmapped": { "properties": { "payload": { "$ref": "#/$defs/AccountPayload" } } }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": { "metadata": { "properties": { "event_code": { "const": "positions" } }, "required": ["event_code"] } },
+            "required": ["metadata"]
+          },
+          "then": {
+            "properties": {
+              "activity_name": { "const": "Position Snapshot" },
+              "unmapped": { "properties": { "payload": { "$ref": "#/$defs/PositionPayload" } } }
             }
           }
         },

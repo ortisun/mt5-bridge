@@ -30,8 +30,8 @@ JSON_MEDIA_TYPE = "application/json"
 _STATIC_TTL_MS = 5 * 60 * 1000
 
 _INSTRUCTIONS = (
-    "Tools for one MetaTrader 5 terminal and broker account, through the mt5-bridge "
-    "gateway. Prices, volumes and money are decimal strings; pass them back exactly. "
+    "Tools for one MetaTrader 5 terminal and its active broker account, through the "
+    "mt5-bridge gateway. Prices, volumes and money are decimal strings; pass them back exactly. "
     "Call get_health first. A failed call returns a problem document; retry only when "
     "its retryable member is true. Read the resource {guide} before trading. {tools}"
 )
@@ -48,7 +48,11 @@ _TOOL_SET_NOTE: dict[ToolSet, str] = {
     ToolSet.ALL: "Trading tools act on a real account: confirm with the user before using them.",
 }
 
-_IDEMPOTENT = frozenset({"submitOrder", "replaceOrder"})
+# Repeating the call with the same arguments does nothing more: an id makes
+# the order unique, or the call states a value rather than a change.
+_IDEMPOTENT = frozenset(
+    {"submitOrder", "replaceOrder", "amendPosition", "closePositionBy", "activateAccount"}
+)
 
 
 def _annotations(operation: Operation) -> types.ToolAnnotations:

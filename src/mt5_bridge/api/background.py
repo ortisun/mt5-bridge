@@ -32,6 +32,7 @@ from mt5_bridge.core.clock_drift import ClockDriftProbe, measure_drift_into
 from mt5_bridge.core.kill_switch import KillSwitchAction
 from mt5_bridge.core.terminal_watchdog import WatchdogBackoffPolicy, watchdog_tick
 from mt5_bridge.core.worker import CommandPriority
+from mt5_bridge.mt5.client import Mt5Client
 
 logger = logging.getLogger("mt5_bridge")
 
@@ -110,6 +111,23 @@ async def snapshot_equity_once(state: AppState) -> None:
     state.equity_tracker.record(account.equity, now=state.clock.now_utc())
 
 
+async def release_idle_books_once(state: AppState) -> tuple[str, ...]:
+    """End the terminal's depth subscription of every symbol no stream holds
+    and no read used within the idle window (``core.book_subscriptions``).
+    A release that fails here is not retried: the symbol is subscribed
+    again by its next read, and released again after it."""
+    due = state.book_subscriptions.due_releases(now=state.clock.now_utc())
+    if not due:
+        return ()
+
+    def release(client: Mt5Client) -> None:
+        for symbol in due:
+            client.release_order_book(symbol)
+
+    await run_on_worker(state.worker, CommandPriority.MARKET_POLL, release)
+    return due
+
+
 @dataclass(frozen=True, slots=True)
 class BackgroundLoops:
     """A handle on every loop task ``start_background_loops`` started, so
@@ -162,6 +180,11 @@ def start_background_loops(state: AppState, *, drift_probe: ClockDriftProbe) -> 
             "equity-snapshot",
             settings.equity_snapshot_interval_seconds,
             lambda: snapshot_equity_once(state),
+        ),
+        (
+            "book-release",
+            settings.book_release_interval_seconds,
+            lambda: release_idle_books_once(state),
         ),
         (
             "terminal-watchdog",

@@ -59,6 +59,8 @@ KILL_SWITCH_ACTION = EnumCodec(KillSwitchAction, pb.KillSwitchAction, "KILL_SWIT
 KILL_SWITCH_STATE = EnumCodec(KillSwitchState, pb.KillSwitchState, "KILL_SWITCH_STATE_")
 TIMEFRAME = EnumCodec(models.Timeframe, pb.Timeframe, "TIMEFRAME_")
 BOOK_SIDE = EnumCodec(models.BookSide, pb.BookSide, "BOOK_SIDE_")
+DEAL_ENTRY = EnumCodec(models.DealEntry, pb.DealEntry, "DEAL_ENTRY_")
+TICK_KIND = EnumCodec(models.TickKind, pb.TickKind, "TICK_KIND_")
 TICK_AGGRESSOR = EnumCodec(models.TickAggressor, pb.TickAggressor, "TICK_AGGRESSOR_")
 SOURCE_TIME_UNIT = EnumCodec(models.SourceTimeUnit, pb.SourceTimeUnit, "SOURCE_TIME_UNIT_")
 TIME_BASIS = EnumCodec(models.TimeBasis, pb.TimeBasis, "TIME_BASIS_")
@@ -91,6 +93,27 @@ def order(entry: JournalEntry) -> pb.Order:
         mt5_retcode=entry.mt5_retcode,
         mt5_last_error=entry.mt5_last_error,
         reason=entry.reason,
+        stop_limit_price=None if entry.stop_limit_price is None else str(entry.stop_limit_price),
+        position_ticket=entry.position_ticket,
+        position_by_ticket=entry.position_by_ticket,
+    )
+
+
+def position(source: models.Mt5Position) -> pb.Position:
+    return pb.Position(
+        ticket=source.ticket,
+        symbol=source.symbol,
+        side=ORDER_SIDE.to_pb(source.side),
+        volume=str(source.volume),
+        price_open=str(source.price_open),
+        price_current=str(source.price_current),
+        stop_loss=None if source.stop_loss is None else str(source.stop_loss),
+        take_profit=None if source.take_profit is None else str(source.take_profit),
+        swap=str(source.swap),
+        profit=str(source.profit),
+        time_open=source.time_open,
+        magic=source.magic,
+        comment=source.comment,
     )
 
 
@@ -198,6 +221,22 @@ def _set_payload(event: pb.StreamEvent, channel: str, payload: Mapping[str, Any]
                     )
                     for level in payload["levels"]
                 ],
+            )
+        )
+    elif channel == "positions":
+        event.position.CopyFrom(
+            pb.PositionPayload(
+                ticket=payload["ticket"],
+                symbol=payload["symbol"],
+                side=ORDER_SIDE.to_pb(models.OrderSide(payload["side"])),
+                volume=payload["volume"],
+                price_open=payload["price_open"],
+                price_current=payload["price_current"],
+                stop_loss=payload["stop_loss"],
+                take_profit=payload["take_profit"],
+                swap=payload["swap"],
+                profit=payload["profit"],
+                state=pb.PositionState.Value(f"POSITION_STATE_{payload['state']}"),
             )
         )
     elif channel == EXECUTIONS_CHANNEL:

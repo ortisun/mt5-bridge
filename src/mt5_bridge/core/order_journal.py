@@ -52,6 +52,13 @@ class JournalEntry:
     replaced_by_client_order_id: str | None
     created_at: datetime
     updated_at: datetime
+    stop_limit_price: Decimal | None = None
+    """STOP_LIMIT only: the limit price placed once the stop trades."""
+    position_ticket: int | None = None
+    """The position the order closes or reduces; ``None`` for an order that
+    opens one."""
+    position_by_ticket: int | None = None
+    """CLOSE_BY only: the opposite position ``position_ticket`` is closed against."""
 
 
 def _row_to_entry(row: sqlite3.Row) -> JournalEntry:
@@ -78,6 +85,11 @@ def _row_to_entry(row: sqlite3.Row) -> JournalEntry:
         replaced_by_client_order_id=row["replaced_by_client_order_id"],
         created_at=datetime.fromisoformat(row["created_at"]),
         updated_at=datetime.fromisoformat(row["updated_at"]),
+        stop_limit_price=Decimal(row["stop_limit_price"])
+        if row["stop_limit_price"] is not None
+        else None,
+        position_ticket=row["position_ticket"],
+        position_by_ticket=row["position_by_ticket"],
     )
 
 
@@ -101,6 +113,9 @@ class OrderJournal:
         now: datetime,
         operation_id: str | None = None,
         replaces_client_order_id: str | None = None,
+        stop_limit_price: Decimal | None = None,
+        position_ticket: int | None = None,
+        position_by_ticket: int | None = None,
     ) -> tuple[ReceiveOutcome, JournalEntry]:
         existing = self.get(conn, client_order_id)
         if existing is not None:
@@ -117,8 +132,12 @@ class OrderJournal:
                 client_order_id, payload_hash, symbol, side, order_type, volume,
                 price, notional_price, time_in_force, magic, state, ticket, mt5_retcode,
                 mt5_last_error, reason, operation_id, replaces_client_order_id,
-                replaced_by_client_order_id, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, NULL, NULL, NULL, NULL, ?, ?, NULL, ?, ?)
+                replaced_by_client_order_id, created_at, updated_at, stop_limit_price,
+                position_ticket, position_by_ticket
+            ) VALUES (
+                ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, NULL, NULL, NULL, NULL, ?, ?, NULL, ?, ?, ?,
+                ?, ?
+            )
             """,
             (
                 client_order_id,
@@ -135,6 +154,9 @@ class OrderJournal:
                 replaces_client_order_id,
                 now.isoformat(),
                 now.isoformat(),
+                str(stop_limit_price) if stop_limit_price is not None else None,
+                position_ticket,
+                position_by_ticket,
             ),
         )
         entry = self.get(conn, client_order_id)
@@ -242,9 +264,15 @@ class OrderJournal:
         row = self.db.fetchone("SELECT * FROM order_journal WHERE ticket = ?", (ticket,))
         return _row_to_entry(row) if row is not None else None
 
-    def count_created_since_no_transaction(self, *, since: datetime) -> int:
+    def count_created_since_no_transaction(
+        self, *, since: datetime, excluding: str | None = None
+    ) -> int:
+        """``excluding`` leaves out one entry: the order being decided, whose
+        RECEIVED row is written before LimitsGuard sees it."""
         row = self.db.fetchone(
-            "SELECT COUNT(*) AS n FROM order_journal WHERE created_at >= ?", (since.isoformat(),)
+            "SELECT COUNT(*) AS n FROM order_journal WHERE created_at >= ? "
+            "AND client_order_id IS NOT ?",
+            (since.isoformat(), excluding),
         )
         return int(row["n"]) if row is not None else 0
 

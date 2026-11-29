@@ -258,9 +258,8 @@ class TestClockDriftMeasurementIsWired:
 class TestLimitsStateProviderIsWired:
     def test_the_orders_per_minute_limit_is_actually_enforced_from_the_journal(self) -> None:
         # A submission's own RECEIVED row is journaled before its limits
-        # check runs, so that check already sees itself: max=2 is "the
-        # first submission passes, the second is the one that trips it",
-        # not "two submissions are allowed after this one".
+        # check runs; the check leaves it out, so max=2 lets two through and
+        # the third is the one that trips it.
         tight = LimitsConfig(
             symbol_allowlist=None,
             max_volume_per_order=permissive_limits_config().max_volume_per_order,
@@ -272,10 +271,30 @@ class TestLimitsStateProviderIsWired:
         with TypedTestClient(app) as http:
             first = http.post("/v1/orders", json=limit_order_body("co-lim-1"))
             second = http.post("/v1/orders", json=limit_order_body("co-lim-2"))
+            third = http.post("/v1/orders", json=limit_order_body("co-lim-3"))
 
         assert first.json()["state"] == "ACKNOWLEDGED"
-        assert second.json()["state"] == "REJECTED"
-        assert "max_orders_per_minute" in second.json()["reason"]
+        assert second.json()["state"] == "ACKNOWLEDGED"
+        assert third.json()["state"] == "REJECTED"
+        assert "max_orders_per_minute" in third.json()["reason"]
+
+    def test_an_order_exactly_at_the_open_notional_limit_is_accepted(self) -> None:
+        # Its own RECEIVED row must not count on top of its estimate.
+        tight = LimitsConfig(
+            symbol_allowlist=None,
+            max_volume_per_order=permissive_limits_config().max_volume_per_order,
+            max_orders_per_minute=permissive_limits_config().max_orders_per_minute,
+            max_open_notional=Decimal(100),
+            max_daily_loss=permissive_limits_config().max_daily_loss,
+        )
+        app, _fake_client, _state = build_test_app(limits_config=tight)
+        with TypedTestClient(app) as http:
+            at_limit = http.post("/v1/orders", json=limit_order_body("co-not-1", volume="2"))
+            over = http.post("/v1/orders", json=limit_order_body("co-not-2"))
+
+        assert at_limit.json()["state"] == "ACKNOWLEDGED"
+        assert over.json()["state"] == "REJECTED"
+        assert "max_open_notional" in over.json()["reason"]
 
     def test_the_symbol_allowlist_rule_is_enforced_through_a_live_submission(self) -> None:
         tight = LimitsConfig(

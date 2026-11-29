@@ -5,9 +5,9 @@
 whatever the account's equity happened to be at that exact moment — so a
 restart silently forgave the day's consumed loss capacity (plan §107's "max
 daily loss", §114's independent ``LimitsGuard``). This module is the durable
-side of that baseline: one row in the bridge's own SQLite file (the same
-store and transaction discipline as ``OrderJournal``/``KillSwitch``), bound
-to a trading day and an account.
+side of that baseline: one row per account in the bridge's own SQLite file
+(the same store and transaction discipline as ``OrderJournal``/``KillSwitch``),
+bound to a trading day.
 
 ``TradingDayPolicy`` defines the rollover boundary explicitly — an IANA zone
 whose local midnight starts a new trading day — following the same
@@ -56,9 +56,16 @@ class BaselineResolution:
 
 
 class DailyLossBaseline:
-    """One VM-local, account-bound row (plan §114: the bridge binds to one
-    account for its whole process lifetime — the same single-row convention
-    as ``KillSwitch``'s ``kill_switch_state``)."""
+    """One VM-local row per account and trading day (audit F1).
+
+    An account's own row is its baseline; another account's row is never
+    used for it and never overwritten by it. A first sight of an account in
+    a database that already holds others fails closed (``stale``), the rule
+    of a single-account deployment pointed at the wrong file, unless
+    ``new_account_allowed``: the account comes from the operator's account
+    catalogue (``core.account_switch``), where adding it was the human
+    decision the fail-closed rule asks for.
+    """
 
     def __init__(self, db: BridgeDatabase) -> None:
         self._db = db
@@ -70,30 +77,37 @@ class DailyLossBaseline:
         trading_day_policy: TradingDayPolicy,
         now: datetime,
         current_equity: Decimal,
+        new_account_allowed: bool = False,
     ) -> BaselineResolution:
         today = trading_day_policy.trading_day(now)
         row = self._db.fetchone(
-            "SELECT account_id, trading_day, baseline_equity FROM daily_loss_baseline WHERE id = 1"
+            "SELECT trading_day, baseline_equity FROM daily_loss_baselines WHERE account_id = ?",
+            (account_id,),
         )
         if row is None:
+            others = [
+                str(other["account_id"])
+                for other in self._db.fetchall(
+                    "SELECT account_id FROM daily_loss_baselines ORDER BY account_id"
+                )
+            ]
+            if others and not new_account_allowed:
+                # Never trusted, never overwritten: a foreign baseline is neither
+                # a valid bound nor evidence to silently replace with today's
+                # reading (plan rule 43: never silently reset consumed capacity).
+                return BaselineResolution(
+                    baseline_equity=Decimal(0),
+                    stale=True,
+                    reason=(
+                        f"persisted daily-loss baseline belongs to account "
+                        f"{', '.join(repr(o) for o in others)}, not the bound account "
+                        f"{account_id!r}"
+                    ),
+                )
             self._store(
                 account_id=account_id, trading_day=today, baseline_equity=current_equity, now=now
             )
             return BaselineResolution(baseline_equity=current_equity, stale=False, reason=None)
-
-        stored_account_id = str(row["account_id"])
-        if stored_account_id != account_id:
-            # Never trusted, never overwritten: a foreign baseline is neither
-            # a valid bound nor evidence to silently replace with today's
-            # reading (plan rule 43: never silently reset consumed capacity).
-            return BaselineResolution(
-                baseline_equity=Decimal(0),
-                stale=True,
-                reason=(
-                    f"persisted daily-loss baseline belongs to account "
-                    f"{stored_account_id!r}, not the bound account {account_id!r}"
-                ),
-            )
 
         if str(row["trading_day"]) != today:
             self._store(
@@ -110,10 +124,9 @@ class DailyLossBaseline:
     ) -> None:
         with self._db.transaction() as conn:
             conn.execute(
-                "INSERT INTO daily_loss_baseline (id, account_id, trading_day, baseline_equity, updated_at) "
-                "VALUES (1, ?, ?, ?, ?) "
-                "ON CONFLICT(id) DO UPDATE SET account_id = excluded.account_id, "
-                "trading_day = excluded.trading_day, baseline_equity = excluded.baseline_equity, "
-                "updated_at = excluded.updated_at",
+                "INSERT INTO daily_loss_baselines "
+                "(account_id, trading_day, baseline_equity, updated_at) VALUES (?, ?, ?, ?) "
+                "ON CONFLICT(account_id) DO UPDATE SET trading_day = excluded.trading_day, "
+                "baseline_equity = excluded.baseline_equity, updated_at = excluded.updated_at",
                 (account_id, trading_day, str(baseline_equity), now.isoformat()),
             )

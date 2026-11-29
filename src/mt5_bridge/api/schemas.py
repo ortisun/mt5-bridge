@@ -9,14 +9,16 @@ round a price through ``float`` (plan rule 33).
 from decimal import Decimal, InvalidOperation
 from typing import Annotated
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, PlainSerializer
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, PlainSerializer
 
 from mt5_bridge.core.oms_state import BridgeOrderState, ReplaceOutcome
 from mt5_bridge.mt5.models import (
+    DealEntry,
     FillingMode,
     OrderSide,
     OrderType,
     PositionAccounting,
+    TickKind,
     TimeInForce,
     TradingPhase,
 )
@@ -65,9 +67,24 @@ class TerminalResponse(ApiModel):
     build: int
     name: str
     company: str
+    version: int | None
+    build_date: str | None
+
+
+class AccountEntryResponse(ApiModel):
+    alias: str
+    login: int
+    server: str
+    active: bool
+
+
+class AccountActivationResponse(AccountEntryResponse):
+    switched: bool
 
 
 class AccountResponse(ApiModel):
+    alias: str | None
+    server: str
     login: int
     balance: DecimalStr
     equity: DecimalStr
@@ -93,6 +110,25 @@ class SymbolDetail(SymbolSummary):
     filling_modes: list[FillingMode]
     time_in_force_modes: list[TimeInForce]
     trading_phase: TradingPhase
+
+
+class MarginEstimateResponse(ApiModel):
+    symbol: str
+    side: OrderSide
+    volume: DecimalStr
+    price: DecimalStr
+    margin: DecimalStr
+    currency: str
+
+
+class ProfitEstimateResponse(ApiModel):
+    symbol: str
+    side: OrderSide
+    volume: DecimalStr
+    price_open: DecimalStr
+    price_close: DecimalStr
+    profit: DecimalStr
+    currency: str
 
 
 class BarResponse(ApiModel):
@@ -129,6 +165,7 @@ class BarsPageResponse(ApiModel):
 
 class TicksPageResponse(ApiModel):
     symbol: str
+    kind: TickKind
     from_time_msc: int
     to_time_msc: int
     next_cursor: str | None
@@ -148,14 +185,25 @@ class OrderResponse(ApiModel):
     mt5_retcode: int | None
     mt5_last_error: str | None
     reason: str | None
+    stop_limit_price: DecimalStr | None = None
+    position_ticket: int | None = None
+    position_by_ticket: int | None = None
 
 
 class PositionResponse(ApiModel):
+    ticket: int
     symbol: str
     side: OrderSide
     volume: DecimalStr
     price_open: DecimalStr
     price_current: DecimalStr
+    stop_loss: DecimalStr | None
+    take_profit: DecimalStr | None
+    swap: DecimalStr
+    profit: DecimalStr
+    time_open: int
+    magic: int
+    comment: str
 
 
 class SubmitOrderRequest(ApiModel):
@@ -169,6 +217,22 @@ class SubmitOrderRequest(ApiModel):
     stop_loss: DecimalStr | None = None
     take_profit: DecimalStr | None = None
     expiration: int | None = None
+    stop_limit_price: DecimalStr | None = None
+    deviation: int | None = None
+    position_ticket: int | None = None
+
+
+class AmendPositionRequest(ApiModel):
+    """JSON merge patch (RFC 7396): a member left out keeps its value, a
+    member sent as null removes the protection."""
+
+    stop_loss: DecimalStr | None = None
+    take_profit: DecimalStr | None = None
+
+
+class ClosePositionByRequest(ApiModel):
+    client_order_id: str = Field(min_length=1)
+    opposite_ticket: int
 
 
 class AmendOrderRequest(ApiModel):
@@ -176,6 +240,7 @@ class AmendOrderRequest(ApiModel):
     stop_loss: DecimalStr | None = None
     take_profit: DecimalStr | None = None
     expiration: int | None = None
+    stop_limit_price: DecimalStr | None = None
 
 
 class ReplaceOrderRequest(ApiModel):
@@ -190,6 +255,8 @@ class ReplaceOrderRequest(ApiModel):
     stop_loss: DecimalStr | None = None
     take_profit: DecimalStr | None = None
     expiration: int | None = None
+    stop_limit_price: DecimalStr | None = None
+    deviation: int | None = None
 
 
 class ReplaceOrderResponse(ApiModel):
@@ -232,13 +299,16 @@ class HistoryOrderResponse(ApiModel):
     price_open: DecimalStr
     time_setup: int
     time_in_force: TimeInForce
+    position_ticket: int | None
 
 
 class DealResponse(ApiModel):
     ticket: int
     order_ticket: int
+    position_ticket: int | None
     symbol: str
     side: OrderSide
+    entry: DealEntry
     volume: DecimalStr
     price: DecimalStr
     commission: DecimalStr

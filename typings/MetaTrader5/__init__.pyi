@@ -55,6 +55,7 @@ class SymbolInfo(NamedTuple):
     filling_mode: int
     expiration_mode: int
     trade_mode: int
+    trade_exemode: int
     visible: bool
 
 class Tick(NamedTuple):
@@ -82,6 +83,8 @@ class TradeOrder(NamedTuple):
     comment: str
     type_time: int
     type_filling: int
+    price_stoplimit: float
+    position_id: int
 
 class TradePosition(NamedTuple):
     ticket: int
@@ -95,6 +98,8 @@ class TradePosition(NamedTuple):
     time: int
     magic: int
     comment: str
+    sl: float
+    tp: float
 
 class TradeDeal(NamedTuple):
     ticket: int
@@ -110,6 +115,7 @@ class TradeDeal(NamedTuple):
     time_msc: int
     magic: int
     comment: str
+    position_id: int
 
 class OrderCheckResult(NamedTuple):
     retcode: int
@@ -146,6 +152,13 @@ def initialize(
     timeout: int | None = None,
     portable: bool = False,
 ) -> bool: ...
+def login(
+    login: int,
+    *,
+    password: str | None = None,
+    server: str | None = None,
+    timeout: int | None = None,
+) -> bool: ...
 def shutdown() -> None: ...
 def last_error() -> tuple[int, str]: ...
 def account_info() -> AccountInfo | None: ...
@@ -176,6 +189,13 @@ def history_deals_get(
 ) -> tuple[TradeDeal, ...] | None: ...
 def market_book_add(symbol: str) -> bool: ...
 def market_book_get(symbol: str) -> tuple[BookInfo, ...] | None: ...
+def market_book_release(symbol: str) -> bool: ...
+def symbol_select(symbol: str, enable: bool = True) -> bool: ...
+def version() -> tuple[int, int, str] | None: ...
+def order_calc_margin(action: int, symbol: str, volume: float, price: float) -> float | None: ...
+def order_calc_profit(
+    action: int, symbol: str, volume: float, price_open: float, price_close: float
+) -> float | None: ...
 def order_check(request: dict[str, object]) -> OrderCheckResult | None: ...
 def order_send(request: dict[str, object]) -> OrderSendResult | None: ...
 
@@ -189,7 +209,14 @@ TIMEFRAME_D1: int
 TIMEFRAME_W1: int
 TIMEFRAME_MN1: int
 
+COPY_TICKS_ALL: int
+COPY_TICKS_INFO: int
 COPY_TICKS_TRADE: int
+SYMBOL_TRADE_MODE_DISABLED: int
+SYMBOL_TRADE_MODE_LONGONLY: int
+SYMBOL_TRADE_MODE_SHORTONLY: int
+SYMBOL_TRADE_MODE_CLOSEONLY: int
+SYMBOL_TRADE_MODE_FULL: int
 TICK_FLAG_BUY: int
 TICK_FLAG_SELL: int
 BOOK_TYPE_SELL: int
@@ -203,6 +230,9 @@ ORDER_TYPE_BUY_LIMIT: int
 ORDER_TYPE_SELL_LIMIT: int
 ORDER_TYPE_BUY_STOP: int
 ORDER_TYPE_SELL_STOP: int
+ORDER_TYPE_BUY_STOP_LIMIT: int
+ORDER_TYPE_SELL_STOP_LIMIT: int
+ORDER_TYPE_CLOSE_BY: int
 
 # POSITION_TYPE_*/DEAL_TYPE_* are distinct, smaller enums from ORDER_TYPE_*
 # (a position or a deal's *direction* is only ever long or short, though a
@@ -230,14 +260,22 @@ ORDER_FILLING_FOK: int
 ORDER_FILLING_IOC: int
 ORDER_FILLING_RETURN: int
 
+SYMBOL_TRADE_EXECUTION_REQUEST: int
+SYMBOL_TRADE_EXECUTION_INSTANT: int
+SYMBOL_TRADE_EXECUTION_MARKET: int
+SYMBOL_TRADE_EXECUTION_EXCHANGE: int
+
 ORDER_TIME_DAY: int
 ORDER_TIME_GTC: int
 ORDER_TIME_SPECIFIED: int
+ORDER_TIME_SPECIFIED_DAY: int
 
 TRADE_ACTION_DEAL: int
 TRADE_ACTION_PENDING: int
 TRADE_ACTION_MODIFY: int
 TRADE_ACTION_REMOVE: int
+TRADE_ACTION_SLTP: int
+TRADE_ACTION_CLOSE_BY: int
 
 DEAL_ENTRY_IN: int
 DEAL_ENTRY_OUT: int

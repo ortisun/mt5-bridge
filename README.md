@@ -192,9 +192,16 @@ user that runs the service:
 | Variable | Value |
 | --- | --- |
 | `MT5_BRIDGE_LOGIN`, `MT5_BRIDGE_PASSWORD`, `MT5_BRIDGE_SERVER` | the terminal account, only when the bridge must log the terminal in itself; set all three or none |
+| `MT5_BRIDGE_SECRET_BACKEND` | `env` (the default: the three variables above) or `openbao` (the accounts come from OpenBao) |
+| `MT5_BRIDGE_OPENBAO_ADDR`, `MT5_BRIDGE_OPENBAO_TOKEN` or `MT5_BRIDGE_OPENBAO_ROLE_ID` + `MT5_BRIDGE_OPENBAO_SECRET_ID` | how to reach OpenBao; `https` unless the host is loopback. Also `_MOUNT` (default `secret`), `_PREFIX` (default `mt5-bridge`), `_CACERT`, `_NAMESPACE`, `_TIMEOUT_SECONDS` |
+| `MT5_BRIDGE_ACCOUNT` | with OpenBao, the alias of the account the first boot logs in to |
 
 Without the terminal variables the bridge attaches to the terminal that is
-already logged in. Secret values are redacted from the logs.
+already logged in. With OpenBao the accounts are secrets at
+`<mount>/<prefix>/accounts/<alias>` (fields `login`, `password`, `server`),
+and `POST /v1/accounts/{alias}/activate` switches the terminal between them;
+[docs/runbook.md](docs/runbook.md#accounts-in-openbao) has the procedure.
+Secret values are redacted from the logs.
 
 The API has no client authentication: whoever can reach the port can read,
 trade and rearm the kill switch. Access control is the network's job. The
