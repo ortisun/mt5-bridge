@@ -5,12 +5,15 @@ import dataclasses
 from decimal import Decimal
 from typing import Any
 
+from mt5_bridge.mt5.errors import Mt5ConnectionLost
 from mt5_bridge.mt5.fake_client import FakeMt5Client
 from mt5_bridge.mt5.models import (
     ModifyPositionRequest,
     Mt5RetCode,
+    NewOrderIntent,
     OrderSendResult,
     OrderSide,
+    OrderType,
     PositionAccounting,
 )
 
@@ -247,6 +250,58 @@ class TestCloseBy:
 
         assert response.status_code == 422
         assert response.json()["errors"][0]["pointer"] == "#/type"
+
+
+def lose_the_close_by_response(fake: FakeMt5Client, *, executed: bool) -> None:
+    """The close-by reaches the terminal (or not) and the answer is lost."""
+    original = fake.order_send
+
+    def send(intent: NewOrderIntent) -> OrderSendResult:
+        if intent.order_type is OrderType.CLOSE_BY:
+            if executed:
+                original(intent)
+            raise Mt5ConnectionLost("lost response")
+        return original(intent)
+
+    fake.order_send = send  # type: ignore[method-assign]
+
+
+class TestCloseByReconciliation:
+    """The terminal's order lists leave close-by orders out: an UNKNOWN
+    close-by is decided from its OUT_BY deals and the two positions."""
+
+    def lost_close_by(self, http: TypedTestClient, fake: FakeMt5Client, *, executed: bool) -> None:
+        long = open_position(http, "o-1", "BUY", "2")
+        short = open_position(http, "o-2", "SELL", "1")
+        lose_the_close_by_response(fake, executed=executed)
+        response = http.post(
+            f"/v1/positions/{long}/close-by",
+            json={"client_order_id": "cb-1", "opposite_ticket": short},
+        )
+        assert response.json()["state"] == "UNKNOWN"
+
+    def test_an_executed_close_by_is_filled_with_its_order_ticket(self) -> None:
+        app, fake, _state = hedging_app()
+        with TypedTestClient(app) as http:
+            self.lost_close_by(http, fake, executed=True)
+            reconciled = http.post("/v1/orders/cb-1/reconcile").json()
+            unblocked = http.post("/v1/orders", json=order("o-3", "BUY"))
+
+        assert reconciled["state"] == "FILLED"
+        assert reconciled["ticket"] is not None
+        assert reconciled["reason"] == "reconciled from the close-by deals"
+        assert unblocked.json()["state"] == "FILLED"
+
+    def test_a_close_by_that_never_ran_is_rejected(self) -> None:
+        app, fake, _state = hedging_app()
+        with TypedTestClient(app) as http:
+            self.lost_close_by(http, fake, executed=False)
+            reconciled = http.post("/v1/orders/cb-1/reconcile").json()
+            positions = http.get("/v1/positions").json()
+
+        assert reconciled["state"] == "REJECTED"
+        assert "both positions are still open" in reconciled["reason"]
+        assert len(positions) == 2
 
 
 class TestProtections:

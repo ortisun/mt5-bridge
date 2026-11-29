@@ -256,7 +256,12 @@ bridge to re-examine one entry with `POST /v1/orders/{client_order_id}/reconcile
 (audited): a known ticket takes the terminal's state; an entry without a
 ticket takes a unique magic+tag candidate, or becomes `REJECTED` only when the
 terminal holds no order or deal with this bridge's magic in a window covering
-the entry. Anything else stays `UNKNOWN` and keeps the symbol blocked.
+the entry. A close-by (`order_type` `CLOSE_BY`) is not in the terminal's
+order lists, so it is decided from what it leaves behind: `FILLED` when one
+order left an `OUT_BY` deal on each of its two positions, `REJECTED` when both
+positions are still open and no `OUT_BY` deal names either. Boot
+reconciliation decides a crashed close-by the same way. Anything else stays
+`UNKNOWN` and keeps the symbol blocked.
 
 ## Rearming the kill switch
 

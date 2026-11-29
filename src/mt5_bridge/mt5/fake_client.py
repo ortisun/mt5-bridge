@@ -245,6 +245,10 @@ class FakeMt5Client:
         self._ensure_connected()
         result: list[Mt5Order] = []
         for ticket, order in self._orders.items():
+            if order.order_type is OrderType.CLOSE_BY:
+                # As the real terminal client: close-by orders are left out
+                # of the order lists; their OUT_BY deals stay in the history.
+                continue
             end_time = self._closed_at.get(ticket, order.time_setup)
             if order.time_setup > date_to_epoch or end_time < date_from_epoch:
                 continue

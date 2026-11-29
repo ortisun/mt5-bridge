@@ -2861,7 +2861,7 @@
       "method": "POST",
       "path": "/v1/orders/{client_order_id}/reconcile",
       "access": "operator",
-      "description": "Re-examine one UNKNOWN order against the terminal. Audited. A known ticket takes the terminal's state; an entry without a ticket resolves to a unique magic+tag candidate, or to REJECTED only when the terminal holds no order or deal with this bridge's magic in a window covering the entry. Anything else stays UNKNOWN and keeps its symbol blocked. For an operator resolving an order stuck in UNKNOWN.",
+      "description": "Re-examine one UNKNOWN order against the terminal. Audited. A known ticket takes the terminal's state; an entry without a ticket resolves to a unique magic+tag candidate, or to REJECTED only when the terminal holds no order or deal with this bridge's magic in a window covering the entry. A CLOSE_BY entry, which the terminal's order lists leave out, is FILLED when one order left an OUT_BY deal on each of its two positions, and REJECTED when both positions are still open and no OUT_BY deal names either. Anything else stays UNKNOWN and keeps its symbol blocked. For an operator resolving an order stuck in UNKNOWN.",
       "input_schema": {
         "type": "object",
         "properties": {

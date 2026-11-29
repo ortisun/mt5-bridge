@@ -969,10 +969,21 @@ class OrderService:
             deals = await self._run(
                 CommandPriority.ORDER, lambda c: c.history_deals(start_epoch, now_epoch)
             )
+            # Only a close-by is decided from the positions; a strict read,
+            # so a failed one is not taken for "both positions are gone".
+            positions = (
+                await self._run(CommandPriority.ORDER, lambda c: c.positions(strict=True))
+                if entry.order_type is OrderType.CLOSE_BY
+                else ()
+            )
         except _WORKER_UNAVAILABLE as error:
             raise WorkerUnavailable(error) from error
         state, ticket, reason = classify_unconfirmed(
-            entry, broker_orders=[*open_orders, *history], deals=deals, window_start=start
+            entry,
+            broker_orders=[*open_orders, *history],
+            deals=deals,
+            window_start=start,
+            positions=positions,
         )
         return self._finalize(
             client_order_id,
