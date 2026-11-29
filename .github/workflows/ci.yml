@@ -69,5 +69,8 @@ jobs:
       - name: Import the terminal library
         run: uv run --locked python -c "import MetaTrader5; print(MetaTrader5.__version__)"
 
+      - name: Import the real terminal client
+        run: uv run --locked python -c "import mt5_bridge.mt5.real_client"
+
       - name: Run the tests
         run: uv run --locked pytest

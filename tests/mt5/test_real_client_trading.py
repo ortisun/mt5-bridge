@@ -25,6 +25,7 @@ from mt5_bridge.mt5.models import (
     TimeInForce,
 )
 
+# MQL5's SYMBOL_EXPIRATION_* values; the MetaTrader5 package does not export them.
 SYMBOL_EXPIRATION_GTC = 1
 SYMBOL_EXPIRATION_DAY = 2
 SYMBOL_EXPIRATION_SPECIFIED = 4
@@ -35,10 +36,6 @@ class ScriptedMt5(types.ModuleType):
     def __init__(self) -> None:
         super().__init__("MetaTrader5")
         self._codes = count(1_000)
-        self.SYMBOL_EXPIRATION_GTC = SYMBOL_EXPIRATION_GTC
-        self.SYMBOL_EXPIRATION_DAY = SYMBOL_EXPIRATION_DAY
-        self.SYMBOL_EXPIRATION_SPECIFIED = SYMBOL_EXPIRATION_SPECIFIED
-        self.SYMBOL_EXPIRATION_SPECIFIED_DAY = SYMBOL_EXPIRATION_SPECIFIED_DAY
         self.sent: list[dict[str, object]] = []
         self.symbol: Any = None
         self.positions: tuple[Any, ...] = ()
@@ -124,7 +121,7 @@ def intent(**fields: Any) -> NewOrderIntent:
     return NewOrderIntent(**values)
 
 
-def symbol(expiration_mode: int) -> Any:
+def symbol(expiration_mode: int, *, filling_mode: int = 0, trade_exemode: int = 0) -> Any:
     return types.SimpleNamespace(
         name="WINZ26",
         description="",
@@ -138,8 +135,9 @@ def symbol(expiration_mode: int) -> Any:
         volume_max=100.0,
         volume_step=1.0,
         trade_contract_size=1.0,
-        filling_mode=0,
+        filling_mode=filling_mode,
         expiration_mode=expiration_mode,
+        trade_exemode=trade_exemode,
         trade_mode=-1,
         visible=False,
     )
@@ -224,6 +222,29 @@ def test_a_symbol_accepts_the_validities_its_flags_declare(
 
     assert info is not None
     assert info.time_in_force_modes == modes
+
+
+def test_a_symbol_accepts_the_filling_modes_its_flags_and_execution_declare(
+    terminal: tuple[ScriptedMt5, Callable[[], Any]],
+) -> None:
+    # SYMBOL_FILLING_FOK is 1 and SYMBOL_FILLING_IOC 2; RETURN has no flag
+    # and is refused only under market execution. WINZ26 on the guest
+    # reported flags 3 with exchange execution.
+    scripted, make_client = terminal
+    client = make_client()
+    exchange = scripted.SYMBOL_TRADE_EXECUTION_EXCHANGE
+    market = scripted.SYMBOL_TRADE_EXECUTION_MARKET
+    cases = [
+        (3, exchange, {FillingMode.FOK, FillingMode.IOC, FillingMode.RETURN}),
+        (1, market, {FillingMode.FOK}),
+        (2, market, {FillingMode.IOC}),
+        (0, exchange, {FillingMode.RETURN}),
+    ]
+    for flags, execution, expected in cases:
+        scripted.symbol = symbol(SYMBOL_EXPIRATION_DAY, filling_mode=flags, trade_exemode=execution)
+        info = client.symbol_info("WINZ26")
+        assert info is not None
+        assert info.filling_modes == expected, (flags, execution)
 
 
 def test_a_position_carries_its_protections_and_no_protection_is_none(
