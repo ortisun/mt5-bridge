@@ -134,12 +134,42 @@ def _no_order_time(time_in_force: TimeInForce) -> str | None:
     return f"time in force {time_in_force.value} not supported for this symbol"
 
 
-# The validities a symbol accepts, from its SYMBOL_EXPIRATION_* flags.
+# The filling modes a symbol accepts. SYMBOL_FILLING_* are bit flags with
+# values of their own (FOK 1, IOC 2), not the ORDER_FILLING_* values an
+# order carries (FOK 0, IOC 1, RETURN 2), and the Python package does not
+# export them. RETURN has no flag: every execution mode but market execution
+# allows it (MQL5 SYMBOL_FILLING_MODE). Seen on the guest, 2026-11-28: WINZ26
+# reports flags 3 and exchange execution, that is FOK, IOC and RETURN.
+_SYMBOL_FILLING_FOK = 1
+_SYMBOL_FILLING_IOC = 2
+
+
+def _filling_modes(flags: int, execution_mode: int) -> frozenset[FillingMode]:
+    modes = {
+        mode
+        for bit, mode in (
+            (_SYMBOL_FILLING_FOK, FillingMode.FOK),
+            (_SYMBOL_FILLING_IOC, FillingMode.IOC),
+        )
+        if flags & bit
+    }
+    if execution_mode != MetaTrader5.SYMBOL_TRADE_EXECUTION_MARKET:
+        modes.add(FillingMode.RETURN)
+    return frozenset(modes)
+
+
+# The validities a symbol accepts, from its SYMBOL_EXPIRATION_* flags. The
+# Python package does not export these MQL5 constants (MetaTrader5 5.0.6180
+# on the guest, 2026-11-28), so their MQL5 values are written here.
+_SYMBOL_EXPIRATION_GTC = 1
+_SYMBOL_EXPIRATION_DAY = 2
+_SYMBOL_EXPIRATION_SPECIFIED = 4
+_SYMBOL_EXPIRATION_SPECIFIED_DAY = 8
 _EXPIRATION_FLAG_TO_TIME_IN_FORCE: dict[int, TimeInForce] = {
-    MetaTrader5.SYMBOL_EXPIRATION_GTC: TimeInForce.GTC,
-    MetaTrader5.SYMBOL_EXPIRATION_DAY: TimeInForce.DAY,
-    MetaTrader5.SYMBOL_EXPIRATION_SPECIFIED: TimeInForce.GTD,
-    MetaTrader5.SYMBOL_EXPIRATION_SPECIFIED_DAY: TimeInForce.GTD_DAY,
+    _SYMBOL_EXPIRATION_GTC: TimeInForce.GTC,
+    _SYMBOL_EXPIRATION_DAY: TimeInForce.DAY,
+    _SYMBOL_EXPIRATION_SPECIFIED: TimeInForce.GTD,
+    _SYMBOL_EXPIRATION_SPECIFIED_DAY: TimeInForce.GTD_DAY,
 }
 
 
@@ -379,9 +409,7 @@ class RealMt5Client:
         return None if raw is None else self._convert_symbol(raw)
 
     def _convert_symbol(self, raw: MetaTrader5.SymbolInfo) -> SymbolInfo:
-        filling_modes = frozenset(
-            mode for bit, mode in _MT5_TO_FILLING.items() if raw.filling_mode & bit
-        )
+        filling_modes = _filling_modes(raw.filling_mode, raw.trade_exemode)
         return SymbolInfo(
             name=raw.name,
             description=raw.description,
