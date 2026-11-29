@@ -11,7 +11,7 @@ runbook is [docs/runbook.md](docs/runbook.md).
   follow [docs/release.md](docs/release.md) and are the owner's to make.
 - `MetaTrader5` is imported only in `src/mt5_bridge/mt5/real_client.py` (import-linter enforces it);
   every test runs against the deterministic fake terminal in `mt5/fake_client.py`. The real client
-  cannot be tested here: no Windows host or terminal is available outside the guest.
+  is checked only in the Windows guest (below): no other Windows host or terminal is available.
 - An API change edits `contracts/mt5_bridge/` in the same commit as the server code; the tests in
   `tests/contracts/` must keep passing. A change to `mt5_bridge.proto` also needs `make proto`,
   which rewrites `src/mt5_bridge/api/grpc_api/generated/`; never edit that directory by hand.
@@ -20,7 +20,11 @@ runbook is [docs/runbook.md](docs/runbook.md).
   (import-linter enforces it). Its tools are generated from the contract; after a contract change
   run `make mcp-operations` and commit `operations.json` with it. It must not gain trading logic
   or retries of orders.
-- Do not change UTM, start a terminal or place live credentials in code or tests.
+- The Windows guest (UTM, reached over SSH, [docs/install-utm.md](docs/install-utm.md)) may be
+  used to install, redeploy, start and stop the bridge and the terminal, and to run the tests and
+  checks of `real_client.py` against the terminal. Do not change the VM itself in UTM, never
+  delete `C:\mt5-bridge\data`, send orders only to a demo account and only when the task asks
+  for it, and never place live credentials in code or tests.
 - Credentials come from environment variables set on the machine (`MT5_BRIDGE_LOGIN`,
   `MT5_BRIDGE_PASSWORD`, `MT5_BRIDGE_SERVER`) or from OpenBao, where only the way to reach
   OpenBao is in the environment (`MT5_BRIDGE_OPENBAO_*`); never from a file in this repository.
