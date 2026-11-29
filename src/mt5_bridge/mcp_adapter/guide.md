@@ -17,14 +17,23 @@ to do the same thing.
 - Every tool that returns data declares the schema of its result. A list
   comes in the structured result under `result`.
 - `get_symbol` gives the rules of one instrument: `tick_size`, `volume_step`,
-  `volume_min`, `volume_max`, the allowed filling modes and the trading phase.
-  Read it before building an order.
+  `volume_min`, `volume_max`, the allowed filling modes and validities
+  (`time_in_force_modes`) and the trading phase. Read it before building an
+  order.
+- `get_symbol_margin` and `get_symbol_profit` are the terminal's own
+  calculators: the margin one order would need, and the profit (negative: the
+  loss) of a trade between two prices. They send nothing and reserve nothing.
 - `get_bars` and `get_ticks` take a date range, never a quantity. Bars are
   closed bars only, oldest first: read `page` 1, then every page up to
   `total_pages`; an empty page is not the end. Ticks: repeat the call with
-  `cursor` set to the last `next_cursor` until it is null.
+  `cursor` set to the last `next_cursor` until it is null. `kind` is `TRADE`
+  (deals, the default), `INFO` (changes of the best bid or ask) or `ALL`;
+  keep it the same for every page.
 - `list_open_orders` and `get_order` show the bridge's journal.
-  `list_history_orders` and `list_history_deals` show the terminal's history.
+  `list_positions` shows the terminal's open positions, each with its
+  `ticket`. `list_history_orders` and `list_history_deals` show the
+  terminal's history. Each list takes `symbol`; the history lists also take
+  `position_ticket`, to read one position's orders and deals.
 
 ## Trading
 
@@ -35,6 +44,10 @@ sent to the market.
   `replace_order`, `activate_kill_switch` and `rearm_kill_switch`, unless the
   user already gave that exact instruction.
 - Use `check_order` first; it sends nothing to the market.
+- A `STOP_LIMIT` order needs `price` (the stop) and `stop_limit_price` (the
+  limit placed once the stop trades); no other type takes `stop_limit_price`.
+  `deviation` (points) is for `MARKET` orders only. `GTD` and `GTD_DAY` need
+  `expiration`. A field that does not fit the order is a `ValidationError`.
 - Every `submit_order` needs a fresh, unique `client_order_id`. Repeating a
   call with the same id and payload is safe and returns the first order. If a
   call fails or times out, repeat it with the same id; never invent a new id

@@ -30,6 +30,12 @@ from mt5_bridge.core.limits_guard import LimitsGuard, LimitsState
 from mt5_bridge.core.metrics_port import Metrics
 from mt5_bridge.core.oms_state import BridgeOrderState, ReplaceOutcome, map_terminal_state
 from mt5_bridge.core.order_journal import JournalEntry, OrderJournal, ReceiveOutcome
+from mt5_bridge.core.order_shape import (
+    InvalidOrderShape,
+    ShapeFault,
+    amend_shape_faults,
+    order_shape_faults,
+)
 from mt5_bridge.core.quote_policy import conservative_notional_price
 from mt5_bridge.core.reconciliation import classify_unconfirmed, derive_tag
 from mt5_bridge.core.replace_operations import ReceiveOutcome as ReplaceReceiveOutcome
@@ -144,6 +150,8 @@ class ReplaceOrderSpec:
     stop_loss: Decimal | None = None
     take_profit: Decimal | None = None
     expiration: int | None = None
+    stop_limit_price: Decimal | None = None
+    deviation: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -166,8 +174,12 @@ class FlattenResult:
     submitted: tuple[SubmitResult, ...]
 
 
-def _hash_payload(*parts: object) -> str:
-    canonical = json.dumps([str(part) for part in parts], sort_keys=False)
+def _hash_payload(*parts: object, **later: object) -> str:
+    """``later`` holds the fields added after the first release, each hashed
+    only when set: a request that does not use them hashes as it did before,
+    so a retry across an upgrade is still the same payload (plan §86)."""
+    extra = [f"{name}={value}" for name, value in sorted(later.items()) if value is not None]
+    canonical = json.dumps([str(part) for part in parts] + extra, sort_keys=False)
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
@@ -323,6 +335,8 @@ class OrderService:
         stop_loss: Decimal | None = None,
         take_profit: Decimal | None = None,
         expiration: int | None = None,
+        stop_limit_price: Decimal | None = None,
+        deviation: int | None = None,
         emergency_reduction: bool = False,
     ) -> SubmitResult:
         """Times the whole submit attempt (plan §84 submit->ack latency) and
@@ -342,6 +356,8 @@ class OrderService:
             stop_loss=stop_loss,
             take_profit=take_profit,
             expiration=expiration,
+            stop_limit_price=stop_limit_price,
+            deviation=deviation,
             emergency_reduction=emergency_reduction,
         )
         self._metrics.record_duration(
@@ -375,6 +391,8 @@ class OrderService:
         stop_loss: Decimal | None = None,
         take_profit: Decimal | None = None,
         expiration: int | None = None,
+        stop_limit_price: Decimal | None = None,
+        deviation: int | None = None,
         emergency_reduction: bool = False,
     ) -> SubmitResult:
         """``emergency_reduction`` exists for exactly one caller: ``flatten()``'s
@@ -400,7 +418,19 @@ class OrderService:
 
         The symbol allowlist, the per-symbol UNKNOWN block, clock drift, and
         idempotency all still apply — unchanged by this flag.
+
+        Raises ``InvalidOrderShape`` before journaling anything when a field
+        does not fit the order's type (``core.order_shape``).
         """
+        faults = order_shape_faults(
+            order_type=order_type,
+            time_in_force=time_in_force,
+            expiration=expiration,
+            stop_limit_price=stop_limit_price,
+            deviation=deviation,
+        )
+        if faults:
+            raise InvalidOrderShape(faults)
         payload_hash = _hash_payload(
             symbol,
             side,
@@ -411,6 +441,8 @@ class OrderService:
             stop_loss,
             take_profit,
             expiration,
+            stop_limit_price=stop_limit_price,
+            deviation=deviation,
         )
         now = self._clock.now_utc()
         with self._db.transaction() as conn:
@@ -426,6 +458,7 @@ class OrderService:
                 time_in_force=time_in_force,
                 magic=self._magic,
                 now=now,
+                stop_limit_price=stop_limit_price,
             )
         if outcome is ReceiveOutcome.CONFLICT:
             raise IdempotencyConflict(client_order_id)
@@ -491,7 +524,20 @@ class OrderService:
                 replayed=False,
             )
 
-        if price is not None:
+        if order_type is OrderType.STOP_LIMIT and price is not None and stop_limit_price:
+            # The stop only triggers; the order fills at the limit. The higher
+            # of the two bounds the exposure either way, and is recorded so a
+            # restart counts the same figure (plan rule 43).
+            bound_price = max(price, stop_limit_price)
+            estimated_notional = volume * bound_price
+            with self._db.transaction() as conn:
+                self._journal.set_notional_price(
+                    conn,
+                    client_order_id=client_order_id,
+                    notional_price=bound_price,
+                    now=self._clock.now_utc(),
+                )
+        elif price is not None:
             estimated_notional = volume * price
         elif order_type is OrderType.MARKET:
             # A MARKET order carries no price of its own, but it is the type
@@ -627,6 +673,8 @@ class OrderService:
             expiration=expiration,
             magic=self._magic,
             comment=derive_tag(client_order_id),
+            stop_limit_price=stop_limit_price,
+            deviation=deviation,
         )
 
         try:
@@ -846,10 +894,18 @@ class OrderService:
         stop_loss: Decimal | None = None,
         take_profit: Decimal | None = None,
         expiration: int | None = None,
+        stop_limit_price: Decimal | None = None,
     ) -> JournalEntry:
+        faults = amend_shape_faults(stop_limit_price=stop_limit_price)
+        if faults:
+            raise InvalidOrderShape(faults)
         entry = self._journal.get_no_transaction(client_order_id)
         if entry is None:
             raise OrderNotFound(client_order_id)
+        if stop_limit_price is not None and entry.order_type is not OrderType.STOP_LIMIT:
+            raise InvalidOrderShape(
+                (ShapeFault("stop_limit_price", "is allowed only on a STOP_LIMIT order"),)
+            )
         if entry.ticket is None or entry.state is not BridgeOrderState.ACKNOWLEDGED:
             raise OrderNotAmendable(
                 f"{client_order_id!r} is not in an amendable state ({entry.state})"
@@ -865,6 +921,7 @@ class OrderService:
                         stop_loss=stop_loss,
                         take_profit=take_profit,
                         expiration=expiration,
+                        stop_limit_price=stop_limit_price,
                     )
                 ),
             )
@@ -918,6 +975,15 @@ class OrderService:
             raise ClockDriftExceeded(
                 self._clock_drift_state.drift_seconds, self._clock_drift_threshold_seconds
             )
+        faults = order_shape_faults(
+            order_type=new_order.order_type,
+            time_in_force=new_order.time_in_force,
+            expiration=new_order.expiration,
+            stop_limit_price=new_order.stop_limit_price,
+            deviation=new_order.deviation,
+        )
+        if faults:
+            raise InvalidOrderShape(faults)
 
         payload_hash = _hash_payload(
             original_client_order_id,
@@ -931,6 +997,8 @@ class OrderService:
             new_order.stop_loss,
             new_order.take_profit,
             new_order.expiration,
+            stop_limit_price=new_order.stop_limit_price,
+            deviation=new_order.deviation,
         )
         now = self._clock.now_utc()
         with self._db.transaction() as conn:
@@ -1058,6 +1126,8 @@ class OrderService:
             stop_loss=new_order.stop_loss,
             take_profit=new_order.take_profit,
             expiration=new_order.expiration,
+            stop_limit_price=new_order.stop_limit_price,
+            deviation=new_order.deviation,
         )
         outcome = (
             ReplaceOutcome.REPLACED

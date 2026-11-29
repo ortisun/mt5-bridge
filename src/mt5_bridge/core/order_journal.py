@@ -52,6 +52,8 @@ class JournalEntry:
     replaced_by_client_order_id: str | None
     created_at: datetime
     updated_at: datetime
+    stop_limit_price: Decimal | None = None
+    """STOP_LIMIT only: the limit price placed once the stop trades."""
 
 
 def _row_to_entry(row: sqlite3.Row) -> JournalEntry:
@@ -78,6 +80,9 @@ def _row_to_entry(row: sqlite3.Row) -> JournalEntry:
         replaced_by_client_order_id=row["replaced_by_client_order_id"],
         created_at=datetime.fromisoformat(row["created_at"]),
         updated_at=datetime.fromisoformat(row["updated_at"]),
+        stop_limit_price=Decimal(row["stop_limit_price"])
+        if row["stop_limit_price"] is not None
+        else None,
     )
 
 
@@ -101,6 +106,7 @@ class OrderJournal:
         now: datetime,
         operation_id: str | None = None,
         replaces_client_order_id: str | None = None,
+        stop_limit_price: Decimal | None = None,
     ) -> tuple[ReceiveOutcome, JournalEntry]:
         existing = self.get(conn, client_order_id)
         if existing is not None:
@@ -117,8 +123,10 @@ class OrderJournal:
                 client_order_id, payload_hash, symbol, side, order_type, volume,
                 price, notional_price, time_in_force, magic, state, ticket, mt5_retcode,
                 mt5_last_error, reason, operation_id, replaces_client_order_id,
-                replaced_by_client_order_id, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, NULL, NULL, NULL, NULL, ?, ?, NULL, ?, ?)
+                replaced_by_client_order_id, created_at, updated_at, stop_limit_price
+            ) VALUES (
+                ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, NULL, NULL, NULL, NULL, ?, ?, NULL, ?, ?, ?
+            )
             """,
             (
                 client_order_id,
@@ -135,6 +143,7 @@ class OrderJournal:
                 replaces_client_order_id,
                 now.isoformat(),
                 now.isoformat(),
+                str(stop_limit_price) if stop_limit_price is not None else None,
             ),
         )
         entry = self.get(conn, client_order_id)

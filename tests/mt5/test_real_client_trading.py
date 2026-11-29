@@ -1,0 +1,272 @@
+"""``RealMt5Client`` trade requests and records against a scripted ``MetaTrader5``.
+
+What the fake terminal cannot show, because it never passes through
+``real_client.py``: the native request a STOP_LIMIT, a deviation, a GTD_DAY
+validity or a position close becomes, and how the terminal's own records
+(validity flags, stop-limit orders, protections, position ids) are read.
+"""
+
+import sys
+import types
+from collections.abc import Callable, Iterator
+from decimal import Decimal
+from itertools import count
+from typing import Any
+
+import pytest
+
+from mt5_bridge.mt5.models import (
+    FillingMode,
+    ModifyOrderRequest,
+    NewOrderIntent,
+    OrderSide,
+    OrderType,
+    TimeInForce,
+)
+
+SYMBOL_EXPIRATION_GTC = 1
+SYMBOL_EXPIRATION_DAY = 2
+SYMBOL_EXPIRATION_SPECIFIED = 4
+SYMBOL_EXPIRATION_SPECIFIED_DAY = 8
+
+
+class ScriptedMt5(types.ModuleType):
+    def __init__(self) -> None:
+        super().__init__("MetaTrader5")
+        self._codes = count(1_000)
+        self.SYMBOL_EXPIRATION_GTC = SYMBOL_EXPIRATION_GTC
+        self.SYMBOL_EXPIRATION_DAY = SYMBOL_EXPIRATION_DAY
+        self.SYMBOL_EXPIRATION_SPECIFIED = SYMBOL_EXPIRATION_SPECIFIED
+        self.SYMBOL_EXPIRATION_SPECIFIED_DAY = SYMBOL_EXPIRATION_SPECIFIED_DAY
+        self.sent: list[dict[str, object]] = []
+        self.symbol: Any = None
+        self.positions: tuple[Any, ...] = ()
+        self.deals: tuple[Any, ...] = ()
+        self.orders: tuple[Any, ...] = ()
+
+    def __getattr__(self, name: str) -> int:
+        if not name.isupper():
+            raise AttributeError(name)
+        code = next(self._codes)
+        setattr(self, name, code)
+        return code
+
+    def order_send(self, request: dict[str, object]) -> Any:
+        self.sent.append(request)
+        return types.SimpleNamespace(
+            retcode=10009, order=7, deal=0, volume=1.0, price=0.0, comment="done"
+        )
+
+    def order_check(self, request: dict[str, object]) -> Any:
+        self.sent.append(request)
+        return types.SimpleNamespace(
+            retcode=0, comment="ok", balance=0.0, equity=0.0, margin=0.0, margin_free=0.0
+        )
+
+    def symbol_info(self, symbol: str) -> Any:
+        return self.symbol
+
+    def positions_get(self) -> tuple[Any, ...]:
+        return self.positions
+
+    def history_deals_get(self, date_from: int, date_to: int) -> tuple[Any, ...]:
+        return self.deals
+
+    def orders_get(self) -> tuple[Any, ...]:
+        return self.orders
+
+    def last_error(self) -> tuple[int, str]:
+        return (-1, "scripted")
+
+
+@pytest.fixture
+def terminal(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[ScriptedMt5, Callable[[], Any]]]:
+    scripted = ScriptedMt5()
+    monkeypatch.setitem(sys.modules, "MetaTrader5", scripted)
+    sys.modules.pop("mt5_bridge.mt5.real_client", None)
+
+    def make_client() -> Any:
+        from mt5_bridge.mt5.real_client import RealMt5Client
+
+        return RealMt5Client()
+
+    yield scripted, make_client
+    sys.modules.pop("mt5_bridge.mt5.real_client", None)
+
+
+def intent(**fields: Any) -> NewOrderIntent:
+    values: dict[str, Any] = {
+        "symbol": "WINZ26",
+        "side": OrderSide.BUY,
+        "order_type": OrderType.MARKET,
+        "volume": Decimal(1),
+        "time_in_force": TimeInForce.DAY,
+        "filling_mode": FillingMode.RETURN,
+        "magic": 9,
+        "comment": "t",
+    }
+    values.update(fields)
+    return NewOrderIntent(**values)
+
+
+def symbol(expiration_mode: int) -> Any:
+    return types.SimpleNamespace(
+        name="WINZ26",
+        description="",
+        currency_base="BRL",
+        currency_profit="BRL",
+        currency_margin="BRL",
+        digits=0,
+        trade_tick_size=5.0,
+        trade_tick_value=1.0,
+        volume_min=1.0,
+        volume_max=100.0,
+        volume_step=1.0,
+        trade_contract_size=1.0,
+        filling_mode=0,
+        expiration_mode=expiration_mode,
+        trade_mode=-1,
+        visible=False,
+    )
+
+
+def test_a_stop_limit_order_sends_its_limit_price_as_stoplimit(
+    terminal: tuple[ScriptedMt5, Callable[[], Any]],
+) -> None:
+    scripted, make_client = terminal
+
+    make_client().order_send(
+        intent(order_type=OrderType.STOP_LIMIT, price=Decimal(120), stop_limit_price=Decimal(125))
+    )
+
+    sent = scripted.sent[0]
+    assert sent["type"] == scripted.ORDER_TYPE_BUY_STOP_LIMIT
+    assert sent["action"] == scripted.TRADE_ACTION_PENDING
+    assert (sent["price"], sent["stoplimit"]) == (120.0, 125.0)
+
+
+def test_a_deviation_and_a_gtd_day_validity_reach_the_request(
+    terminal: tuple[ScriptedMt5, Callable[[], Any]],
+) -> None:
+    scripted, make_client = terminal
+
+    make_client().order_check(intent(deviation=15, time_in_force=TimeInForce.GTD_DAY, expiration=9))
+
+    sent = scripted.sent[0]
+    assert sent["deviation"] == 15
+    assert sent["type_time"] == scripted.ORDER_TIME_SPECIFIED_DAY
+    assert "stoplimit" not in sent
+
+
+def test_amending_a_stop_limit_order_sends_the_new_limit(
+    terminal: tuple[ScriptedMt5, Callable[[], Any]],
+) -> None:
+    scripted, make_client = terminal
+
+    make_client().modify_order(ModifyOrderRequest(ticket=7, stop_limit_price=Decimal(126)))
+
+    assert scripted.sent[0]["stoplimit"] == 126.0
+
+
+@pytest.mark.parametrize(
+    ("flags", "modes"),
+    [
+        (SYMBOL_EXPIRATION_DAY, {TimeInForce.DAY}),
+        (
+            SYMBOL_EXPIRATION_GTC | SYMBOL_EXPIRATION_SPECIFIED | SYMBOL_EXPIRATION_SPECIFIED_DAY,
+            {TimeInForce.GTC, TimeInForce.GTD, TimeInForce.GTD_DAY},
+        ),
+        (0, {TimeInForce.DAY}),
+    ],
+    ids=["day", "gtc-gtd-gtd_day", "none-declared"],
+)
+def test_a_symbol_accepts_the_validities_its_flags_declare(
+    terminal: tuple[ScriptedMt5, Callable[[], Any]], flags: int, modes: set[TimeInForce]
+) -> None:
+    scripted, make_client = terminal
+    scripted.symbol = symbol(flags)
+
+    info = make_client().symbol_info("WINZ26")
+
+    assert info is not None
+    assert info.time_in_force_modes == modes
+
+
+def test_a_position_carries_its_protections_and_no_protection_is_none(
+    terminal: tuple[ScriptedMt5, Callable[[], Any]],
+) -> None:
+    scripted, make_client = terminal
+    common = {
+        "symbol": "WINZ26",
+        "type": scripted.POSITION_TYPE_BUY,
+        "volume": 1.0,
+        "price_open": 1.0,
+        "price_current": 1.0,
+        "swap": 0.0,
+        "profit": 0.0,
+        "time": 1,
+        "magic": 9,
+        "comment": "",
+    }
+    scripted.positions = (
+        types.SimpleNamespace(ticket=1, sl=120.5, tp=0.0, **common),
+        types.SimpleNamespace(ticket=2, sl=0.0, tp=0.0, **common),
+    )
+
+    first, second = make_client().positions()
+
+    assert (first.stop_loss, first.take_profit) == (Decimal("120.5"), None)
+    assert (second.stop_loss, second.take_profit) == (None, None)
+
+
+def test_a_deal_and_an_order_name_their_position(
+    terminal: tuple[ScriptedMt5, Callable[[], Any]],
+) -> None:
+    scripted, make_client = terminal
+    scripted.deals = (
+        types.SimpleNamespace(
+            ticket=50,
+            order=7,
+            symbol="WINZ26",
+            type=scripted.DEAL_TYPE_SELL,
+            entry=scripted.DEAL_ENTRY_OUT,
+            volume=1.0,
+            price=1.0,
+            commission=0.0,
+            swap=0.0,
+            profit=0.0,
+            time_msc=1,
+            magic=9,
+            comment="",
+            position_id=3,
+        ),
+    )
+    scripted.orders = (
+        types.SimpleNamespace(
+            ticket=8,
+            symbol="WINZ26",
+            type=scripted.ORDER_TYPE_SELL_STOP_LIMIT,
+            state=-1,
+            volume_initial=1.0,
+            volume_current=1.0,
+            price_open=110.0,
+            sl=0.0,
+            tp=0.0,
+            time_setup=1,
+            time_expiration=0,
+            magic=9,
+            comment="",
+            type_time=scripted.ORDER_TIME_DAY,
+            type_filling=-1,
+            price_stoplimit=105.0,
+            position_id=0,
+        ),
+    )
+    client = make_client()
+
+    (deal,) = client.history_deals(0, 10)
+    (order,) = client.orders()
+
+    assert deal.position_ticket == 3
+    assert (order.order_type, order.side) == (OrderType.STOP_LIMIT, OrderSide.SELL)
+    assert (order.stop_limit_price, order.position_ticket) == (Decimal(105), None)

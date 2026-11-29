@@ -32,6 +32,7 @@ from mt5_bridge.api.errors import (
 )
 from mt5_bridge.api.grpc_api.generated import mt5_bridge_pb2 as pb
 from mt5_bridge.api.grpc_api.telemetry import Context, GrpcTelemetry
+from mt5_bridge.core.order_shape import InvalidOrderShape
 
 PROBLEM_METADATA_KEY = "mt5-bridge-problem-bin"
 
@@ -68,6 +69,12 @@ def failure_for(error: Exception) -> Failure:
     secret or an internal path."""
     if isinstance(error, ProblemError):
         return Failure(error.problem_type, error.detail, error.errors)
+    if isinstance(error, InvalidOrderShape):
+        return Failure(
+            VALIDATION_ERROR,
+            str(error),
+            [{"field": fault.field, "detail": fault.detail} for fault in error.faults],
+        )
     problem_type = problem_for(error)
     if problem_type is None:
         return Failure(INTERNAL_ERROR, INTERNAL_ERROR_DETAIL)

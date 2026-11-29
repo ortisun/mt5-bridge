@@ -1,5 +1,7 @@
 """The Trading service: the gRPC form of ``api.routes_orders``."""
 
+from typing import Any
+
 from google.protobuf.message import Message
 
 from mt5_bridge.api.errors import (
@@ -14,10 +16,21 @@ from mt5_bridge.api.grpc_api.generated import mt5_bridge_pb2 as pb
 from mt5_bridge.api.grpc_api.generated import mt5_bridge_pb2_grpc as pb_grpc
 from mt5_bridge.api.grpc_api.telemetry import Context
 from mt5_bridge.api.run_on_worker import run_on_worker
+from mt5_bridge.core.history_filter import history_filter
 from mt5_bridge.core.kill_switch import KillSwitchAction
 from mt5_bridge.core.order_service import ReplaceOrderSpec, select_filling_mode
+from mt5_bridge.core.order_shape import InvalidOrderShape, order_shape_faults
 from mt5_bridge.core.worker import CommandPriority
 from mt5_bridge.mt5.models import NewOrderIntent
+
+
+def _history_filters(request: pb.HistoryRequest) -> dict[str, Any]:
+    return {
+        "symbol": request.symbol if request.HasField("symbol") else None,
+        "position_ticket": (
+            request.position_ticket if request.HasField("position_ticket") else None
+        ),
+    }
 
 
 class TradingService(Service, pb_grpc.TradingServicer):
@@ -39,8 +52,13 @@ class TradingService(Service, pb_grpc.TradingServicer):
         self, request: pb.ListOpenOrdersRequest, context: Context
     ) -> pb.ListOrdersResponse:
         state = self.state
+        symbol = request.symbol if request.HasField("symbol") else None
         return pb.ListOrdersResponse(
-            orders=[convert.order(e) for e in state.journal.list_open_no_transaction()]
+            orders=[
+                convert.order(e)
+                for e in state.journal.list_open_no_transaction()
+                if symbol is None or e.symbol == symbol
+            ]
         )
 
     @rpc
@@ -61,16 +79,10 @@ class TradingService(Service, pb_grpc.TradingServicer):
         positions = await run_on_worker(
             state.worker, CommandPriority.MARKET_POLL, lambda c: c.positions()
         )
+        symbol = request.symbol if request.HasField("symbol") else None
         return pb.ListPositionsResponse(
             positions=[
-                pb.Position(
-                    symbol=p.symbol,
-                    side=convert.ORDER_SIDE.to_pb(p.side),
-                    volume=str(p.volume),
-                    price_open=str(p.price_open),
-                    price_current=str(p.price_current),
-                )
-                for p in positions
+                convert.position(p) for p in positions if symbol is None or p.symbol == symbol
             ]
         )
 
@@ -97,8 +109,9 @@ class TradingService(Service, pb_grpc.TradingServicer):
                     price_open=str(o.price_open),
                     time_setup=o.time_setup,
                     time_in_force=convert.TIME_IN_FORCE.to_pb(o.time_in_force),
+                    position_ticket=o.position_ticket,
                 )
-                for o in orders
+                for o in history_filter(orders, **_history_filters(request))
             ]
         )
 
@@ -118,6 +131,8 @@ class TradingService(Service, pb_grpc.TradingServicer):
                 pb.Deal(
                     ticket=d.ticket,
                     order_ticket=d.order_ticket,
+                    position_ticket=d.position_ticket,
+                    entry=convert.DEAL_ENTRY.to_pb(d.entry),
                     symbol=d.symbol,
                     side=convert.ORDER_SIDE.to_pb(d.side),
                     volume=str(d.volume),
@@ -127,7 +142,7 @@ class TradingService(Service, pb_grpc.TradingServicer):
                     profit=str(d.profit),
                     time_msc=d.time_msc,
                 )
-                for d in deals
+                for d in history_filter(deals, **_history_filters(request))
             ]
         )
 
@@ -148,6 +163,18 @@ class TradingService(Service, pb_grpc.TradingServicer):
         order_type = convert.ORDER_TYPE.from_pb(request.type, field="type")
         time_in_force = convert.TIME_IN_FORCE.from_pb(request.time_in_force, field="time_in_force")
         volume = convert.decimal_from(request.volume, field="volume")
+        stop_limit_price = convert.optional_decimal(request, "stop_limit_price")
+        deviation = convert.optional_int(request, "deviation")
+        expiration = convert.optional_int(request, "expiration")
+        faults = order_shape_faults(
+            order_type=order_type,
+            time_in_force=time_in_force,
+            expiration=expiration,
+            stop_limit_price=stop_limit_price,
+            deviation=deviation,
+        )
+        if faults:
+            raise InvalidOrderShape(faults)
         symbol_info = await run_on_worker(
             state.worker, CommandPriority.ORDER, lambda c: c.symbol_info(symbol)
         )
@@ -168,9 +195,11 @@ class TradingService(Service, pb_grpc.TradingServicer):
             take_profit=convert.optional_decimal(request, "take_profit"),
             time_in_force=time_in_force,
             filling_mode=filling_mode,
-            expiration=convert.optional_int(request, "expiration"),
+            expiration=expiration,
             magic=state.settings.magic,
             comment="check",
+            stop_limit_price=stop_limit_price,
+            deviation=deviation,
         )
         result = await run_on_worker(
             state.worker, CommandPriority.ORDER, lambda c: c.order_check(intent)
@@ -202,6 +231,8 @@ class TradingService(Service, pb_grpc.TradingServicer):
             stop_loss=convert.optional_decimal(request, "stop_loss"),
             take_profit=convert.optional_decimal(request, "take_profit"),
             expiration=convert.optional_int(request, "expiration"),
+            stop_limit_price=convert.optional_decimal(request, "stop_limit_price"),
+            deviation=convert.optional_int(request, "deviation"),
         )
         self._audit(context, "SubmitOrder", request, result.entry.state.value)
         return pb.SubmitOrderResponse(order=convert.order(result.entry), replayed=result.replayed)
@@ -215,6 +246,7 @@ class TradingService(Service, pb_grpc.TradingServicer):
             stop_loss=convert.optional_decimal(request, "stop_loss"),
             take_profit=convert.optional_decimal(request, "take_profit"),
             expiration=convert.optional_int(request, "expiration"),
+            stop_limit_price=convert.optional_decimal(request, "stop_limit_price"),
         )
         self._audit(context, "AmendOrder", request, entry.state.value)
         return convert.order(entry)
@@ -240,6 +272,8 @@ class TradingService(Service, pb_grpc.TradingServicer):
                 stop_loss=convert.optional_decimal(request, "stop_loss"),
                 take_profit=convert.optional_decimal(request, "take_profit"),
                 expiration=convert.optional_int(request, "expiration"),
+                stop_limit_price=convert.optional_decimal(request, "stop_limit_price"),
+                deviation=convert.optional_int(request, "deviation"),
             ),
         )
         self._audit(context, "ReplaceOrder", request, result.outcome.value)

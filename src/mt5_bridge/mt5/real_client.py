@@ -99,6 +99,8 @@ _ORDER_TYPE_TO_MT5: dict[tuple[OrderSide, OrderType], int] = {
     (OrderSide.SELL, OrderType.LIMIT): MetaTrader5.ORDER_TYPE_SELL_LIMIT,
     (OrderSide.BUY, OrderType.STOP): MetaTrader5.ORDER_TYPE_BUY_STOP,
     (OrderSide.SELL, OrderType.STOP): MetaTrader5.ORDER_TYPE_SELL_STOP,
+    (OrderSide.BUY, OrderType.STOP_LIMIT): MetaTrader5.ORDER_TYPE_BUY_STOP_LIMIT,
+    (OrderSide.SELL, OrderType.STOP_LIMIT): MetaTrader5.ORDER_TYPE_SELL_STOP_LIMIT,
 }
 _MT5_TO_SIDE_AND_TYPE: dict[int, tuple[OrderSide, OrderType]] = {
     mt5_type: pair for pair, mt5_type in _ORDER_TYPE_TO_MT5.items()
@@ -115,8 +117,28 @@ _TIME_IN_FORCE_TO_MT5: dict[TimeInForce, int] = {
     TimeInForce.DAY: MetaTrader5.ORDER_TIME_DAY,
     TimeInForce.GTC: MetaTrader5.ORDER_TIME_GTC,
     TimeInForce.GTD: MetaTrader5.ORDER_TIME_SPECIFIED,
+    TimeInForce.GTD_DAY: MetaTrader5.ORDER_TIME_SPECIFIED_DAY,
 }
 _MT5_TO_TIME_IN_FORCE: dict[int, TimeInForce] = {v: k for k, v in _TIME_IN_FORCE_TO_MT5.items()}
+
+# The validities a symbol accepts, from its SYMBOL_EXPIRATION_* flags.
+_EXPIRATION_FLAG_TO_TIME_IN_FORCE: dict[int, TimeInForce] = {
+    MetaTrader5.SYMBOL_EXPIRATION_GTC: TimeInForce.GTC,
+    MetaTrader5.SYMBOL_EXPIRATION_DAY: TimeInForce.DAY,
+    MetaTrader5.SYMBOL_EXPIRATION_SPECIFIED: TimeInForce.GTD,
+    MetaTrader5.SYMBOL_EXPIRATION_SPECIFIED_DAY: TimeInForce.GTD_DAY,
+}
+
+
+def _time_in_force_modes(expiration_mode: int) -> frozenset[TimeInForce]:
+    """The validities the symbol's flags declare. A symbol that declares
+    none keeps DAY, what the bridge accepted for every symbol before it read
+    the flags (§114: DAY is typical on an exchange venue)."""
+    declared = frozenset(
+        mode for flag, mode in _EXPIRATION_FLAG_TO_TIME_IN_FORCE.items() if expiration_mode & flag
+    )
+    return declared or frozenset({TimeInForce.DAY})
+
 
 _ORDER_STATE_TO_MT5: dict[Mt5OrderState, int] = {
     Mt5OrderState.STARTED: MetaTrader5.ORDER_STATE_STARTED,
@@ -342,11 +364,7 @@ class RealMt5Client:
             volume_step=_dec(raw.volume_step),
             contract_size=_dec(raw.trade_contract_size),
             filling_modes=filling_modes,
-            # The real API does not expose a discrete "supported TIF list"
-            # the way it does filling modes; DAY is what the plan documents
-            # as typical on an exchange venue (§114) and is the only value
-            # exercised here — unvalidated pending real symbol metadata.
-            time_in_force_modes=frozenset({TimeInForce.DAY}),
+            time_in_force_modes=_time_in_force_modes(raw.expiration_mode),
             is_continuous_series=False,
             trading_allowed=raw.trade_mode in _TRADABLE_SYMBOL_MODES,
             sessions=(),
@@ -557,6 +575,8 @@ class RealMt5Client:
                     time_open=item.time,
                     magic=item.magic,
                     comment=item.comment,
+                    stop_loss=_dec(item.sl) if item.sl else None,
+                    take_profit=_dec(item.tp) if item.tp else None,
                 )
             )
         return tuple(positions)
@@ -593,6 +613,7 @@ class RealMt5Client:
                     time_msc=item.time_msc,
                     magic=item.magic,
                     comment=item.comment,
+                    position_ticket=item.position_id or None,
                 )
             )
         return tuple(deals)
@@ -616,6 +637,8 @@ class RealMt5Client:
             comment=raw.comment,
             time_in_force=_MT5_TO_TIME_IN_FORCE.get(raw.type_time, TimeInForce.DAY),
             filling_mode=_MT5_TO_FILLING.get(raw.type_filling, FillingMode.RETURN),
+            stop_limit_price=_dec(raw.price_stoplimit) if raw.price_stoplimit else None,
+            position_ticket=raw.position_id or None,
         )
 
     def _build_request(self, intent: NewOrderIntent) -> dict[str, object]:
@@ -640,6 +663,10 @@ class RealMt5Client:
             request["tp"] = float(intent.take_profit)
         if intent.expiration is not None:
             request["expiration"] = intent.expiration
+        if intent.stop_limit_price is not None:
+            request["stoplimit"] = float(intent.stop_limit_price)
+        if intent.deviation is not None:
+            request["deviation"] = intent.deviation
         return request
 
     def order_check(self, intent: NewOrderIntent) -> OrderCheckResult:
@@ -677,6 +704,8 @@ class RealMt5Client:
             raw_request["tp"] = float(request.take_profit)
         if request.expiration is not None:
             raw_request["expiration"] = request.expiration
+        if request.stop_limit_price is not None:
+            raw_request["stoplimit"] = float(request.stop_limit_price)
         result = _require(MetaTrader5.order_send(raw_request), "order_send(modify)")
         return OrderSendResult(
             retcode=trade_retcode(result.retcode, call="order_send(modify)"),

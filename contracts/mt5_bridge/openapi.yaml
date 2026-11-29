@@ -313,6 +313,8 @@ paths:
     get:
       operationId: listOpenOrders
       summary: Open orders (bridge journal view).
+      parameters:
+        - { $ref: "#/components/parameters/SymbolFilter" }
       responses:
         "200":
           description: Open orders.
@@ -487,6 +489,9 @@ paths:
   /v1/positions:
     get:
       operationId: listPositions
+      summary: Open positions, read from the terminal.
+      parameters:
+        - { $ref: "#/components/parameters/SymbolFilter" }
       responses:
         "200":
           description: Open positions.
@@ -503,6 +508,8 @@ paths:
       parameters:
         - { $ref: "#/components/parameters/FromEpoch" }
         - { $ref: "#/components/parameters/ToEpoch" }
+        - { $ref: "#/components/parameters/SymbolFilter" }
+        - { $ref: "#/components/parameters/PositionTicketFilter" }
       responses:
         "200":
           description: Terminal order history (not the bridge journal).
@@ -520,6 +527,8 @@ paths:
       parameters:
         - { $ref: "#/components/parameters/FromEpoch" }
         - { $ref: "#/components/parameters/ToEpoch" }
+        - { $ref: "#/components/parameters/SymbolFilter" }
+        - { $ref: "#/components/parameters/PositionTicketFilter" }
       responses:
         "200":
           description: Terminal deal history.
@@ -592,6 +601,21 @@ components:
       required: true
       description: Lots; greater than zero.
       schema: { $ref: "#/components/schemas/Decimal" }
+    SymbolFilter:
+      name: symbol
+      in: query
+      required: false
+      description: Only the records of this symbol, compared exactly.
+      schema: { type: string }
+    PositionTicketFilter:
+      name: position_ticket
+      in: query
+      required: false
+      description: >
+        Only the records of this position (the terminal's position id). The
+        date range still applies: a position older than from_epoch shows
+        only its records inside the range.
+      schema: { type: integer }
     ClientOrderId:
       name: client_order_id
       in: path
@@ -720,7 +744,11 @@ components:
       enum: [MARKET, LIMIT, STOP, STOP_LIMIT]
     TimeInForce:
       type: string
-      enum: [DAY, GTC, IOC, FOK, GTD]
+      description: >
+        GTD lasts until expiration; GTD_DAY until the end of the day
+        expiration falls on. Both need expiration. A symbol accepts the
+        validities GET /v1/symbols/{symbol} lists in time_in_force_modes.
+      enum: [DAY, GTC, IOC, FOK, GTD, GTD_DAY]
     FillingMode:
       type: string
       enum: [FOK, IOC, RETURN]
@@ -977,15 +1005,45 @@ components:
         mt5_retcode: { type: ["integer", "null"] }
         mt5_last_error: { type: ["string", "null"] }
         reason: { type: ["string", "null"] }
+        stop_limit_price:
+          oneOf: [{ $ref: "#/components/schemas/Decimal" }, { type: "null" }]
+          description: STOP_LIMIT only; null for every other type.
     Position:
       type: object
-      required: [symbol, side, volume, price_open, price_current]
+      required:
+        - ticket
+        - symbol
+        - side
+        - volume
+        - price_open
+        - price_current
+        - stop_loss
+        - take_profit
+        - swap
+        - profit
+        - time_open
+        - magic
+        - comment
       properties:
+        ticket:
+          type: integer
+          description: >
+            The terminal's position id: the ticket of the order that opened
+            it. Deals and history orders name it in position_ticket.
         symbol: { type: string }
         side: { $ref: "#/components/schemas/OrderSide" }
         volume: { $ref: "#/components/schemas/Decimal" }
         price_open: { $ref: "#/components/schemas/Decimal" }
         price_current: { $ref: "#/components/schemas/Decimal" }
+        stop_loss: { oneOf: [{ $ref: "#/components/schemas/Decimal" }, { type: "null" }] }
+        take_profit: { oneOf: [{ $ref: "#/components/schemas/Decimal" }, { type: "null" }] }
+        swap: { $ref: "#/components/schemas/Decimal" }
+        profit:
+          $ref: "#/components/schemas/Decimal"
+          description: The floating profit at price_current, in the account currency.
+        time_open: { type: integer, description: Seconds since the Unix epoch. }
+        magic: { type: integer }
+        comment: { type: string }
     HistoryOrder:
       type: object
       required:
@@ -1008,13 +1066,24 @@ components:
         price_open: { $ref: "#/components/schemas/Decimal" }
         time_setup: { type: integer }
         time_in_force: { $ref: "#/components/schemas/TimeInForce" }
+        position_ticket:
+          type: ["integer", "null"]
+          description: The position the order opened, changed or closed; null before it dealt.
+    DealEntry:
+      type: string
+      description: >
+        IN opens or adds to a position, OUT reduces or closes it, INOUT
+        reverses a netting position, OUT_BY closes it against an opposite one.
+      enum: [IN, OUT, INOUT, OUT_BY]
     Deal:
       type: object
       required:
         - ticket
         - order_ticket
+        - position_ticket
         - symbol
         - side
+        - entry
         - volume
         - price
         - commission
@@ -1024,8 +1093,10 @@ components:
       properties:
         ticket: { type: integer }
         order_ticket: { type: integer }
+        position_ticket: { type: ["integer", "null"] }
         symbol: { type: string }
         side: { $ref: "#/components/schemas/OrderSide" }
+        entry: { $ref: "#/components/schemas/DealEntry" }
         volume: { $ref: "#/components/schemas/Decimal" }
         price: { $ref: "#/components/schemas/Decimal" }
         commission: { $ref: "#/components/schemas/Decimal" }
@@ -1046,6 +1117,17 @@ components:
         stop_loss: { $ref: "#/components/schemas/Decimal" }
         take_profit: { $ref: "#/components/schemas/Decimal" }
         expiration: { type: integer }
+        stop_limit_price:
+          $ref: "#/components/schemas/Decimal"
+          description: >
+            STOP_LIMIT only, and required there: the price of the limit
+            order placed once price (the stop) trades.
+        deviation:
+          type: integer
+          minimum: 0
+          description: >
+            MARKET only: the largest distance from the requested price, in
+            points, the order may fill at. Exchange execution ignores it.
     AmendOrderRequest:
       type: object
       properties:
@@ -1053,6 +1135,9 @@ components:
         stop_loss: { $ref: "#/components/schemas/Decimal" }
         take_profit: { $ref: "#/components/schemas/Decimal" }
         expiration: { type: integer }
+        stop_limit_price:
+          $ref: "#/components/schemas/Decimal"
+          description: A STOP_LIMIT order's limit price; refused on another type.
     ReplaceOrderRequest:
       type: object
       required: [operation_id, new_client_order_id, symbol, side, type, volume, time_in_force]
@@ -1068,6 +1153,17 @@ components:
         stop_loss: { $ref: "#/components/schemas/Decimal" }
         take_profit: { $ref: "#/components/schemas/Decimal" }
         expiration: { type: integer }
+        stop_limit_price:
+          $ref: "#/components/schemas/Decimal"
+          description: >
+            STOP_LIMIT only, and required there: the price of the limit
+            order placed once price (the stop) trades.
+        deviation:
+          type: integer
+          minimum: 0
+          description: >
+            MARKET only: the largest distance from the requested price, in
+            points, the order may fill at. Exchange execution ignores it.
     OrderCheckResult:
       type: object
       required: [retcode, comment, balance, equity, margin, margin_free]

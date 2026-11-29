@@ -13,6 +13,7 @@ from pydantic import BaseModel, BeforeValidator, ConfigDict, PlainSerializer
 
 from mt5_bridge.core.oms_state import BridgeOrderState, ReplaceOutcome
 from mt5_bridge.mt5.models import (
+    DealEntry,
     FillingMode,
     OrderSide,
     OrderType,
@@ -171,14 +172,23 @@ class OrderResponse(ApiModel):
     mt5_retcode: int | None
     mt5_last_error: str | None
     reason: str | None
+    stop_limit_price: DecimalStr | None = None
 
 
 class PositionResponse(ApiModel):
+    ticket: int
     symbol: str
     side: OrderSide
     volume: DecimalStr
     price_open: DecimalStr
     price_current: DecimalStr
+    stop_loss: DecimalStr | None
+    take_profit: DecimalStr | None
+    swap: DecimalStr
+    profit: DecimalStr
+    time_open: int
+    magic: int
+    comment: str
 
 
 class SubmitOrderRequest(ApiModel):
@@ -192,6 +202,8 @@ class SubmitOrderRequest(ApiModel):
     stop_loss: DecimalStr | None = None
     take_profit: DecimalStr | None = None
     expiration: int | None = None
+    stop_limit_price: DecimalStr | None = None
+    deviation: int | None = None
 
 
 class AmendOrderRequest(ApiModel):
@@ -199,6 +211,7 @@ class AmendOrderRequest(ApiModel):
     stop_loss: DecimalStr | None = None
     take_profit: DecimalStr | None = None
     expiration: int | None = None
+    stop_limit_price: DecimalStr | None = None
 
 
 class ReplaceOrderRequest(ApiModel):
@@ -213,6 +226,8 @@ class ReplaceOrderRequest(ApiModel):
     stop_loss: DecimalStr | None = None
     take_profit: DecimalStr | None = None
     expiration: int | None = None
+    stop_limit_price: DecimalStr | None = None
+    deviation: int | None = None
 
 
 class ReplaceOrderResponse(ApiModel):
@@ -255,13 +270,16 @@ class HistoryOrderResponse(ApiModel):
     price_open: DecimalStr
     time_setup: int
     time_in_force: TimeInForce
+    position_ticket: int | None
 
 
 class DealResponse(ApiModel):
     ticket: int
     order_ticket: int
+    position_ticket: int | None
     symbol: str
     side: OrderSide
+    entry: DealEntry
     volume: DecimalStr
     price: DecimalStr
     commission: DecimalStr

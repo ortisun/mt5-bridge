@@ -74,9 +74,11 @@ def _daily_loss_evidence_is_stale(
 
 
 def _exposure_price(entry: JournalEntry) -> Decimal | None:
-    """The order's own price when known, otherwise the fresh-quote bound
-    recorded at submit for an unpriced (MARKET) order (audit F2)."""
-    return entry.price if entry.price is not None else entry.notional_price
+    """The bound recorded at submit when there is one, otherwise the order's
+    own price. A bound is recorded for an unpriced MARKET order (the fresh
+    quote, audit F2) and for a STOP_LIMIT order (the higher of its stop and
+    limit prices), whose own ``price`` is only the stop."""
+    return entry.notional_price if entry.notional_price is not None else entry.price
 
 
 def compute_limits_state(

@@ -67,6 +67,10 @@ class TimeInForce(StrEnum):
     IOC = "IOC"
     FOK = "FOK"
     GTD = "GTD"
+    """Until ``expiration`` (MQL5 ``ORDER_TIME_SPECIFIED``)."""
+    GTD_DAY = "GTD_DAY"
+    """Until the end of the day ``expiration`` falls on (MQL5
+    ``ORDER_TIME_SPECIFIED_DAY``)."""
 
 
 class FillingMode(StrEnum):
@@ -372,6 +376,12 @@ class NewOrderIntent:
     stop_loss: Decimal | None = None
     take_profit: Decimal | None = None
     expiration: int | None = None
+    stop_limit_price: Decimal | None = None
+    """STOP_LIMIT only: the price of the limit order placed once ``price``
+    (the stop) trades (MQL5 ``stoplimit``)."""
+    deviation: int | None = None
+    """MARKET only: the largest distance from the requested price, in points,
+    the order may fill at (MQL5 ``deviation``). Exchange execution ignores it."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -381,6 +391,7 @@ class ModifyOrderRequest:
     stop_loss: Decimal | None = None
     take_profit: Decimal | None = None
     expiration: int | None = None
+    stop_limit_price: Decimal | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -440,6 +451,10 @@ class Mt5Order:
     comment: str
     time_in_force: TimeInForce
     filling_mode: FillingMode
+    stop_limit_price: Decimal | None = None
+    position_ticket: int | None = None
+    """The position this order opened, changed or closed (MQL5
+    ``ORDER_POSITION_ID``); ``None`` before it dealt."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -455,6 +470,8 @@ class Mt5Position:
     time_open: int
     magic: int
     comment: str
+    stop_loss: Decimal | None = None
+    take_profit: Decimal | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -472,6 +489,9 @@ class Mt5Deal:
     time_msc: int
     magic: int
     comment: str
+    position_ticket: int | None = None
+    """The position the deal opened, changed or closed (MQL5
+    ``DEAL_POSITION_ID``)."""
 
 
 __all__ = [

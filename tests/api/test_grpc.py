@@ -572,3 +572,50 @@ class TestCalculatorsAndTickKinds:
         assert trades.kind == pb.TICK_KIND_TRADE
         assert [t.bid for t in trades.ticks] == ["100"]
         assert sorted(t.bid for t in every.ticks) == ["100", "102"]
+
+
+class TestOrderTypesAndFilters:
+    async def test_a_stop_limit_order_carries_its_limit_price(self) -> None:
+        state, _fake = build_test_app_state()
+        request = pb.OrderRequest(
+            client_order_id="sl-1",
+            symbol=WINZ25,
+            side=pb.ORDER_SIDE_BUY,
+            type=pb.ORDER_TYPE_STOP_LIMIT,
+            volume="1",
+            time_in_force=pb.TIME_IN_FORCE_DAY,
+            price="120",
+            stop_limit_price="125",
+        )
+        async with serve_grpc(state) as channel:
+            response = await pb_grpc.TradingStub(channel).SubmitOrder(request)
+
+        assert response.order.state == pb.ORDER_STATE_ACKNOWLEDGED
+        assert response.order.stop_limit_price == "125"
+
+    async def test_a_field_that_does_not_fit_the_type_is_named(self) -> None:
+        state, fake = build_test_app_state()
+        quote(fake)
+        request = order_request()
+        request.stop_limit_price = "125"
+        async with serve_grpc(state) as channel:
+            with pytest.raises(grpc.aio.AioRpcError) as failed:
+                await pb_grpc.TradingStub(channel).SubmitOrder(request)
+
+        problem = problem_of(failed.value)
+        assert failed.value.code() is grpc.StatusCode.INVALID_ARGUMENT
+        assert [(e.field, e.detail) for e in problem.errors] == [
+            ("stop_limit_price", "is allowed only on a STOP_LIMIT order")
+        ]
+
+    async def test_positions_carry_their_ticket_and_filter_by_symbol(self) -> None:
+        state, fake = build_test_app_state()
+        quote(fake)
+        async with serve_grpc(state) as channel:
+            stub = pb_grpc.TradingStub(channel)
+            submitted = await stub.SubmitOrder(order_request())
+            mine = await stub.ListPositions(pb.ListPositionsRequest(symbol=WINZ25))
+            other = await stub.ListPositions(pb.ListPositionsRequest(symbol="PETR4"))
+
+        assert [p.ticket for p in mine.positions] == [submitted.order.ticket]
+        assert list(other.positions) == []

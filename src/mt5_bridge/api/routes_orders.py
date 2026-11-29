@@ -27,11 +27,13 @@ from mt5_bridge.api.schemas import (
     ReplaceOrderResponse,
     SubmitOrderRequest,
 )
+from mt5_bridge.core.history_filter import history_filter
 from mt5_bridge.core.kill_switch import KillSwitchAction
 from mt5_bridge.core.order_journal import JournalEntry
 from mt5_bridge.core.order_service import ReplaceOrderSpec, select_filling_mode
+from mt5_bridge.core.order_shape import InvalidOrderShape, order_shape_faults
 from mt5_bridge.core.worker import CommandPriority
-from mt5_bridge.mt5.models import NewOrderIntent
+from mt5_bridge.mt5.models import Mt5Position, NewOrderIntent
 
 router = APIRouter(prefix="/v1", tags=["orders"])
 
@@ -50,6 +52,25 @@ def _entry_to_response(entry: JournalEntry) -> OrderResponse:
         mt5_retcode=entry.mt5_retcode,
         mt5_last_error=entry.mt5_last_error,
         reason=entry.reason,
+        stop_limit_price=entry.stop_limit_price,
+    )
+
+
+def position_response(position: Mt5Position) -> PositionResponse:
+    return PositionResponse(
+        ticket=position.ticket,
+        symbol=position.symbol,
+        side=position.side,
+        volume=position.volume,
+        price_open=position.price_open,
+        price_current=position.price_current,
+        stop_loss=position.stop_loss,
+        take_profit=position.take_profit,
+        swap=position.swap,
+        profit=position.profit,
+        time_open=position.time_open,
+        magic=position.magic,
+        comment=position.comment,
     )
 
 
@@ -58,9 +79,13 @@ def _payload_hash(body: BaseModel) -> str:
 
 
 @router.get("/orders", response_model=list[OrderResponse])
-async def list_open_orders(*, request: Request) -> list[OrderResponse]:
+async def list_open_orders(*, request: Request, symbol: str | None = None) -> list[OrderResponse]:
     state = get_state(request)
-    return [_entry_to_response(e) for e in state.journal.list_open_no_transaction()]
+    return [
+        _entry_to_response(e)
+        for e in state.journal.list_open_no_transaction()
+        if symbol is None or e.symbol == symbol
+    ]
 
 
 @router.get("/orders/{client_order_id}", response_model=OrderResponse)
@@ -77,19 +102,10 @@ async def get_order(
 
 
 @router.get("/positions", response_model=list[PositionResponse])
-async def positions(*, request: Request) -> list[PositionResponse]:
+async def positions(*, request: Request, symbol: str | None = None) -> list[PositionResponse]:
     state = get_state(request)
     raw = await run_on_worker(state.worker, CommandPriority.MARKET_POLL, lambda c: c.positions())
-    return [
-        PositionResponse(
-            symbol=p.symbol,
-            side=p.side,
-            volume=p.volume,
-            price_open=p.price_open,
-            price_current=p.price_current,
-        )
-        for p in raw
-    ]
+    return [position_response(p) for p in raw if symbol is None or p.symbol == symbol]
 
 
 @router.get("/history/orders", response_model=list[HistoryOrderResponse])
@@ -98,6 +114,8 @@ async def history_orders(
     request: Request,
     from_epoch: int,
     to_epoch: int,
+    symbol: str | None = None,
+    position_ticket: int | None = None,
 ) -> list[HistoryOrderResponse]:
     state = get_state(request)
     raw = await run_on_worker(
@@ -116,8 +134,9 @@ async def history_orders(
             price_open=o.price_open,
             time_setup=o.time_setup,
             time_in_force=o.time_in_force,
+            position_ticket=o.position_ticket,
         )
-        for o in raw
+        for o in history_filter(raw, symbol=symbol, position_ticket=position_ticket)
     ]
 
 
@@ -127,6 +146,8 @@ async def history_deals(
     request: Request,
     from_epoch: int,
     to_epoch: int,
+    symbol: str | None = None,
+    position_ticket: int | None = None,
 ) -> list[DealResponse]:
     state = get_state(request)
     raw = await run_on_worker(
@@ -138,8 +159,10 @@ async def history_deals(
         DealResponse(
             ticket=d.ticket,
             order_ticket=d.order_ticket,
+            position_ticket=d.position_ticket,
             symbol=d.symbol,
             side=d.side,
+            entry=d.entry,
             volume=d.volume,
             price=d.price,
             commission=d.commission,
@@ -147,7 +170,7 @@ async def history_deals(
             profit=d.profit,
             time_msc=d.time_msc,
         )
-        for d in raw
+        for d in history_filter(raw, symbol=symbol, position_ticket=position_ticket)
     ]
 
 
@@ -158,6 +181,15 @@ async def check_order(
     request: Request,
 ) -> OrderCheckResponse:
     state = get_state(request)
+    faults = order_shape_faults(
+        order_type=body.type,
+        time_in_force=body.time_in_force,
+        expiration=body.expiration,
+        stop_limit_price=body.stop_limit_price,
+        deviation=body.deviation,
+    )
+    if faults:
+        raise InvalidOrderShape(faults)
     symbol_info = await run_on_worker(
         state.worker, CommandPriority.ORDER, lambda c: c.symbol_info(body.symbol)
     )
@@ -181,6 +213,8 @@ async def check_order(
         expiration=body.expiration,
         magic=state.settings.magic,
         comment="check",
+        stop_limit_price=body.stop_limit_price,
+        deviation=body.deviation,
     )
     result = await run_on_worker(
         state.worker, CommandPriority.ORDER, lambda c: c.order_check(intent)
@@ -215,6 +249,8 @@ async def submit_order(
         stop_loss=body.stop_loss,
         take_profit=body.take_profit,
         expiration=body.expiration,
+        stop_limit_price=body.stop_limit_price,
+        deviation=body.deviation,
     )
     response.status_code = 200 if result.replayed else 201
     state.audit.record(
@@ -260,6 +296,7 @@ async def amend_order(
         stop_loss=body.stop_loss,
         take_profit=body.take_profit,
         expiration=body.expiration,
+        stop_limit_price=body.stop_limit_price,
     )
     state.audit.record(
         now=state.clock.now_utc(),
@@ -295,6 +332,8 @@ async def replace_order(
             stop_loss=body.stop_loss,
             take_profit=body.take_profit,
             expiration=body.expiration,
+            stop_limit_price=body.stop_limit_price,
+            deviation=body.deviation,
         ),
     )
     state.audit.record(

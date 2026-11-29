@@ -105,9 +105,13 @@ CREATE TABLE IF NOT EXISTS daily_loss_baseline (
 # Columns added after a table first shipped: (table, column, declaration).
 # The audit trail gained the request's peer address with the OCSF mapping
 # (docs/ocsf.md): API Activity requires a source endpoint.
+# ``_SCHEMA`` keeps each table as it first shipped; a new column is declared
+# only here, so a fresh file and an upgraded one end with the same columns.
 _ADDED_COLUMNS = (
     ("audit_log", "src_host", "TEXT"),
     ("audit_log", "src_port", "INTEGER"),
+    # The limit price of a STOP_LIMIT order, which also bounds its exposure.
+    ("order_journal", "stop_limit_price", "TEXT"),
 )
 
 

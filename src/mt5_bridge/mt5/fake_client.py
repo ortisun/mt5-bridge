@@ -287,8 +287,7 @@ class FakeMt5Client:
             )
             self._orders[ticket] = order
             self._closed_at[ticket] = now
-            deal_ticket = self._record_deal(order, fill_price, intent.volume)
-            self._apply_position(order, fill_price, intent.volume)
+            deal_ticket = self._fill(order, fill_price, intent.volume)
             return OrderSendResult(
                 retcode=Mt5RetCode.DONE,
                 order=ticket,
@@ -315,6 +314,7 @@ class FakeMt5Client:
             comment=intent.comment,
             time_in_force=intent.time_in_force,
             filling_mode=intent.filling_mode,
+            stop_limit_price=intent.stop_limit_price,
         )
         self._orders[ticket] = order
         return OrderSendResult(
@@ -340,6 +340,11 @@ class FakeMt5Client:
             )
         updated = dataclasses.replace(
             order,
+            stop_limit_price=(
+                request.stop_limit_price
+                if request.stop_limit_price is not None
+                else order.stop_limit_price
+            ),
             price_open=request.price if request.price is not None else order.price_open,
             stop_loss=request.stop_loss if request.stop_loss is not None else order.stop_loss,
             take_profit=(
@@ -515,8 +520,7 @@ class FakeMt5Client:
             volume_current=order.volume_current - filled_volume,
         )
         self._orders[ticket] = updated
-        self._record_deal(updated, fill_price, filled_volume)
-        self._apply_position(updated, fill_price, filled_volume)
+        self._fill(updated, fill_price, filled_volume)
 
     def force_fill(self, ticket: int, price: Decimal | None = None) -> None:
         """Fill a resting order out of band, modeling a concurrent fill that
@@ -527,8 +531,7 @@ class FakeMt5Client:
         self._orders[ticket] = filled
         now = self._clock.now_ms() // 1000
         self._closed_at[ticket] = now
-        self._record_deal(filled, fill_price, order.volume_current)
-        self._apply_position(filled, fill_price, order.volume_current)
+        self._fill(filled, fill_price, order.volume_current)
 
     def queue_order_send_result(self, outcome: _OrderOutcome) -> None:
         self._queued_order_send.append(outcome)
@@ -580,18 +583,55 @@ class FakeMt5Client:
             return Mt5RetCode.INVALID, "time in force not supported for this symbol"
         if intent.order_type is not OrderType.MARKET and intent.price is None:
             return Mt5RetCode.INVALID_PRICE, "price is required for non-market orders"
+        if intent.order_type is OrderType.STOP_LIMIT and intent.stop_limit_price is None:
+            return Mt5RetCode.INVALID_PRICE, "stoplimit is required for a stop-limit order"
         if intent.order_type is OrderType.MARKET:
             return Mt5RetCode.DONE, "ok"
         return Mt5RetCode.PLACED, "ok"
 
-    def _record_deal(self, order: Mt5Order, price: Decimal, volume: Decimal) -> int:
+    def _fill(self, order: Mt5Order, price: Decimal, volume: Decimal) -> int:
+        """Book one deal of ``order`` and apply it to the position. The order
+        and the deal both name the position, as the terminal's
+        ``position_id`` does."""
+        entry, position_ticket = self._deal_entry(order, volume)
+        deal_ticket = self._record_deal(order, price, volume, entry, position_ticket)
+        self._apply_position(order, price, volume)
+        current = self._orders.get(order.ticket)
+        if current is not None and current.position_ticket is None:
+            self._orders[order.ticket] = dataclasses.replace(
+                current, position_ticket=position_ticket
+            )
+        return deal_ticket
+
+    def _deal_entry(self, order: Mt5Order, volume: Decimal) -> tuple[DealEntry, int]:
+        """IN opens or adds, OUT reduces or closes, INOUT reverses a netting
+        position; a netting position keeps the ticket of the order that
+        opened it."""
+        existing = self._positions.get(order.symbol)
+        if existing is None:
+            return DealEntry.IN, order.ticket
+        if existing.side is order.side:
+            return DealEntry.IN, existing.ticket
+        if volume <= existing.volume:
+            return DealEntry.OUT, existing.ticket
+        return DealEntry.INOUT, existing.ticket
+
+    def _record_deal(
+        self,
+        order: Mt5Order,
+        price: Decimal,
+        volume: Decimal,
+        entry: DealEntry,
+        position_ticket: int,
+    ) -> int:
         deal_ticket = next(self._next_deal)
         self._deals[deal_ticket] = Mt5Deal(
             ticket=deal_ticket,
             order_ticket=order.ticket,
             symbol=order.symbol,
             side=order.side,
-            entry=DealEntry.IN,
+            entry=entry,
+            position_ticket=position_ticket,
             volume=volume,
             price=price,
             commission=Decimal(0),
@@ -622,6 +662,8 @@ class FakeMt5Client:
                 time_open=order.time_setup,
                 magic=order.magic,
                 comment=order.comment,
+                stop_loss=order.stop_loss,
+                take_profit=order.take_profit,
             )
             return
 
@@ -634,7 +676,7 @@ class FakeMt5Client:
         # side does not blend the average price across the sign crossing.
         new_side = OrderSide.BUY if new_signed > 0 else OrderSide.SELL
         self._positions[order.symbol] = Mt5Position(
-            ticket=order.ticket,
+            ticket=existing.ticket,
             symbol=order.symbol,
             side=new_side,
             volume=abs(new_signed),
@@ -645,4 +687,6 @@ class FakeMt5Client:
             time_open=existing.time_open,
             magic=order.magic,
             comment=order.comment,
+            stop_loss=existing.stop_loss,
+            take_profit=existing.take_profit,
         )

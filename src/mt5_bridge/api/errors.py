@@ -31,6 +31,7 @@ from mt5_bridge.core.order_service import (
     OrderNotFound,
     WorkerUnavailable,
 )
+from mt5_bridge.core.order_shape import InvalidOrderShape
 from mt5_bridge.core.worker import WorkerQueueSaturated, WorkerStopped
 from mt5_bridge.mt5.errors import Mt5ConnectionLost
 
@@ -257,6 +258,7 @@ def install_error_handlers(app: FastAPI) -> None:
     for exception_class, problem_type in _EXCEPTION_PROBLEMS:
         app.add_exception_handler(exception_class, _catalogue_handler(problem_type))
     app.add_exception_handler(ProblemError, _handle_problem_error)
+    app.add_exception_handler(InvalidOrderShape, _handle_invalid_order_shape)
     app.add_exception_handler(StarletteHTTPException, _handle_http_exception)
     app.add_exception_handler(RequestValidationError, _handle_validation_error)
     app.add_exception_handler(Exception, _handle_unexpected_error)
@@ -313,6 +315,21 @@ async def _handle_problem_error(request: Request, exc: Exception) -> JSONRespons
         detail=exc.detail,
         instance=request.url.path,
         errors=exc.errors,
+    )
+
+
+async def _handle_invalid_order_shape(request: Request, exc: Exception) -> JSONResponse:
+    """A field that does not fit the order's type (``core.order_shape``),
+    located in the body like any other validation fault."""
+    if not isinstance(exc, InvalidOrderShape):  # pragma: no cover
+        raise exc
+    return problem_response(
+        VALIDATION_ERROR,
+        detail=str(exc),
+        instance=request.url.path,
+        errors=[
+            {"pointer": f"#/{_escape(fault.field)}", "detail": fault.detail} for fault in exc.faults
+        ],
     )
 
 

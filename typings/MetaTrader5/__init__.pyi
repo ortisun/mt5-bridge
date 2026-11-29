@@ -82,6 +82,8 @@ class TradeOrder(NamedTuple):
     comment: str
     type_time: int
     type_filling: int
+    price_stoplimit: float
+    position_id: int
 
 class TradePosition(NamedTuple):
     ticket: int
@@ -95,6 +97,8 @@ class TradePosition(NamedTuple):
     time: int
     magic: int
     comment: str
+    sl: float
+    tp: float
 
 class TradeDeal(NamedTuple):
     ticket: int
@@ -110,6 +114,7 @@ class TradeDeal(NamedTuple):
     time_msc: int
     magic: int
     comment: str
+    position_id: int
 
 class OrderCheckResult(NamedTuple):
     retcode: int
@@ -217,6 +222,8 @@ ORDER_TYPE_BUY_LIMIT: int
 ORDER_TYPE_SELL_LIMIT: int
 ORDER_TYPE_BUY_STOP: int
 ORDER_TYPE_SELL_STOP: int
+ORDER_TYPE_BUY_STOP_LIMIT: int
+ORDER_TYPE_SELL_STOP_LIMIT: int
 
 # POSITION_TYPE_*/DEAL_TYPE_* are distinct, smaller enums from ORDER_TYPE_*
 # (a position or a deal's *direction* is only ever long or short, though a
@@ -247,6 +254,11 @@ ORDER_FILLING_RETURN: int
 ORDER_TIME_DAY: int
 ORDER_TIME_GTC: int
 ORDER_TIME_SPECIFIED: int
+ORDER_TIME_SPECIFIED_DAY: int
+SYMBOL_EXPIRATION_GTC: int
+SYMBOL_EXPIRATION_DAY: int
+SYMBOL_EXPIRATION_SPECIFIED: int
+SYMBOL_EXPIRATION_SPECIFIED_DAY: int
 
 TRADE_ACTION_DEAL: int
 TRADE_ACTION_PENDING: int

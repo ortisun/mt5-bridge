@@ -110,7 +110,20 @@ enum TimeInForce {
   TIME_IN_FORCE_GTC = 2;
   TIME_IN_FORCE_IOC = 3;
   TIME_IN_FORCE_FOK = 4;
+  // Until `expiration`.
   TIME_IN_FORCE_GTD = 5;
+  // Until the end of the day `expiration` falls on.
+  TIME_IN_FORCE_GTD_DAY = 6;
+}
+
+// IN opens or adds, OUT reduces or closes, INOUT reverses a netting
+// position, OUT_BY closes it against an opposite one.
+enum DealEntry {
+  DEAL_ENTRY_UNSPECIFIED = 0;
+  DEAL_ENTRY_IN = 1;
+  DEAL_ENTRY_OUT = 2;
+  DEAL_ENTRY_INOUT = 3;
+  DEAL_ENTRY_OUT_BY = 4;
 }
 
 enum FillingMode {
@@ -498,9 +511,14 @@ message Order {
   optional int64 mt5_retcode = 10;
   optional string mt5_last_error = 11;
   optional string reason = 12;
+  // STOP_LIMIT only.
+  optional string stop_limit_price = 13;
 }
 
-message ListOpenOrdersRequest {}
+message ListOpenOrdersRequest {
+  // Only the orders of this symbol.
+  optional string symbol = 1;
+}
 
 message ListOrdersResponse {
   repeated Order orders = 1;
@@ -510,7 +528,10 @@ message GetOrderRequest {
   string client_order_id = 1;
 }
 
-message ListPositionsRequest {}
+message ListPositionsRequest {
+  // Only the positions of this symbol.
+  optional string symbol = 1;
+}
 
 message Position {
   string symbol = 1;
@@ -518,6 +539,17 @@ message Position {
   string volume = 3;
   string price_open = 4;
   string price_current = 5;
+  // The terminal's position id: the ticket of the order that opened it.
+  int64 ticket = 6;
+  optional string stop_loss = 7;
+  optional string take_profit = 8;
+  string swap = 9;
+  // The floating profit at price_current, in the account currency.
+  string profit = 10;
+  // Epoch seconds.
+  int64 time_open = 11;
+  int64 magic = 12;
+  string comment = 13;
 }
 
 message ListPositionsResponse {
@@ -528,6 +560,10 @@ message ListPositionsResponse {
 message HistoryRequest {
   int64 from_epoch = 1;
   int64 to_epoch = 2;
+  // Only the records of this symbol.
+  optional string symbol = 3;
+  // Only the records of this position; the date range still applies.
+  optional int64 position_ticket = 4;
 }
 
 // The terminal's record of an order, not the bridge journal's.
@@ -542,6 +578,8 @@ message HistoryOrder {
   // Epoch seconds.
   int64 time_setup = 8;
   TimeInForce time_in_force = 9;
+  // The position the order opened, changed or closed; absent before it dealt.
+  optional int64 position_ticket = 10;
 }
 
 message ListHistoryOrdersResponse {
@@ -560,6 +598,8 @@ message Deal {
   string profit = 9;
   // Epoch milliseconds.
   int64 time_msc = 10;
+  optional int64 position_ticket = 11;
+  DealEntry entry = 12;
 }
 
 message ListHistoryDealsResponse {
@@ -577,8 +617,13 @@ message OrderRequest {
   optional string price = 7;
   optional string stop_loss = 8;
   optional string take_profit = 9;
-  // Epoch seconds, for TIME_IN_FORCE_GTD.
+  // Epoch seconds, for TIME_IN_FORCE_GTD and TIME_IN_FORCE_GTD_DAY.
   optional int64 expiration = 10;
+  // STOP_LIMIT only, and required there: the limit price placed once
+  // `price` (the stop) trades.
+  optional string stop_limit_price = 11;
+  // MARKET only: the largest distance from the requested price, in points.
+  optional int64 deviation = 12;
 }
 
 message OrderCheck {
@@ -602,6 +647,8 @@ message AmendOrderRequest {
   optional string stop_loss = 3;
   optional string take_profit = 4;
   optional int64 expiration = 5;
+  // A STOP_LIMIT order's limit price.
+  optional string stop_limit_price = 6;
 }
 
 message ReplaceOrderRequest {
@@ -619,6 +666,8 @@ message ReplaceOrderRequest {
   optional string stop_loss = 10;
   optional string take_profit = 11;
   optional int64 expiration = 12;
+  optional string stop_limit_price = 13;
+  optional int64 deviation = 14;
 }
 
 message ReplaceOrderResponse {
