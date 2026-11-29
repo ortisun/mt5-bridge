@@ -22,7 +22,7 @@ import re
 from dataclasses import dataclass
 
 from mt5_bridge.mt5.client import Mt5Client
-from mt5_bridge.mt5.models import Bar, Tick, Timeframe
+from mt5_bridge.mt5.models import Bar, Tick, TickKind, Timeframe
 
 # The most bars or ticks one page holds. Not a request parameter: a caller
 # asks for a range, never for a quantity.
@@ -158,6 +158,7 @@ def read_tick_page(
     to_time_msc: int,
     position: TickCursor,
     limit: int = PAGE_SIZE,
+    kind: TickKind = TickKind.TRADE,
 ) -> TickPage:
     """Up to ``limit`` ticks with ``from_time_msc <= time_msc < to_time_msc``,
     oldest first, read from ``position`` (see ``start_tick_page``).
@@ -167,7 +168,7 @@ def read_tick_page(
     """
     # One tick more than the page needs shows whether another page follows.
     requested = position.skip + limit + 1
-    raw = client.copy_ticks(symbol, position.anchor_msc, requested)
+    raw = client.copy_ticks(symbol, position.anchor_msc, requested, kind)
 
     consumed = min(position.skip, len(raw))
     page: list[Tick] = []

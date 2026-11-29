@@ -1,6 +1,7 @@
 """The MarketData service: the gRPC form of ``api.routes_market``."""
 
 from mt5_bridge.api.errors import SYMBOL_NOT_FOUND, ProblemError
+from mt5_bridge.api.estimates import InvalidAmount, estimate_margin, estimate_profit
 from mt5_bridge.api.grpc_api import convert
 from mt5_bridge.api.grpc_api.calls import Service, invalid_value, rpc
 from mt5_bridge.api.grpc_api.generated import mt5_bridge_pb2 as pb
@@ -17,7 +18,7 @@ from mt5_bridge.core.history_paging import (
 )
 from mt5_bridge.core.trading_phase import classify_trading_phase
 from mt5_bridge.core.worker import CommandPriority
-from mt5_bridge.mt5.models import Bar
+from mt5_bridge.mt5.models import Bar, TickKind
 
 
 def _bar(bar: Bar) -> pb.Bar:
@@ -73,6 +74,8 @@ class MarketDataService(Service, pb_grpc.MarketDataServicer):
             build=info.build,
             name=info.name,
             company=info.company,
+            version=info.version,
+            build_date=info.build_date,
         )
 
     @rpc
@@ -201,6 +204,11 @@ class MarketDataService(Service, pb_grpc.MarketDataServicer):
             )
         except InvalidRangeError as error:
             raise invalid_value(error.field, error.detail) from error
+        kind = (
+            TickKind.TRADE
+            if request.kind == pb.TICK_KIND_UNSPECIFIED
+            else convert.TICK_KIND.from_pb(request.kind, field="kind")
+        )
         page = await run_on_worker(
             state.worker,
             CommandPriority.MARKET_POLL,
@@ -210,10 +218,12 @@ class MarketDataService(Service, pb_grpc.MarketDataServicer):
                 from_time_msc=from_time_msc,
                 to_time_msc=to_time_msc,
                 position=position,
+                kind=kind,
             ),
         )
         return pb.ListTicksResponse(
             symbol=symbol,
+            kind=convert.TICK_KIND.to_pb(kind),
             from_time_msc=from_time_msc,
             to_time_msc=to_time_msc,
             next_cursor=None if page.next_cursor is None else page.next_cursor.encode(),
@@ -227,6 +237,7 @@ class MarketDataService(Service, pb_grpc.MarketDataServicer):
         levels = await run_on_worker(
             state.worker, CommandPriority.MARKET_POLL, lambda c: c.order_book(symbol)
         )
+        state.book_subscriptions.touch(symbol, now=state.clock.now_utc())
         return pb.GetBookResponse(
             levels=[
                 pb.BookLevel(
@@ -236,4 +247,55 @@ class MarketDataService(Service, pb_grpc.MarketDataServicer):
                 )
                 for level in levels or ()
             ]
+        )
+
+    @rpc
+    async def GetSymbolMargin(
+        self, request: pb.GetSymbolMarginRequest, context: Context
+    ) -> pb.MarginEstimate:
+        side = convert.ORDER_SIDE.from_pb(request.side, field="side")
+        volume = convert.decimal_from(request.volume, field="volume")
+        price = convert.decimal_from(request.price, field="price")
+        try:
+            estimate = await estimate_margin(
+                self.state, symbol=request.symbol, side=side, volume=volume, price=price
+            )
+        except InvalidAmount as error:
+            raise invalid_value(error.field, error.detail) from error
+        return pb.MarginEstimate(
+            symbol=request.symbol,
+            side=request.side,
+            volume=str(volume),
+            price=str(price),
+            margin=str(estimate.margin),
+            currency=estimate.currency,
+        )
+
+    @rpc
+    async def GetSymbolProfit(
+        self, request: pb.GetSymbolProfitRequest, context: Context
+    ) -> pb.ProfitEstimate:
+        side = convert.ORDER_SIDE.from_pb(request.side, field="side")
+        volume = convert.decimal_from(request.volume, field="volume")
+        price_open = convert.decimal_from(request.price_open, field="price_open")
+        price_close = convert.decimal_from(request.price_close, field="price_close")
+        try:
+            estimate = await estimate_profit(
+                self.state,
+                symbol=request.symbol,
+                side=side,
+                volume=volume,
+                price_open=price_open,
+                price_close=price_close,
+            )
+        except InvalidAmount as error:
+            raise invalid_value(error.field, error.detail) from error
+        return pb.ProfitEstimate(
+            symbol=request.symbol,
+            side=request.side,
+            volume=str(volume),
+            price_open=str(price_open),
+            price_close=str(price_close),
+            profit=str(estimate.profit),
+            currency=estimate.currency,
         )

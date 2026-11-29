@@ -46,8 +46,13 @@ service MarketData {
   // The ticks of a date range, one page at a time: repeat the request with
   // `next_cursor` until the response has none.
   rpc ListTicks(ListTicksRequest) returns (ListTicksResponse);
-  // Empty when the terminal has no depth for the symbol.
+  // Empty when the terminal has no depth for the symbol. The first read
+  // subscribes the terminal to the depth and can be empty while the first
+  // snapshot arrives.
   rpc GetBook(GetBookRequest) returns (GetBookResponse);
+  // The terminal's margin and profit calculators; nothing is sent.
+  rpc GetSymbolMargin(GetSymbolMarginRequest) returns (MarginEstimate);
+  rpc GetSymbolProfit(GetSymbolProfitRequest) returns (ProfitEstimate);
 }
 
 // Orders, positions, history, the kill switch and the dead-man heartbeat.
@@ -277,6 +282,11 @@ message Terminal {
   int64 build = 3;
   string name = 4;
   string company = 5;
+  // The terminal's version number (500 for MetaTrader 5); absent when it
+  // does not say.
+  optional int64 version = 6;
+  // The release date of the build as the terminal reports it.
+  optional string build_date = 7;
 }
 
 message GetAccountRequest {}
@@ -391,6 +401,14 @@ message GetLatestTickResponse {
   optional Tick tick = 1;
 }
 
+// TRADE, the deals; INFO, the changes of the best bid or ask; ALL, both.
+enum TickKind {
+  TICK_KIND_UNSPECIFIED = 0;
+  TICK_KIND_TRADE = 1;
+  TICK_KIND_INFO = 2;
+  TICK_KIND_ALL = 3;
+}
+
 message ListTicksRequest {
   string symbol = 1;
   // Start of the range, inclusive, epoch milliseconds.
@@ -399,6 +417,8 @@ message ListTicksRequest {
   int64 to_time_msc = 3;
   // The `next_cursor` of the previous page; absent for the first page.
   optional string cursor = 4;
+  // Which ticks to read; UNSPECIFIED reads TRADE.
+  TickKind kind = 5;
 }
 
 message ListTicksResponse {
@@ -408,6 +428,7 @@ message ListTicksResponse {
   // Absent when the range has been read to its end.
   optional string next_cursor = 4;
   repeated Tick ticks = 5;
+  TickKind kind = 6;
 }
 
 message GetBookRequest {
@@ -422,6 +443,44 @@ message BookLevel {
 
 message GetBookResponse {
   repeated BookLevel levels = 1;
+}
+
+message GetSymbolMarginRequest {
+  string symbol = 1;
+  OrderSide side = 2;
+  // Lots, greater than zero.
+  string volume = 3;
+  // The price the order would execute at, greater than zero.
+  string price = 4;
+}
+
+message MarginEstimate {
+  string symbol = 1;
+  OrderSide side = 2;
+  string volume = 3;
+  string price = 4;
+  string margin = 5;
+  // The account currency the margin is in.
+  string currency = 6;
+}
+
+message GetSymbolProfitRequest {
+  string symbol = 1;
+  OrderSide side = 2;
+  string volume = 3;
+  string price_open = 4;
+  string price_close = 5;
+}
+
+message ProfitEstimate {
+  string symbol = 1;
+  OrderSide side = 2;
+  string volume = 3;
+  string price_open = 4;
+  string price_close = 5;
+  // Negative for a loss; before commission and swap.
+  string profit = 6;
+  string currency = 7;
 }
 
 // ----------------------------------------------------------------- trading

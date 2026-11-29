@@ -493,3 +493,82 @@ class TestPeerAddress:
                 return peer
 
         assert peer_address(cast("Context", Peer())) == expected
+
+
+class TestCalculatorsAndTickKinds:
+    async def test_the_margin_and_profit_calculators_answer_like_rest(self) -> None:
+        state, _fake = build_test_app_state()
+        async with serve_grpc(state) as channel:
+            stub = pb_grpc.MarketDataStub(channel)
+            margin = await stub.GetSymbolMargin(
+                pb.GetSymbolMarginRequest(
+                    symbol=WINZ25, side=pb.ORDER_SIDE_SELL, volume="2", price="130000"
+                )
+            )
+            profit = await stub.GetSymbolProfit(
+                pb.GetSymbolProfitRequest(
+                    symbol=WINZ25,
+                    side=pb.ORDER_SIDE_BUY,
+                    volume="3",
+                    price_open="130000",
+                    price_close="129990",
+                )
+            )
+
+        assert (margin.margin, margin.currency, margin.side) == (
+            "260000",
+            "BRL",
+            pb.ORDER_SIDE_SELL,
+        )
+        assert Decimal(profit.profit) == Decimal(-6)
+
+    async def test_a_non_positive_price_names_the_field(self) -> None:
+        state, _fake = build_test_app_state()
+        async with serve_grpc(state) as channel:
+            with pytest.raises(grpc.aio.AioRpcError) as failed:
+                await pb_grpc.MarketDataStub(channel).GetSymbolMargin(
+                    pb.GetSymbolMarginRequest(
+                        symbol=WINZ25, side=pb.ORDER_SIDE_BUY, volume="1", price="0"
+                    )
+                )
+
+        problem = problem_of(failed.value)
+        assert failed.value.code() is grpc.StatusCode.INVALID_ARGUMENT
+        assert [(e.field, e.detail) for e in problem.errors] == [
+            ("price", "must be greater than zero")
+        ]
+
+    async def test_an_unknown_symbol_is_not_found(self) -> None:
+        state, _fake = build_test_app_state()
+        async with serve_grpc(state) as channel:
+            with pytest.raises(grpc.aio.AioRpcError) as failed:
+                await pb_grpc.MarketDataStub(channel).GetSymbolProfit(
+                    pb.GetSymbolProfitRequest(
+                        symbol="NOPE",
+                        side=pb.ORDER_SIDE_BUY,
+                        volume="1",
+                        price_open="1",
+                        price_close="2",
+                    )
+                )
+
+        assert failed.value.code() is grpc.StatusCode.NOT_FOUND
+
+    async def test_an_unspecified_tick_kind_reads_trades(self) -> None:
+        state, fake = build_test_app_state()
+        quote(fake)
+        fake.push_quote_tick(WINZ25, bid=Decimal(102), ask=Decimal(103))
+        async with serve_grpc(state) as channel:
+            stub = pb_grpc.MarketDataStub(channel)
+            trades = await stub.ListTicks(
+                pb.ListTicksRequest(symbol=WINZ25, from_time_msc=0, to_time_msc=2**62)
+            )
+            every = await stub.ListTicks(
+                pb.ListTicksRequest(
+                    symbol=WINZ25, from_time_msc=0, to_time_msc=2**62, kind=pb.TICK_KIND_ALL
+                )
+            )
+
+        assert trades.kind == pb.TICK_KIND_TRADE
+        assert [t.bid for t in trades.ticks] == ["100"]
+        assert sorted(t.bid for t in every.ticks) == ["100", "102"]

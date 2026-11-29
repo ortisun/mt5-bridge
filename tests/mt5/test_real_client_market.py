@@ -16,8 +16,10 @@ from typing import Any, NamedTuple
 
 import pytest
 
-from mt5_bridge.mt5.models import TickAggressor, Timeframe
+from mt5_bridge.mt5.models import OrderSide, TickAggressor, TickKind, Timeframe
 
+COPY_TICKS_ALL = 1
+COPY_TICKS_INFO = 3
 COPY_TICKS_TRADE = 2
 TICK_FLAG_BID = 2
 TICK_FLAG_ASK = 4
@@ -43,6 +45,8 @@ class ScriptedMt5(types.ModuleType):
         super().__init__("MetaTrader5")
         self._codes = count(1_000)
         self.COPY_TICKS_TRADE = COPY_TICKS_TRADE
+        self.COPY_TICKS_INFO = COPY_TICKS_INFO
+        self.COPY_TICKS_ALL = COPY_TICKS_ALL
         self.TICK_FLAG_BUY = TICK_FLAG_BUY
         self.TICK_FLAG_SELL = TICK_FLAG_SELL
         self.symbols_calls: list[tuple[Any, ...]] = []
@@ -50,6 +54,11 @@ class ScriptedMt5(types.ModuleType):
         self.ticks: list[dict[str, float]] = []
         self.tick_calls: list[tuple[str, int, int, int]] = []
         self.latest: LatestTick | None = None
+        self.selected: list[str] = []
+        self.margin_calls: list[tuple[int, str, float, float]] = []
+        self.profit_calls: list[tuple[int, str, float, float, float]] = []
+        self.margin: float | None = 1234.5
+        self.profit: float | None = -12.25
 
     def __getattr__(self, name: str) -> int:
         if not name.isupper():
@@ -76,6 +85,47 @@ class ScriptedMt5(types.ModuleType):
 
     def symbol_info_tick(self, symbol: str) -> LatestTick | None:
         return self.latest
+
+    def symbol_select(self, symbol: str, enable: bool = True) -> bool:
+        self.selected.append(symbol)
+        return True
+
+    def order_calc_margin(
+        self, action: int, symbol: str, volume: float, price: float
+    ) -> float | None:
+        self.margin_calls.append((action, symbol, volume, price))
+        return self.margin
+
+    def order_calc_profit(
+        self, action: int, symbol: str, volume: float, price_open: float, price_close: float
+    ) -> float | None:
+        self.profit_calls.append((action, symbol, volume, price_open, price_close))
+        return self.profit
+
+    def account_info(self) -> Any:
+        return types.SimpleNamespace(
+            login=1,
+            balance=0.0,
+            equity=0.0,
+            margin=0.0,
+            margin_free=0.0,
+            currency="BRL",
+            margin_mode=-1,
+            trade_allowed=True,
+            server="Demo",
+            trade_mode=-1,
+        )
+
+    def last_error(self) -> tuple[int, str]:
+        return (-1, "scripted failure")
+
+    def version(self) -> tuple[int, int, str] | None:
+        return (500, 4040, "21 Nov 2026")
+
+    def terminal_info(self) -> Any:
+        return types.SimpleNamespace(
+            connected=True, trade_allowed=True, build=4040, name="MetaTrader 5", company="Broker"
+        )
 
     def shutdown(self) -> None:
         return None
@@ -175,3 +225,79 @@ def test_the_latest_tick_carries_the_side_that_took_liquidity(
 
     assert tick is not None
     assert tick.aggressor is TickAggressor.SELL
+
+
+@pytest.mark.parametrize(
+    ("kind", "flags"),
+    [
+        (TickKind.TRADE, COPY_TICKS_TRADE),
+        (TickKind.INFO, COPY_TICKS_INFO),
+        (TickKind.ALL, COPY_TICKS_ALL),
+    ],
+)
+def test_each_tick_kind_asks_the_terminal_for_its_own_copy_flag(
+    terminal: tuple[ScriptedMt5, Callable[[], Any]], kind: TickKind, flags: int
+) -> None:
+    scripted, make_client = terminal
+
+    make_client().copy_ticks("WINZ26", 5_000, 10, kind)
+
+    assert scripted.tick_calls == [("WINZ26", 5, 10, flags)]
+
+
+def test_reading_the_latest_tick_puts_the_symbol_in_market_watch_once(
+    terminal: tuple[ScriptedMt5, Callable[[], Any]],
+) -> None:
+    scripted, make_client = terminal
+    client = make_client()
+
+    client.symbol_tick("PETR4")
+    client.symbol_tick("PETR4")
+
+    assert scripted.selected == ["PETR4"]
+
+
+def test_the_margin_calculator_answers_in_decimal_and_the_account_currency(
+    terminal: tuple[ScriptedMt5, Callable[[], Any]],
+) -> None:
+    scripted, make_client = terminal
+
+    estimate = make_client().calc_margin(OrderSide.SELL, "WINZ26", Decimal("2"), Decimal("130000"))
+
+    assert (estimate.margin, estimate.currency) == (Decimal("1234.5"), "BRL")
+    assert scripted.margin_calls == [(scripted.ORDER_TYPE_SELL, "WINZ26", 2.0, 130000.0)]
+
+
+def test_the_profit_calculator_keeps_the_sign_of_a_loss(
+    terminal: tuple[ScriptedMt5, Callable[[], Any]],
+) -> None:
+    scripted, make_client = terminal
+
+    estimate = make_client().calc_profit(
+        OrderSide.BUY, "WINZ26", Decimal("1"), Decimal("130000"), Decimal("129995")
+    )
+
+    assert estimate.profit == Decimal("-12.25")
+    assert scripted.profit_calls == [(scripted.ORDER_TYPE_BUY, "WINZ26", 1.0, 130000.0, 129995.0)]
+
+
+def test_a_calculator_the_terminal_cannot_answer_is_a_lost_connection(
+    terminal: tuple[ScriptedMt5, Callable[[], Any]],
+) -> None:
+    from mt5_bridge.mt5.errors import Mt5ConnectionLost
+
+    scripted, make_client = terminal
+    scripted.margin = None
+
+    with pytest.raises(Mt5ConnectionLost, match="order_calc_margin"):
+        make_client().calc_margin(OrderSide.BUY, "WINZ26", Decimal("1"), Decimal("1"))
+
+
+def test_the_terminal_reports_its_version_and_build_date(
+    terminal: tuple[ScriptedMt5, Callable[[], Any]],
+) -> None:
+    _, make_client = terminal
+
+    info = make_client().terminal_info()
+
+    assert (info.version, info.build, info.build_date) == (500, 4040, "21 Nov 2026")

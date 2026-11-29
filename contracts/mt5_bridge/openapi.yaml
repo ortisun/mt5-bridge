@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: mt5-bridge
-  version: "1.1.0"
+  version: "1.2.0"
   description: >
     REST v1 contract for the MT5 bridge (plan §114). The bridge is a thin,
     idempotent gateway between its clients and a Windows MetaTrader5 terminal:
@@ -101,6 +101,67 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "500": { $ref: "#/components/responses/InternalError" }
         "503": { $ref: "#/components/responses/ServiceUnavailable" }
+  /v1/symbols/{symbol}/margin:
+    get:
+      operationId: getSymbolMargin
+      summary: The margin one order would need (order_calc_margin); nothing is sent.
+      description: >
+        The terminal's own margin calculation for one order of the given
+        side, volume and price, in the account currency. Nothing is sent
+        and no margin is reserved; the answer is what the terminal computes
+        now and can differ from what an order sent later needs.
+      parameters:
+        - { $ref: "#/components/parameters/Symbol" }
+        - { $ref: "#/components/parameters/Side" }
+        - { $ref: "#/components/parameters/Volume" }
+        - name: price
+          in: query
+          required: true
+          description: The price the order would execute at; greater than zero.
+          schema: { $ref: "#/components/schemas/Decimal" }
+      responses:
+        "200":
+          description: The margin, with the request it answers.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MarginEstimate" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+  /v1/symbols/{symbol}/profit:
+    get:
+      operationId: getSymbolProfit
+      summary: The profit of one trade between two prices (order_calc_profit).
+      description: >
+        The terminal's own profit calculation for a position of the given
+        side and volume opened at price_open and closed at price_close, in
+        the account currency, before commission and swap. A loss is a
+        negative amount. Nothing is sent.
+      parameters:
+        - { $ref: "#/components/parameters/Symbol" }
+        - { $ref: "#/components/parameters/Side" }
+        - { $ref: "#/components/parameters/Volume" }
+        - name: price_open
+          in: query
+          required: true
+          description: The price the position opens at; greater than zero.
+          schema: { $ref: "#/components/schemas/Decimal" }
+        - name: price_close
+          in: query
+          required: true
+          description: The price the position closes at; greater than zero.
+          schema: { $ref: "#/components/schemas/Decimal" }
+      responses:
+        "200":
+          description: The profit, with the request it answers.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProfitEstimate" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
   /v1/bars:
     get:
       operationId: getBars
@@ -177,16 +238,18 @@ paths:
   /v1/ticks:
     get:
       operationId: getTicks
-      summary: Trade ticks of a date range, one page at a time.
+      summary: Ticks of a date range, one page at a time.
       description: >
-        The trade ticks with from_time_msc <= time_msc < to_time_msc, oldest
-        first, read in pages of at most 1000 ticks. Every tick is a deal;
-        a change of the quote without a deal is not returned. Ticks are asked for by date
+        The ticks of the given kind with from_time_msc <= time_msc <
+        to_time_msc, oldest first, read in pages of at most 1000 ticks. With
+        kind TRADE (the default) every tick is a deal and a change of the
+        quote without a deal is not returned; INFO returns the changes of
+        the best bid or ask; ALL returns both. Ticks are asked for by date
         range, never by quantity. The number of ticks in a period is not
         known before reading them, so there is no page count: send the first
         request without cursor, then repeat it with the next_cursor of each
         answer until next_cursor is null. A page can hold fewer than 1000
-        ticks, or none, and still have a next_cursor. Keep symbol,
+        ticks, or none, and still have a next_cursor. Keep symbol, kind,
         from_time_msc and to_time_msc the same for every page of one range.
       parameters:
         - name: symbol
@@ -208,6 +271,11 @@ paths:
           required: false
           description: The next_cursor of the previous page; omit it for the first page.
           schema: { type: string }
+        - name: kind
+          in: query
+          required: false
+          description: Which ticks to read; TRADE when omitted.
+          schema: { $ref: "#/components/schemas/TickKind" }
       responses:
         "200":
           description: One page of ticks, oldest first.
@@ -221,6 +289,11 @@ paths:
     get:
       operationId: getBook
       summary: Depth, if supplied by the broker.
+      description: >
+        The first read of a symbol subscribes the terminal to its depth and
+        can answer empty while the first snapshot arrives. The subscription
+        lasts while a stream holds the book channel of the symbol, and for
+        MT5_BRIDGE_BOOK_IDLE_SECONDS (60 by default) after the last read.
       parameters:
         - name: symbol
           in: path
@@ -503,6 +576,22 @@ paths:
         "503": { $ref: "#/components/responses/ServiceUnavailable" }
 components:
   parameters:
+    Symbol:
+      name: symbol
+      in: path
+      required: true
+      schema: { type: string }
+    Side:
+      name: side
+      in: query
+      required: true
+      schema: { $ref: "#/components/schemas/OrderSide" }
+    Volume:
+      name: volume
+      in: query
+      required: true
+      description: Lots; greater than zero.
+      schema: { $ref: "#/components/schemas/Decimal" }
     ClientOrderId:
       name: client_order_id
       in: path
@@ -638,6 +727,12 @@ components:
     Timeframe:
       type: string
       enum: [M1, M5, M15, M30, H1, H4, D1, W1, MN1]
+    TickKind:
+      type: string
+      description: >
+        TRADE, the deals (COPY_TICKS_TRADE); INFO, the changes of the best
+        bid or ask (COPY_TICKS_INFO); ALL, both (COPY_TICKS_ALL).
+      enum: [TRADE, INFO, ALL]
     PositionAccounting:
       type: string
       enum: [NETTING, HEDGING]
@@ -686,13 +781,19 @@ components:
         execution_poll_latency_seconds: { type: ["number", "null"] }
     TerminalResponse:
       type: object
-      required: [connected, algo_trading_enabled, build, name, company]
+      required: [connected, algo_trading_enabled, build, name, company, version, build_date]
       properties:
         connected: { type: boolean }
         algo_trading_enabled: { type: boolean }
         build: { type: integer }
         name: { type: string }
         company: { type: string }
+        version:
+          type: ["integer", "null"]
+          description: The terminal's version number (500 for MetaTrader 5); null when it does not say.
+        build_date:
+          type: ["string", "null"]
+          description: The release date of the build as the terminal reports it, e.g. "21 Nov 2026".
     AccountResponse:
       type: object
       required:
@@ -805,9 +906,10 @@ components:
           items: { $ref: "#/components/schemas/Bar" }
     TicksPage:
       type: object
-      required: [symbol, from_time_msc, to_time_msc, next_cursor, ticks]
+      required: [symbol, kind, from_time_msc, to_time_msc, next_cursor, ticks]
       properties:
         symbol: { type: string }
+        kind: { $ref: "#/components/schemas/TickKind" }
         from_time_msc: { type: integer }
         to_time_msc: { type: integer }
         next_cursor:
@@ -818,6 +920,29 @@ components:
         ticks:
           type: array
           items: { $ref: "#/components/schemas/Tick" }
+    MarginEstimate:
+      type: object
+      required: [symbol, side, volume, price, margin, currency]
+      properties:
+        symbol: { type: string }
+        side: { $ref: "#/components/schemas/OrderSide" }
+        volume: { $ref: "#/components/schemas/Decimal" }
+        price: { $ref: "#/components/schemas/Decimal" }
+        margin: { $ref: "#/components/schemas/Decimal" }
+        currency: { type: string, description: The account currency the margin is in. }
+    ProfitEstimate:
+      type: object
+      required: [symbol, side, volume, price_open, price_close, profit, currency]
+      properties:
+        symbol: { type: string }
+        side: { $ref: "#/components/schemas/OrderSide" }
+        volume: { $ref: "#/components/schemas/Decimal" }
+        price_open: { $ref: "#/components/schemas/Decimal" }
+        price_close: { $ref: "#/components/schemas/Decimal" }
+        profit:
+          $ref: "#/components/schemas/Decimal"
+          description: Negative for a loss; before commission and swap.
+        currency: { type: string, description: The account currency the profit is in. }
     BookLevel:
       type: object
       required: [side, price, volume]

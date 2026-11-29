@@ -28,6 +28,7 @@ from starlette.websockets import WebSocketDisconnect
 from mt5_bridge.api.run_on_worker import run_on_worker
 from mt5_bridge.api.telemetry import stream_operation_span
 from mt5_bridge.clock import Clock
+from mt5_bridge.core.book_subscriptions import BookSubscriptions
 from mt5_bridge.core.daily_loss_baseline import TradingDayPolicy
 from mt5_bridge.core.envelope import (
     EXECUTIONS_CHANNEL,
@@ -96,6 +97,27 @@ class ConnectionState:
     account_subscribed: bool = False
     last_account_sent: tuple[str, str, str, str] | None = None
     local_seq: dict[str, int] = field(default_factory=_empty_local_seq)
+    book_subscriptions: BookSubscriptions | None = None
+    """The process-wide registry this connection reports its book symbols
+    to, so the terminal's depth subscription ends once nobody needs it."""
+
+    def subscribe_book(self, symbols: set[str], *, clock: Clock) -> None:
+        added = symbols - self.book_symbols
+        self.book_symbols.update(added)
+        if self.book_subscriptions is not None:
+            for symbol in sorted(added):
+                self.book_subscriptions.acquire(symbol, now=clock.now_utc())
+
+    def unsubscribe_book(self, symbols: set[str], *, clock: Clock) -> None:
+        removed = symbols & self.book_symbols
+        self.book_symbols.difference_update(removed)
+        if self.book_subscriptions is not None:
+            for symbol in sorted(removed):
+                self.book_subscriptions.release(symbol, now=clock.now_utc())
+
+    def close(self, *, clock: Clock) -> None:
+        """The connection ended: give back every book symbol it held."""
+        self.unsubscribe_book(set(self.book_symbols), clock=clock)
 
     def next_local_seq(self, stream_id: str) -> int:
         current = self.local_seq.get(stream_id, 0) + 1
@@ -273,7 +295,7 @@ async def handle_client_message(
             timeframe = Timeframe(message["timeframe"])
             state.bar_symbols.update((symbol, timeframe) for symbol in message.get("symbols", ()))
         elif channel == "book":
-            state.book_symbols.update(message.get("symbols", ()))
+            state.subscribe_book(set(message.get("symbols", ())), clock=clock)
         elif channel == "executions":
             state.executions_subscribed = True
             state.executions_operation = SUBSCRIBE_OPERATION
@@ -291,7 +313,7 @@ async def handle_client_message(
                 (symbol, timeframe) for symbol in message.get("symbols", ())
             )
         elif channel == "book":
-            state.book_symbols.difference_update(message.get("symbols", ()))
+            state.unsubscribe_book(set(message.get("symbols", ())), clock=clock)
         elif channel == "executions":
             state.executions_subscribed = False
         elif channel == "status":
@@ -514,10 +536,43 @@ async def run_stream_connection(
     trading_day_policy: TradingDayPolicy,
     auction_window: timedelta,
     clock: Clock,
+    book_subscriptions: BookSubscriptions | None = None,
     poll_interval: float = DEFAULT_POLL_INTERVAL_SECONDS,
 ) -> None:
     await websocket.accept()
-    state = ConnectionState()
+    state = ConnectionState(book_subscriptions=book_subscriptions)
+    try:
+        await _serve_connection(
+            websocket,
+            state,
+            account_id=account_id,
+            worker=worker,
+            sequence_log=sequence_log,
+            kill_switch=kill_switch,
+            terminal_watchdog_state=terminal_watchdog_state,
+            trading_day_policy=trading_day_policy,
+            auction_window=auction_window,
+            clock=clock,
+            poll_interval=poll_interval,
+        )
+    finally:
+        state.close(clock=clock)
+
+
+async def _serve_connection(
+    websocket: WebSocket,
+    state: ConnectionState,
+    *,
+    account_id: str,
+    worker: BridgeWorker,
+    sequence_log: SequenceLog,
+    kill_switch: KillSwitch,
+    terminal_watchdog_state: TerminalWatchdogState,
+    trading_day_policy: TradingDayPolicy,
+    auction_window: timedelta,
+    clock: Clock,
+    poll_interval: float,
+) -> None:
     client = websocket.client
     peer = StreamPeer(
         account_id=account_id,

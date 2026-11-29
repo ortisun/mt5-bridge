@@ -159,6 +159,19 @@ class Mt5RetCode(IntEnum):
     CONNECTION = 10031
 
 
+class TickKind(StrEnum):
+    """Which ticks a tick-history read returns (MQL5 ``COPY_TICKS_*``).
+
+    ``TRADE`` ticks are deals (``COPY_TICKS_TRADE``), ``INFO`` ticks are
+    changes of the best bid or ask (``COPY_TICKS_INFO``), ``ALL`` is both
+    (``COPY_TICKS_ALL``).
+    """
+
+    TRADE = "TRADE"
+    INFO = "INFO"
+    ALL = "ALL"
+
+
 class Timeframe(StrEnum):
     M1 = "M1"
     M5 = "M5"
@@ -307,6 +320,12 @@ class TerminalInfo:
     build: int
     name: str
     company: str
+    version: int | None = None
+    """The terminal's version number (``MetaTrader5.version()[0]``, 500 for
+    MetaTrader 5); ``None`` when the terminal did not report it."""
+    build_date: str | None = None
+    """The release date of the build, as the terminal reports it
+    (``MetaTrader5.version()[2]``, e.g. ``'21 Nov 2026'``)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -362,6 +381,25 @@ class ModifyOrderRequest:
     stop_loss: Decimal | None = None
     take_profit: Decimal | None = None
     expiration: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class MarginEstimate:
+    """``order_calc_margin``: the margin one hypothetical order would need,
+    in the account currency. Nothing is sent and nothing is reserved."""
+
+    margin: Decimal
+    currency: str
+
+
+@dataclass(frozen=True, slots=True)
+class ProfitEstimate:
+    """``order_calc_profit``: the profit (negative: the loss) of one
+    hypothetical trade from ``price_open`` to ``price_close``, in the account
+    currency, before commission and swap."""
+
+    profit: Decimal
+    currency: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -445,6 +483,7 @@ __all__ = [
     "FillingMode",
     "Mt5Credentials",
     "Mt5Deal",
+    "MarginEstimate",
     "Mt5ErrorInfo",
     "Mt5Order",
     "Mt5OrderState",
@@ -457,10 +496,12 @@ __all__ = [
     "OrderSide",
     "OrderType",
     "PositionAccounting",
+    "ProfitEstimate",
     "SessionWindow",
     "SourceTimeUnit",
     "SymbolInfo",
     "Tick",
+    "TickKind",
     "Timeframe",
     "TimeBasis",
     "TimeInForce",

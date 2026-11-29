@@ -36,6 +36,8 @@ class ScriptedMt5(types.ModuleType):
         super().__init__("MetaTrader5")
         self._codes = count(1_000)
         self.added: list[str] = []
+        self.released: list[str] = []
+        self.selected: list[str] = []
         self.add_accepts = True
         self.snapshots: dict[str, tuple[BookInfo, ...] | None] = {}
         self.BOOK_TYPE_SELL = BOOK_TYPE_SELL
@@ -56,6 +58,15 @@ class ScriptedMt5(types.ModuleType):
 
     def market_book_get(self, symbol: str) -> tuple[BookInfo, ...] | None:
         return self.snapshots.get(symbol)
+
+    def market_book_release(self, symbol: str) -> bool:
+        self.released.append(symbol)
+        return True
+
+    def symbol_select(self, symbol: str, enable: bool = True) -> bool:
+        assert enable
+        self.selected.append(symbol)
+        return True
 
     def shutdown(self) -> None:
         return None
@@ -140,3 +151,41 @@ def test_a_reconnect_subscribes_again(
     client.order_book("PETR4")
 
     assert scripted.added == ["PETR4", "PETR4"]
+
+
+def test_reading_depth_puts_the_symbol_in_market_watch_once(
+    terminal: tuple[ScriptedMt5, Callable[[], Any]],
+) -> None:
+    scripted, make_client = terminal
+    scripted.snapshots["PETR4"] = (BookInfo(BOOK_TYPE_BUY, 28.79, 200, 200.0),)
+    client = make_client()
+
+    client.order_book("PETR4")
+    client.order_book("PETR4")
+
+    assert scripted.selected == ["PETR4"]
+
+
+def test_a_release_ends_the_subscription_and_the_next_read_subscribes_again(
+    terminal: tuple[ScriptedMt5, Callable[[], Any]],
+) -> None:
+    scripted, make_client = terminal
+    scripted.snapshots["PETR4"] = (BookInfo(BOOK_TYPE_BUY, 28.79, 200, 200.0),)
+    client = make_client()
+    client.order_book("PETR4")
+
+    client.release_order_book("PETR4")
+    client.order_book("PETR4")
+
+    assert scripted.released == ["PETR4"]
+    assert scripted.added == ["PETR4", "PETR4"]
+
+
+def test_releasing_a_symbol_never_subscribed_asks_the_terminal_nothing(
+    terminal: tuple[ScriptedMt5, Callable[[], Any]],
+) -> None:
+    scripted, make_client = terminal
+
+    make_client().release_order_book("PETR4")
+
+    assert scripted.released == []

@@ -15,7 +15,7 @@ from mt5_bridge.core.history_paging import (
     start_tick_page,
 )
 from mt5_bridge.mt5.fake_client import FakeMt5Client
-from mt5_bridge.mt5.models import Mt5Credentials, Tick, Timeframe
+from mt5_bridge.mt5.models import Mt5Credentials, Tick, TickKind, Timeframe
 
 from testkit.clock import FixedClock
 from testkit.fixtures import WINZ25, default_account, default_symbols
@@ -29,8 +29,10 @@ DAY = 24 * 60 * MINUTE
 class WholeSecondTerminal(FakeMt5Client):
     """Takes the start of a tick request in whole seconds, as the terminal does."""
 
-    def copy_ticks(self, symbol: str, date_from_msc: int, count: int) -> tuple[Tick, ...]:
-        return super().copy_ticks(symbol, date_from_msc // 1000 * 1000, count)
+    def copy_ticks(
+        self, symbol: str, date_from_msc: int, count: int, kind: TickKind = TickKind.TRADE
+    ) -> tuple[Tick, ...]:
+        return super().copy_ticks(symbol, date_from_msc // 1000 * 1000, count, kind)
 
 
 def connected_client(clock: FixedClock) -> WholeSecondTerminal:

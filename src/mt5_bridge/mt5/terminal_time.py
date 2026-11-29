@@ -20,6 +20,7 @@ can still show what the terminal said rather than what the bridge computed.
 
 import dataclasses
 from datetime import UTC, datetime
+from decimal import Decimal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from mt5_bridge.mt5.client import Mt5Client
@@ -27,6 +28,7 @@ from mt5_bridge.mt5.models import (
     AccountInfo,
     Bar,
     BookLevel,
+    MarginEstimate,
     ModifyOrderRequest,
     Mt5Credentials,
     Mt5Deal,
@@ -36,10 +38,13 @@ from mt5_bridge.mt5.models import (
     NewOrderIntent,
     OrderCheckResult,
     OrderSendResult,
+    OrderSide,
+    ProfitEstimate,
     SymbolInfo,
     TerminalAttachment,
     TerminalInfo,
     Tick,
+    TickKind,
     Timeframe,
 )
 
@@ -147,12 +152,34 @@ class ServerWallClockTerminal:
             for bar in bars
         )
 
-    def copy_ticks(self, symbol: str, date_from_msc: int, count: int) -> tuple[Tick, ...]:
+    def copy_ticks(
+        self, symbol: str, date_from_msc: int, count: int, kind: TickKind = TickKind.TRADE
+    ) -> tuple[Tick, ...]:
         wall_from = self._clock.to_wall_msc(date_from_msc)
-        return tuple(self._tick(tick) for tick in self._inner.copy_ticks(symbol, wall_from, count))
+        return tuple(
+            self._tick(tick) for tick in self._inner.copy_ticks(symbol, wall_from, count, kind)
+        )
 
     def order_book(self, symbol: str) -> tuple[BookLevel, ...] | None:
         return self._inner.order_book(symbol)
+
+    def release_order_book(self, symbol: str) -> None:
+        self._inner.release_order_book(symbol)
+
+    def calc_margin(
+        self, side: OrderSide, symbol: str, volume: Decimal, price: Decimal
+    ) -> MarginEstimate:
+        return self._inner.calc_margin(side, symbol, volume, price)
+
+    def calc_profit(
+        self,
+        side: OrderSide,
+        symbol: str,
+        volume: Decimal,
+        price_open: Decimal,
+        price_close: Decimal,
+    ) -> ProfitEstimate:
+        return self._inner.calc_profit(side, symbol, volume, price_open, price_close)
 
     def orders(self) -> tuple[Mt5Order, ...]:
         return tuple(self._order(order) for order in self._inner.orders())

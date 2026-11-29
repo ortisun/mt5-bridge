@@ -59,6 +59,7 @@ KILL_SWITCH_ACTION = EnumCodec(KillSwitchAction, pb.KillSwitchAction, "KILL_SWIT
 KILL_SWITCH_STATE = EnumCodec(KillSwitchState, pb.KillSwitchState, "KILL_SWITCH_STATE_")
 TIMEFRAME = EnumCodec(models.Timeframe, pb.Timeframe, "TIMEFRAME_")
 BOOK_SIDE = EnumCodec(models.BookSide, pb.BookSide, "BOOK_SIDE_")
+TICK_KIND = EnumCodec(models.TickKind, pb.TickKind, "TICK_KIND_")
 TICK_AGGRESSOR = EnumCodec(models.TickAggressor, pb.TickAggressor, "TICK_AGGRESSOR_")
 SOURCE_TIME_UNIT = EnumCodec(models.SourceTimeUnit, pb.SourceTimeUnit, "SOURCE_TIME_UNIT_")
 TIME_BASIS = EnumCodec(models.TimeBasis, pb.TimeBasis, "TIME_BASIS_")

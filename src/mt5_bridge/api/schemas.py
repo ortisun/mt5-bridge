@@ -17,6 +17,7 @@ from mt5_bridge.mt5.models import (
     OrderSide,
     OrderType,
     PositionAccounting,
+    TickKind,
     TimeInForce,
     TradingPhase,
 )
@@ -65,6 +66,8 @@ class TerminalResponse(ApiModel):
     build: int
     name: str
     company: str
+    version: int | None
+    build_date: str | None
 
 
 class AccountResponse(ApiModel):
@@ -93,6 +96,25 @@ class SymbolDetail(SymbolSummary):
     filling_modes: list[FillingMode]
     time_in_force_modes: list[TimeInForce]
     trading_phase: TradingPhase
+
+
+class MarginEstimateResponse(ApiModel):
+    symbol: str
+    side: OrderSide
+    volume: DecimalStr
+    price: DecimalStr
+    margin: DecimalStr
+    currency: str
+
+
+class ProfitEstimateResponse(ApiModel):
+    symbol: str
+    side: OrderSide
+    volume: DecimalStr
+    price_open: DecimalStr
+    price_close: DecimalStr
+    profit: DecimalStr
+    currency: str
 
 
 class BarResponse(ApiModel):
@@ -129,6 +151,7 @@ class BarsPageResponse(ApiModel):
 
 class TicksPageResponse(ApiModel):
     symbol: str
+    kind: TickKind
     from_time_msc: int
     to_time_msc: int
     next_cursor: str | None

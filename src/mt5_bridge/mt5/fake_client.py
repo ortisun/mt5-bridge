@@ -21,6 +21,7 @@ from mt5_bridge.mt5.models import (
     Bar,
     BookLevel,
     DealEntry,
+    MarginEstimate,
     ModifyOrderRequest,
     Mt5Credentials,
     Mt5Deal,
@@ -34,11 +35,13 @@ from mt5_bridge.mt5.models import (
     OrderSendResult,
     OrderSide,
     OrderType,
+    ProfitEstimate,
     SymbolInfo,
     TerminalAttachment,
     TerminalInfo,
     Tick,
     TickAggressor,
+    TickKind,
     Timeframe,
 )
 
@@ -72,6 +75,10 @@ class FakeMt5Client:
         self._tick_history: dict[str, list[Tick]] = {}
         self._bars: dict[tuple[str, Timeframe], list[Bar]] = {}
         self._book: dict[str, tuple[BookLevel, ...] | None] = {}
+        self.book_subscriptions: set[str] = set()
+        """Symbols whose depth is subscribed, as ``market_book_add`` would
+        leave them: read by tests that check a release happened."""
+        self._quote_ticks: dict[str, list[Tick]] = {}
 
         self._orders: dict[int, Mt5Order] = {}
         self._closed_at: dict[int, int] = {}
@@ -148,15 +155,56 @@ class FakeMt5Client:
             if date_from_epoch <= bar.time < date_to_epoch
         )
 
-    def copy_ticks(self, symbol: str, date_from_msc: int, count: int) -> tuple[Tick, ...]:
+    def copy_ticks(
+        self, symbol: str, date_from_msc: int, count: int, kind: TickKind = TickKind.TRADE
+    ) -> tuple[Tick, ...]:
+        """``set_tick`` records trade ticks, ``push_quote_tick`` quote-only
+        ones; ``ALL`` merges both in time order (trade first on a tie)."""
         self._ensure_connected()
-        history = self._tick_history.get(symbol, [])
+        trades = self._tick_history.get(symbol, []) if kind is not TickKind.INFO else []
+        quotes = self._quote_ticks.get(symbol, []) if kind is not TickKind.TRADE else []
+        history = sorted([*trades, *quotes], key=lambda tick: tick.time_msc)
         matching = [tick for tick in history if tick.time_msc >= date_from_msc]
         return tuple(matching[:count])
 
     def order_book(self, symbol: str) -> tuple[BookLevel, ...] | None:
         self._ensure_connected()
+        self.book_subscriptions.add(symbol)
         return self._book.get(symbol)
+
+    def release_order_book(self, symbol: str) -> None:
+        self._ensure_connected()
+        self.book_subscriptions.discard(symbol)
+
+    def calc_margin(
+        self, side: OrderSide, symbol: str, volume: Decimal, price: Decimal
+    ) -> MarginEstimate:
+        """Simplified (ADR-025): the full notional, ``volume * contract_size *
+        price``, for either side; no leverage or exchange margin table."""
+        del side
+        self._ensure_connected()
+        info = self._require_symbol(symbol)
+        return MarginEstimate(
+            margin=volume * info.contract_size * price, currency=self._account.currency
+        )
+
+    def calc_profit(
+        self,
+        side: OrderSide,
+        symbol: str,
+        volume: Decimal,
+        price_open: Decimal,
+        price_close: Decimal,
+    ) -> ProfitEstimate:
+        """Tick arithmetic, as MetaTrader computes futures profit: the price
+        move in ticks times ``tick_value`` per lot."""
+        self._ensure_connected()
+        info = self._require_symbol(symbol)
+        move = price_close - price_open if side is OrderSide.BUY else price_open - price_close
+        return ProfitEstimate(
+            profit=move / info.tick_size * info.tick_value * volume,
+            currency=self._account.currency,
+        )
 
     def orders(self) -> tuple[Mt5Order, ...]:
         self._ensure_connected()
@@ -399,6 +447,21 @@ class FakeMt5Client:
         self._ticks[symbol] = tick
         self._tick_history.setdefault(symbol, []).append(tick)
 
+    def push_quote_tick(self, symbol: str, *, bid: Decimal, ask: Decimal) -> None:
+        """Record a change of the best bid or ask without a deal: a tick
+        ``copy_ticks`` returns for ``INFO`` and ``ALL``, never for ``TRADE``."""
+        last = self._ticks.get(symbol)
+        tick = Tick(
+            symbol=symbol,
+            time_msc=self._clock.now_ms(),
+            bid=bid,
+            ask=ask,
+            last=last.last if last is not None else Decimal(0),
+            volume=Decimal(0),
+        )
+        self._ticks[symbol] = tick
+        self._quote_ticks.setdefault(symbol, []).append(tick)
+
     def set_book(self, symbol: str, levels: tuple[BookLevel, ...] | None) -> None:
         self._book[symbol] = levels
 
@@ -480,6 +543,16 @@ class FakeMt5Client:
     def _ensure_connected(self) -> None:
         if not self._connected:
             raise Mt5ConnectionLost("terminal is not connected")
+
+    def _require_symbol(self, symbol: str) -> SymbolInfo:
+        """The terminal answers ``None`` for an unknown symbol, which the real
+        client reports as ``Mt5ConnectionLost`` with the terminal's error; a
+        caller checks ``symbol_info`` first to tell the two apart."""
+        info = self._symbols.get(symbol)
+        if info is None:
+            self._last_error = Mt5ErrorInfo(code=-1, description="unknown symbol")
+            raise Mt5ConnectionLost(f"unknown symbol {symbol!r}")
+        return info
 
     @staticmethod
     def _pop_queued(queue: deque[_OrderOutcome]) -> OrderSendResult:

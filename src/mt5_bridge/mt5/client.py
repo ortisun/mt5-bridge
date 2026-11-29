@@ -10,12 +10,14 @@ touch an untyped request dict; ``real_client.py`` is the one place that
 builds MT5's native request shape from these typed intents.
 """
 
+from decimal import Decimal
 from typing import Protocol
 
 from mt5_bridge.mt5.models import (
     AccountInfo,
     Bar,
     BookLevel,
+    MarginEstimate,
     ModifyOrderRequest,
     Mt5Credentials,
     Mt5Deal,
@@ -25,10 +27,13 @@ from mt5_bridge.mt5.models import (
     NewOrderIntent,
     OrderCheckResult,
     OrderSendResult,
+    OrderSide,
+    ProfitEstimate,
     SymbolInfo,
     TerminalAttachment,
     TerminalInfo,
     Tick,
+    TickKind,
     Timeframe,
 )
 
@@ -82,14 +87,42 @@ class Mt5Client(Protocol):
         (``core/history_paging.py``)."""
         ...
 
-    def copy_ticks(self, symbol: str, date_from_msc: int, count: int) -> tuple[Tick, ...]:
-        """Up to ``count`` ticks from ``date_from_msc`` on, oldest first. The
-        terminal takes the start in whole seconds: with a ``date_from_msc``
-        that is not a whole second, ticks of that second before it may be
-        returned too."""
+    def copy_ticks(
+        self, symbol: str, date_from_msc: int, count: int, kind: TickKind = TickKind.TRADE
+    ) -> tuple[Tick, ...]:
+        """Up to ``count`` ticks of ``kind`` from ``date_from_msc`` on, oldest
+        first. The terminal takes the start in whole seconds: with a
+        ``date_from_msc`` that is not a whole second, ticks of that second
+        before it may be returned too."""
         ...
 
-    def order_book(self, symbol: str) -> tuple[BookLevel, ...] | None: ...
+    def order_book(self, symbol: str) -> tuple[BookLevel, ...] | None:
+        """The depth of ``symbol``. The first read subscribes the terminal to
+        it (``market_book_add``); the subscription lasts until
+        ``release_order_book``."""
+        ...
+
+    def release_order_book(self, symbol: str) -> None:
+        """End the depth subscription of ``symbol`` (``market_book_release``).
+        Releasing a symbol that is not subscribed does nothing."""
+        ...
+
+    def calc_margin(
+        self, side: OrderSide, symbol: str, volume: Decimal, price: Decimal
+    ) -> MarginEstimate:
+        """``order_calc_margin``: the margin one order would need. Sends nothing."""
+        ...
+
+    def calc_profit(
+        self,
+        side: OrderSide,
+        symbol: str,
+        volume: Decimal,
+        price_open: Decimal,
+        price_close: Decimal,
+    ) -> ProfitEstimate:
+        """``order_calc_profit``: the profit of one trade between two prices."""
+        ...
 
     def orders(self) -> tuple[Mt5Order, ...]: ...
 

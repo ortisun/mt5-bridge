@@ -404,6 +404,26 @@ TICK_AGGRESSOR_SELL: TickAggressor.ValueType  # 2
 TICK_AGGRESSOR_BOTH: TickAggressor.ValueType  # 3
 Global___TickAggressor: _TypeAlias = TickAggressor  # noqa: Y015
 
+class _TickKind:
+    ValueType = _typing.NewType("ValueType", _builtins.int)
+    V: _TypeAlias = ValueType  # noqa: Y015
+
+class _TickKindEnumTypeWrapper(_enum_type_wrapper._EnumTypeWrapper[_TickKind.ValueType], _builtins.type):
+    DESCRIPTOR: _descriptor.EnumDescriptor
+    TICK_KIND_UNSPECIFIED: _TickKind.ValueType  # 0
+    TICK_KIND_TRADE: _TickKind.ValueType  # 1
+    TICK_KIND_INFO: _TickKind.ValueType  # 2
+    TICK_KIND_ALL: _TickKind.ValueType  # 3
+
+class TickKind(_TickKind, metaclass=_TickKindEnumTypeWrapper):
+    """TRADE, the deals; INFO, the changes of the best bid or ask; ALL, both."""
+
+TICK_KIND_UNSPECIFIED: TickKind.ValueType  # 0
+TICK_KIND_TRADE: TickKind.ValueType  # 1
+TICK_KIND_INFO: TickKind.ValueType  # 2
+TICK_KIND_ALL: TickKind.ValueType  # 3
+Global___TickKind: _TypeAlias = TickKind  # noqa: Y015
+
 @_typing.final
 class Problem(_message.Message):
     """------------------------------------------------------------------ errors
@@ -602,11 +622,19 @@ class Terminal(_message.Message):
     BUILD_FIELD_NUMBER: _builtins.int
     NAME_FIELD_NUMBER: _builtins.int
     COMPANY_FIELD_NUMBER: _builtins.int
+    VERSION_FIELD_NUMBER: _builtins.int
+    BUILD_DATE_FIELD_NUMBER: _builtins.int
     connected: _builtins.bool
     algo_trading_enabled: _builtins.bool
     build: _builtins.int
     name: _builtins.str
     company: _builtins.str
+    version: _builtins.int
+    """The terminal's version number (500 for MetaTrader 5); absent when it
+    does not say.
+    """
+    build_date: _builtins.str
+    """The release date of the build as the terminal reports it."""
     def __init__(
         self,
         *,
@@ -615,12 +643,21 @@ class Terminal(_message.Message):
         build: _builtins.int = ...,
         name: _builtins.str = ...,
         company: _builtins.str = ...,
+        version: _builtins.int | None = ...,
+        build_date: _builtins.str | None = ...,
     ) -> None: ...
-    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    _HasFieldArgType: _TypeAlias = _typing.Literal["_build_date", b"_build_date", "_version", b"_version", "build_date", b"build_date", "version", b"version"]  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["algo_trading_enabled", b"algo_trading_enabled", "build", b"build", "company", b"company", "connected", b"connected", "name", b"name"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["_build_date", b"_build_date", "_version", b"_version", "algo_trading_enabled", b"algo_trading_enabled", "build", b"build", "build_date", b"build_date", "company", b"company", "connected", b"connected", "name", b"name", "version", b"version"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
-    def WhichOneof(self, oneof_group: _Never) -> None: ...
+    _WhichOneofReturnType__build_date: _TypeAlias = _typing.Literal["build_date"]  # noqa: Y015
+    _WhichOneofArgType__build_date: _TypeAlias = _typing.Literal["_build_date", b"_build_date"]  # noqa: Y015
+    _WhichOneofReturnType__version: _TypeAlias = _typing.Literal["version"]  # noqa: Y015
+    _WhichOneofArgType__version: _TypeAlias = _typing.Literal["_version", b"_version"]  # noqa: Y015
+    @_typing.overload
+    def WhichOneof(self, oneof_group: _WhichOneofArgType__build_date) -> _WhichOneofReturnType__build_date | None: ...
+    @_typing.overload
+    def WhichOneof(self, oneof_group: _WhichOneofArgType__version) -> _WhichOneofReturnType__version | None: ...
 
 Global___Terminal: _TypeAlias = Terminal  # noqa: Y015
 
@@ -1032,6 +1069,7 @@ class ListTicksRequest(_message.Message):
     FROM_TIME_MSC_FIELD_NUMBER: _builtins.int
     TO_TIME_MSC_FIELD_NUMBER: _builtins.int
     CURSOR_FIELD_NUMBER: _builtins.int
+    KIND_FIELD_NUMBER: _builtins.int
     symbol: _builtins.str
     from_time_msc: _builtins.int
     """Start of the range, inclusive, epoch milliseconds."""
@@ -1039,6 +1077,8 @@ class ListTicksRequest(_message.Message):
     """End of the range, exclusive, epoch milliseconds."""
     cursor: _builtins.str
     """The `next_cursor` of the previous page; absent for the first page."""
+    kind: Global___TickKind.ValueType
+    """Which ticks to read; UNSPECIFIED reads TRADE."""
     def __init__(
         self,
         *,
@@ -1046,10 +1086,11 @@ class ListTicksRequest(_message.Message):
         from_time_msc: _builtins.int = ...,
         to_time_msc: _builtins.int = ...,
         cursor: _builtins.str | None = ...,
+        kind: Global___TickKind.ValueType = ...,
     ) -> None: ...
     _HasFieldArgType: _TypeAlias = _typing.Literal["_cursor", b"_cursor", "cursor", b"cursor"]  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["_cursor", b"_cursor", "cursor", b"cursor", "from_time_msc", b"from_time_msc", "symbol", b"symbol", "to_time_msc", b"to_time_msc"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["_cursor", b"_cursor", "cursor", b"cursor", "from_time_msc", b"from_time_msc", "kind", b"kind", "symbol", b"symbol", "to_time_msc", b"to_time_msc"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
     _WhichOneofReturnType__cursor: _TypeAlias = _typing.Literal["cursor"]  # noqa: Y015
     _WhichOneofArgType__cursor: _TypeAlias = _typing.Literal["_cursor", b"_cursor"]  # noqa: Y015
@@ -1066,11 +1107,13 @@ class ListTicksResponse(_message.Message):
     TO_TIME_MSC_FIELD_NUMBER: _builtins.int
     NEXT_CURSOR_FIELD_NUMBER: _builtins.int
     TICKS_FIELD_NUMBER: _builtins.int
+    KIND_FIELD_NUMBER: _builtins.int
     symbol: _builtins.str
     from_time_msc: _builtins.int
     to_time_msc: _builtins.int
     next_cursor: _builtins.str
     """Absent when the range has been read to its end."""
+    kind: Global___TickKind.ValueType
     @_builtins.property
     def ticks(self) -> _containers.RepeatedCompositeFieldContainer[Global___Tick]: ...
     def __init__(
@@ -1081,10 +1124,11 @@ class ListTicksResponse(_message.Message):
         to_time_msc: _builtins.int = ...,
         next_cursor: _builtins.str | None = ...,
         ticks: _abc.Iterable[Global___Tick] | None = ...,
+        kind: Global___TickKind.ValueType = ...,
     ) -> None: ...
     _HasFieldArgType: _TypeAlias = _typing.Literal["_next_cursor", b"_next_cursor", "next_cursor", b"next_cursor"]  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["_next_cursor", b"_next_cursor", "from_time_msc", b"from_time_msc", "next_cursor", b"next_cursor", "symbol", b"symbol", "ticks", b"ticks", "to_time_msc", b"to_time_msc"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["_next_cursor", b"_next_cursor", "from_time_msc", b"from_time_msc", "kind", b"kind", "next_cursor", b"next_cursor", "symbol", b"symbol", "ticks", b"ticks", "to_time_msc", b"to_time_msc"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
     _WhichOneofReturnType__next_cursor: _TypeAlias = _typing.Literal["next_cursor"]  # noqa: Y015
     _WhichOneofArgType__next_cursor: _TypeAlias = _typing.Literal["_next_cursor", b"_next_cursor"]  # noqa: Y015
@@ -1155,6 +1199,140 @@ class GetBookResponse(_message.Message):
     def WhichOneof(self, oneof_group: _Never) -> None: ...
 
 Global___GetBookResponse: _TypeAlias = GetBookResponse  # noqa: Y015
+
+@_typing.final
+class GetSymbolMarginRequest(_message.Message):
+    DESCRIPTOR: _descriptor.Descriptor
+
+    SYMBOL_FIELD_NUMBER: _builtins.int
+    SIDE_FIELD_NUMBER: _builtins.int
+    VOLUME_FIELD_NUMBER: _builtins.int
+    PRICE_FIELD_NUMBER: _builtins.int
+    symbol: _builtins.str
+    side: Global___OrderSide.ValueType
+    volume: _builtins.str
+    """Lots, greater than zero."""
+    price: _builtins.str
+    """The price the order would execute at, greater than zero."""
+    def __init__(
+        self,
+        *,
+        symbol: _builtins.str = ...,
+        side: Global___OrderSide.ValueType = ...,
+        volume: _builtins.str = ...,
+        price: _builtins.str = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["price", b"price", "side", b"side", "symbol", b"symbol", "volume", b"volume"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___GetSymbolMarginRequest: _TypeAlias = GetSymbolMarginRequest  # noqa: Y015
+
+@_typing.final
+class MarginEstimate(_message.Message):
+    DESCRIPTOR: _descriptor.Descriptor
+
+    SYMBOL_FIELD_NUMBER: _builtins.int
+    SIDE_FIELD_NUMBER: _builtins.int
+    VOLUME_FIELD_NUMBER: _builtins.int
+    PRICE_FIELD_NUMBER: _builtins.int
+    MARGIN_FIELD_NUMBER: _builtins.int
+    CURRENCY_FIELD_NUMBER: _builtins.int
+    symbol: _builtins.str
+    side: Global___OrderSide.ValueType
+    volume: _builtins.str
+    price: _builtins.str
+    margin: _builtins.str
+    currency: _builtins.str
+    """The account currency the margin is in."""
+    def __init__(
+        self,
+        *,
+        symbol: _builtins.str = ...,
+        side: Global___OrderSide.ValueType = ...,
+        volume: _builtins.str = ...,
+        price: _builtins.str = ...,
+        margin: _builtins.str = ...,
+        currency: _builtins.str = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["currency", b"currency", "margin", b"margin", "price", b"price", "side", b"side", "symbol", b"symbol", "volume", b"volume"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___MarginEstimate: _TypeAlias = MarginEstimate  # noqa: Y015
+
+@_typing.final
+class GetSymbolProfitRequest(_message.Message):
+    DESCRIPTOR: _descriptor.Descriptor
+
+    SYMBOL_FIELD_NUMBER: _builtins.int
+    SIDE_FIELD_NUMBER: _builtins.int
+    VOLUME_FIELD_NUMBER: _builtins.int
+    PRICE_OPEN_FIELD_NUMBER: _builtins.int
+    PRICE_CLOSE_FIELD_NUMBER: _builtins.int
+    symbol: _builtins.str
+    side: Global___OrderSide.ValueType
+    volume: _builtins.str
+    price_open: _builtins.str
+    price_close: _builtins.str
+    def __init__(
+        self,
+        *,
+        symbol: _builtins.str = ...,
+        side: Global___OrderSide.ValueType = ...,
+        volume: _builtins.str = ...,
+        price_open: _builtins.str = ...,
+        price_close: _builtins.str = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["price_close", b"price_close", "price_open", b"price_open", "side", b"side", "symbol", b"symbol", "volume", b"volume"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___GetSymbolProfitRequest: _TypeAlias = GetSymbolProfitRequest  # noqa: Y015
+
+@_typing.final
+class ProfitEstimate(_message.Message):
+    DESCRIPTOR: _descriptor.Descriptor
+
+    SYMBOL_FIELD_NUMBER: _builtins.int
+    SIDE_FIELD_NUMBER: _builtins.int
+    VOLUME_FIELD_NUMBER: _builtins.int
+    PRICE_OPEN_FIELD_NUMBER: _builtins.int
+    PRICE_CLOSE_FIELD_NUMBER: _builtins.int
+    PROFIT_FIELD_NUMBER: _builtins.int
+    CURRENCY_FIELD_NUMBER: _builtins.int
+    symbol: _builtins.str
+    side: Global___OrderSide.ValueType
+    volume: _builtins.str
+    price_open: _builtins.str
+    price_close: _builtins.str
+    profit: _builtins.str
+    """Negative for a loss; before commission and swap."""
+    currency: _builtins.str
+    def __init__(
+        self,
+        *,
+        symbol: _builtins.str = ...,
+        side: Global___OrderSide.ValueType = ...,
+        volume: _builtins.str = ...,
+        price_open: _builtins.str = ...,
+        price_close: _builtins.str = ...,
+        profit: _builtins.str = ...,
+        currency: _builtins.str = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["currency", b"currency", "price_close", b"price_close", "price_open", b"price_open", "profit", b"profit", "side", b"side", "symbol", b"symbol", "volume", b"volume"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___ProfitEstimate: _TypeAlias = ProfitEstimate  # noqa: Y015
 
 @_typing.final
 class Order(_message.Message):

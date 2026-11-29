@@ -23,6 +23,7 @@ from mt5_bridge.api.audit import AuditLog
 from mt5_bridge.api.grpc_api.server import GrpcServeOptions
 from mt5_bridge.clock import Clock, SystemClock
 from mt5_bridge.core import ocsf
+from mt5_bridge.core.book_subscriptions import BookSubscriptions
 from mt5_bridge.core.clock_drift import ClockDriftState
 from mt5_bridge.core.daily_loss_baseline import DailyLossBaseline, TradingDayPolicy
 from mt5_bridge.core.database import BridgeDatabase
@@ -412,6 +413,7 @@ def boot(
         auction_participation_supported=settings.auction_participation_supported,
         auction_window=timedelta(seconds=settings.auction_window_seconds),
         terminal_reconnect=terminal_reconnect,
+        book_subscriptions=BookSubscriptions(idle_seconds=settings.book_idle_seconds),
         health=health,
         metrics_registry=observability.registry,
         metrics=metrics,

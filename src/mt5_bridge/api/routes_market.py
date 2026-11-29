@@ -1,20 +1,26 @@
 """GET /v1/health, /terminal, /account, /symbols, /bars, /ticks, /book.
 
 ``/bars`` and ``/ticks`` take a date range, never a quantity, and answer it
-in pages (``core/history_paging.py``).
+in pages (``core/history_paging.py``). ``/symbols/{symbol}/margin`` and
+``/symbols/{symbol}/profit`` are the terminal's own calculators
+(``order_calc_margin``, ``order_calc_profit``): reads that send nothing.
 """
 
 from fastapi import APIRouter, Request
 
 from mt5_bridge.api.app_state import get_state
 from mt5_bridge.api.errors import SYMBOL_NOT_FOUND, VALIDATION_ERROR, ProblemError
+from mt5_bridge.api.estimates import InvalidAmount, estimate_margin, estimate_profit
 from mt5_bridge.api.run_on_worker import run_on_worker
 from mt5_bridge.api.schemas import (
     AccountResponse,
     BarResponse,
     BarsPageResponse,
     BookLevelResponse,
+    DecimalStr,
     HealthResponse,
+    MarginEstimateResponse,
+    ProfitEstimateResponse,
     SymbolDetail,
     SymbolSummary,
     TerminalResponse,
@@ -31,7 +37,7 @@ from mt5_bridge.core.history_paging import (
 )
 from mt5_bridge.core.trading_phase import classify_trading_phase
 from mt5_bridge.core.worker import CommandPriority
-from mt5_bridge.mt5.models import Bar, Tick, Timeframe
+from mt5_bridge.mt5.models import Bar, OrderSide, Tick, TickKind, Timeframe
 
 router = APIRouter(prefix="/v1", tags=["market"])
 
@@ -109,6 +115,8 @@ async def terminal_info(*, request: Request) -> TerminalResponse:
         build=info.build,
         name=info.name,
         company=info.company,
+        version=info.version,
+        build_date=info.build_date,
     )
 
 
@@ -176,6 +184,71 @@ async def symbol_detail(symbol: str, *, request: Request) -> SymbolDetail:
     )
 
 
+def _invalid_amount(error: InvalidAmount) -> ProblemError:
+    return ProblemError(
+        VALIDATION_ERROR,
+        str(error),
+        errors=[{"in": "query", "parameter": error.field, "detail": error.detail}],
+    )
+
+
+@router.get("/symbols/{symbol}/margin", response_model=MarginEstimateResponse)
+async def symbol_margin(
+    symbol: str,
+    *,
+    request: Request,
+    side: OrderSide,
+    volume: DecimalStr,
+    price: DecimalStr,
+) -> MarginEstimateResponse:
+    try:
+        estimate = await estimate_margin(
+            get_state(request), symbol=symbol, side=side, volume=volume, price=price
+        )
+    except InvalidAmount as error:
+        raise _invalid_amount(error) from error
+    return MarginEstimateResponse(
+        symbol=symbol,
+        side=side,
+        volume=volume,
+        price=price,
+        margin=estimate.margin,
+        currency=estimate.currency,
+    )
+
+
+@router.get("/symbols/{symbol}/profit", response_model=ProfitEstimateResponse)
+async def symbol_profit(
+    symbol: str,
+    *,
+    request: Request,
+    side: OrderSide,
+    volume: DecimalStr,
+    price_open: DecimalStr,
+    price_close: DecimalStr,
+) -> ProfitEstimateResponse:
+    try:
+        estimate = await estimate_profit(
+            get_state(request),
+            symbol=symbol,
+            side=side,
+            volume=volume,
+            price_open=price_open,
+            price_close=price_close,
+        )
+    except InvalidAmount as error:
+        raise _invalid_amount(error) from error
+    return ProfitEstimateResponse(
+        symbol=symbol,
+        side=side,
+        volume=volume,
+        price_open=price_open,
+        price_close=price_close,
+        profit=estimate.profit,
+        currency=estimate.currency,
+    )
+
+
 @router.get("/bars", response_model=BarsPageResponse)
 async def bars(
     *,
@@ -230,6 +303,7 @@ async def ticks(
     from_time_msc: int,
     to_time_msc: int,
     cursor: str | None = None,
+    kind: TickKind = TickKind.TRADE,
 ) -> TicksPageResponse:
     state = get_state(request)
     try:
@@ -247,11 +321,13 @@ async def ticks(
             from_time_msc=from_time_msc,
             to_time_msc=to_time_msc,
             position=position,
+            kind=kind,
         ),
     )
     next_cursor = tick_page.next_cursor
     return TicksPageResponse(
         symbol=symbol,
+        kind=kind,
         from_time_msc=from_time_msc,
         to_time_msc=to_time_msc,
         next_cursor=None if next_cursor is None else next_cursor.encode(),
@@ -265,6 +341,9 @@ async def book(symbol: str, *, request: Request) -> list[BookLevelResponse]:
     levels = await run_on_worker(
         state.worker, CommandPriority.MARKET_POLL, lambda c: c.order_book(symbol)
     )
+    # A one-off read keeps the depth subscription for the idle window, so
+    # the next read finds the snapshot this one started (core.book_subscriptions).
+    state.book_subscriptions.touch(symbol, now=state.clock.now_utc())
     if levels is None:
         return []
     return [

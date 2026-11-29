@@ -132,7 +132,7 @@ class StreamingService(Service, pb_grpc.StreamingServicer):
             host=address[0] if address is not None else None,
             port=address[1] if address is not None else None,
         )
-        connection = ConnectionState()
+        connection = ConnectionState(book_subscriptions=state.book_subscriptions)
         outbox = _Outbox()
         # ``None`` marks the end of the client's messages (a half-close).
         inbox: asyncio.Queue[pb.StreamRequest | None] = asyncio.Queue()
@@ -176,6 +176,7 @@ class StreamingService(Service, pb_grpc.StreamingServicer):
                 for event in outbox.drain():
                     yield event
         finally:
+            connection.close(clock=state.clock)
             reader.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await reader

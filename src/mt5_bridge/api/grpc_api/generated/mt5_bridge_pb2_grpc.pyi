@@ -77,7 +77,13 @@ class MarketDataStub:
     `next_cursor` until the response has none.
     """
     GetBook: _grpc.UnaryUnaryMultiCallable[_mt5_bridge_pb2.GetBookRequest, _mt5_bridge_pb2.GetBookResponse]
-    """Empty when the terminal has no depth for the symbol."""
+    """Empty when the terminal has no depth for the symbol. The first read
+    subscribes the terminal to the depth and can be empty while the first
+    snapshot arrives.
+    """
+    GetSymbolMargin: _grpc.UnaryUnaryMultiCallable[_mt5_bridge_pb2.GetSymbolMarginRequest, _mt5_bridge_pb2.MarginEstimate]
+    """The terminal's margin and profit calculators; nothing is sent."""
+    GetSymbolProfit: _grpc.UnaryUnaryMultiCallable[_mt5_bridge_pb2.GetSymbolProfitRequest, _mt5_bridge_pb2.ProfitEstimate]
 
 @_typing.type_check_only
 class MarketDataAsyncStub(MarketDataStub):
@@ -104,7 +110,13 @@ class MarketDataAsyncStub(MarketDataStub):
     `next_cursor` until the response has none.
     """
     GetBook: _aio.UnaryUnaryMultiCallable[_mt5_bridge_pb2.GetBookRequest, _mt5_bridge_pb2.GetBookResponse]  # type: ignore[assignment]
-    """Empty when the terminal has no depth for the symbol."""
+    """Empty when the terminal has no depth for the symbol. The first read
+    subscribes the terminal to the depth and can be empty while the first
+    snapshot arrives.
+    """
+    GetSymbolMargin: _aio.UnaryUnaryMultiCallable[_mt5_bridge_pb2.GetSymbolMarginRequest, _mt5_bridge_pb2.MarginEstimate]  # type: ignore[assignment]
+    """The terminal's margin and profit calculators; nothing is sent."""
+    GetSymbolProfit: _aio.UnaryUnaryMultiCallable[_mt5_bridge_pb2.GetSymbolProfitRequest, _mt5_bridge_pb2.ProfitEstimate]  # type: ignore[assignment]
 
 class MarketDataServicer(metaclass=_abc_1.ABCMeta):
     """---------------------------------------------------------------- services
@@ -182,7 +194,25 @@ class MarketDataServicer(metaclass=_abc_1.ABCMeta):
         request: _mt5_bridge_pb2.GetBookRequest,
         context: _ServicerContext,
     ) -> _typing.Union[_mt5_bridge_pb2.GetBookResponse, _abc.Awaitable[_mt5_bridge_pb2.GetBookResponse]]:
-        """Empty when the terminal has no depth for the symbol."""
+        """Empty when the terminal has no depth for the symbol. The first read
+        subscribes the terminal to the depth and can be empty while the first
+        snapshot arrives.
+        """
+
+    @_abc_1.abstractmethod
+    def GetSymbolMargin(
+        self,
+        request: _mt5_bridge_pb2.GetSymbolMarginRequest,
+        context: _ServicerContext,
+    ) -> _typing.Union[_mt5_bridge_pb2.MarginEstimate, _abc.Awaitable[_mt5_bridge_pb2.MarginEstimate]]:
+        """The terminal's margin and profit calculators; nothing is sent."""
+
+    @_abc_1.abstractmethod
+    def GetSymbolProfit(
+        self,
+        request: _mt5_bridge_pb2.GetSymbolProfitRequest,
+        context: _ServicerContext,
+    ) -> _typing.Union[_mt5_bridge_pb2.ProfitEstimate, _abc.Awaitable[_mt5_bridge_pb2.ProfitEstimate]]: ...
 
 def add_MarketDataServicer_to_server(servicer: MarketDataServicer, server: _typing.Union[_grpc.Server, _aio.Server]) -> None: ...
 

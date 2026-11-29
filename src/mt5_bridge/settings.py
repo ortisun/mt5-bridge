@@ -48,6 +48,8 @@ class BridgeSettings:
     watchdog_poll_interval_seconds: float
     watchdog_backoff_base_seconds: float
     watchdog_backoff_max_seconds: float
+    book_idle_seconds: float = 60.0
+    book_release_interval_seconds: float = 10.0
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> BridgeSettings:
@@ -100,5 +102,9 @@ class BridgeSettings:
             ),
             watchdog_backoff_max_seconds=float(
                 env.get("MT5_BRIDGE_WATCHDOG_BACKOFF_MAX_SECONDS", "60")
+            ),
+            book_idle_seconds=float(env.get("MT5_BRIDGE_BOOK_IDLE_SECONDS", "60")),
+            book_release_interval_seconds=float(
+                env.get("MT5_BRIDGE_BOOK_RELEASE_INTERVAL_SECONDS", "10")
             ),
         )

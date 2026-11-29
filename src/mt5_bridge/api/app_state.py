@@ -14,6 +14,7 @@ from prometheus_client import CollectorRegistry
 
 from mt5_bridge.api.audit import AuditLog
 from mt5_bridge.clock import Clock
+from mt5_bridge.core.book_subscriptions import BookSubscriptions
 from mt5_bridge.core.clock_drift import ClockDriftState
 from mt5_bridge.core.daily_loss_baseline import TradingDayPolicy
 from mt5_bridge.core.dead_man_switch import DeadManSwitch
@@ -69,6 +70,10 @@ class AppState:
     auction_window: timedelta
     health: HealthState = field(default_factory=HealthState)
     terminal_reconnect: TerminalReconnect = _noop_reconnect
+    # Who still needs each symbol's depth (core.book_subscriptions): the
+    # stream channels hold symbols, GET /v1/book touches them, and
+    # api.background.release_idle_books_once releases the rest.
+    book_subscriptions: BookSubscriptions = field(default_factory=BookSubscriptions)
     # Read by api.routes_metrics (GET /v1/metrics); populated by
     # core.metrics.register_state_gauges in main.boot. Defaults to an empty
     # registry so every existing test app stays unaffected.

@@ -85,6 +85,23 @@ resubmit an order believed lost; query `GET /v1/orders/{client_order_id}` by
 its known `client_order_id` instead — resubmission is idempotent by design,
 but a *new* `client_order_id` for the same intent is not the same order.
 
+## Market Watch and depth subscriptions
+
+The terminal streams quotes and depth only for the symbols in its Market
+Watch. The bridge adds a symbol there itself (`symbol_select`) the first
+time it reads that symbol's latest tick or depth in a terminal session, so
+an operator no longer has to add symbols by hand. `trading_allowed` on
+`GET /v1/symbols` comes from the broker's trade mode of the symbol (full,
+long only or short only), not from its presence in Market Watch.
+
+Reading a symbol's depth subscribes the terminal to it (`market_book_add`).
+The subscription ends (`market_book_release`) once no stream holds the
+`book` channel of the symbol and no `GET /v1/book/{symbol}` read it for
+`MT5_BRIDGE_BOOK_IDLE_SECONDS` (default 60). A background loop checks every
+`MT5_BRIDGE_BOOK_RELEASE_INTERVAL_SECONDS` (default 10). The first read
+after a release subscribes again and can answer empty while the first
+snapshot arrives.
+
 ## Trading-phase evidence and auction participation (audit F4b)
 
 `GET /v1/symbols/{symbol}` reports `trading_phase`

@@ -127,6 +127,8 @@ fails when this table and the tools differ.
 | `get_account` | `read` | balance, equity, margin, currency, position accounting |
 | `list_symbols` | `read` | the symbols the terminal offers |
 | `get_symbol` | `read` | one symbol's rules: tick size, volume step and limits, filling modes, trading phase |
+| `get_symbol_margin` | `read` | the margin one order would need, from the terminal's calculator; sends nothing |
+| `get_symbol_profit` | `read` | the profit or loss of a trade between two prices, from the terminal's calculator |
 | `get_bars` | `read` | closed bars of a symbol in a date range, in pages |
 | `get_latest_tick` | `read` | the last tick of a symbol |
 | `get_ticks` | `read` | ticks of a symbol in a date range, by cursor |

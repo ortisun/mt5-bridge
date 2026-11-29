@@ -37,6 +37,7 @@ from mt5_bridge.mt5.models import (
     BookSide,
     DealEntry,
     FillingMode,
+    MarginEstimate,
     ModifyOrderRequest,
     Mt5Credentials,
     Mt5Deal,
@@ -50,11 +51,13 @@ from mt5_bridge.mt5.models import (
     OrderSide,
     OrderType,
     PositionAccounting,
+    ProfitEstimate,
     SymbolInfo,
     TerminalAttachment,
     TerminalInfo,
     Tick,
     TickAggressor,
+    TickKind,
     Timeframe,
     TimeInForce,
 )
@@ -71,6 +74,23 @@ _TIMEFRAME_TO_MT5: dict[Timeframe, int] = {
     Timeframe.W1: MetaTrader5.TIMEFRAME_W1,
     Timeframe.MN1: MetaTrader5.TIMEFRAME_MN1,
 }
+
+_TICK_KIND_TO_MT5: dict[TickKind, int] = {
+    TickKind.TRADE: MetaTrader5.COPY_TICKS_TRADE,
+    TickKind.INFO: MetaTrader5.COPY_TICKS_INFO,
+    TickKind.ALL: MetaTrader5.COPY_TICKS_ALL,
+}
+
+# A symbol is tradable unless the broker disabled it or allows only closing
+# (SYMBOL_TRADE_MODE_*). Membership in Market Watch (``visible``) says nothing
+# about it: the bridge selects a symbol itself before reading its quotes.
+_TRADABLE_SYMBOL_MODES = frozenset(
+    {
+        MetaTrader5.SYMBOL_TRADE_MODE_FULL,
+        MetaTrader5.SYMBOL_TRADE_MODE_LONGONLY,
+        MetaTrader5.SYMBOL_TRADE_MODE_SHORTONLY,
+    }
+)
 
 _ORDER_TYPE_TO_MT5: dict[tuple[OrderSide, OrderType], int] = {
     (OrderSide.BUY, OrderType.MARKET): MetaTrader5.ORDER_TYPE_BUY,
@@ -216,9 +236,26 @@ class RealMt5Client:
         # Symbols whose depth this terminal session is already subscribed
         # to; a fresh initialize() starts a session with none.
         self._book_symbols: set[str] = set()
+        # Symbols this session already put in Market Watch (symbol_select).
+        self._selected_symbols: set[str] = set()
+
+    def _reset_session(self) -> None:
+        self._book_symbols.clear()
+        self._selected_symbols.clear()
+
+    def _select(self, symbol: str) -> None:
+        """Put ``symbol`` in Market Watch once per session: the terminal
+        streams quotes and depth only for the symbols there, so without it
+        ``symbol_info_tick`` and ``market_book_get`` stay empty for a symbol
+        nobody added by hand. A refused selection (an unknown symbol) is
+        retried on the next read and leaves the read itself to answer."""
+        if symbol in self._selected_symbols:
+            return
+        if MetaTrader5.symbol_select(symbol, True):
+            self._selected_symbols.add(symbol)
 
     def connect(self, credentials: Mt5Credentials) -> None:
-        self._book_symbols.clear()
+        self._reset_session()
         ok = MetaTrader5.initialize(
             credentials.path,
             login=credentials.login,
@@ -232,24 +269,29 @@ class RealMt5Client:
     def attach(self, attachment: TerminalAttachment) -> None:
         # No login/password/server: initialize() attaches to the terminal
         # that is already running and logged in in this interactive session.
-        self._book_symbols.clear()
+        self._reset_session()
         ok = MetaTrader5.initialize(attachment.path)
         if not ok:
             code, description = MetaTrader5.last_error()
             raise Mt5ConnectionLost(f"initialize failed: mt5_error=({code}, {description!r})")
 
     def disconnect(self) -> None:
-        self._book_symbols.clear()
+        self._reset_session()
         MetaTrader5.shutdown()
 
     def terminal_info(self) -> TerminalInfo:
         info = _require(MetaTrader5.terminal_info(), "terminal_info")
+        # version() is (version, build, release date); None when the terminal
+        # cannot say, which leaves the two fields unknown, not the call failed.
+        version = MetaTrader5.version()
         return TerminalInfo(
             connected=info.connected,
             algo_trading_enabled=info.trade_allowed,
             build=info.build,
             name=info.name,
             company=info.company,
+            version=None if version is None else int(version[0]),
+            build_date=None if version is None else str(version[2]),
         )
 
     def account_info(self) -> AccountInfo:
@@ -306,11 +348,12 @@ class RealMt5Client:
             # exercised here — unvalidated pending real symbol metadata.
             time_in_force_modes=frozenset({TimeInForce.DAY}),
             is_continuous_series=False,
-            trading_allowed=raw.visible,
+            trading_allowed=raw.trade_mode in _TRADABLE_SYMBOL_MODES,
             sessions=(),
         )
 
     def symbol_tick(self, symbol: str) -> Tick | None:
+        self._select(symbol)
         raw = MetaTrader5.symbol_info_tick(symbol)
         if raw is None:
             return None
@@ -395,13 +438,14 @@ class RealMt5Client:
             return int(tick.time)
         return int(datetime.now(UTC).timestamp())
 
-    def copy_ticks(self, symbol: str, date_from_msc: int, count: int) -> tuple[Tick, ...]:
-        # Trade ticks only (COPY_TICKS_TRADE): every tick of the answer is a
-        # deal, with the best bid and ask of that instant when the terminal
-        # has them. Quote changes without a deal (COPY_TICKS_INFO) are not
-        # read.
+    def copy_ticks(
+        self, symbol: str, date_from_msc: int, count: int, kind: TickKind = TickKind.TRADE
+    ) -> tuple[Tick, ...]:
+        # TRADE (COPY_TICKS_TRADE): every tick is a deal, with the best bid
+        # and ask of that instant when the terminal has them. INFO
+        # (COPY_TICKS_INFO): changes of the best bid or ask. ALL: both.
         raw = MetaTrader5.copy_ticks_from(
-            symbol, date_from_msc // 1000, count, MetaTrader5.COPY_TICKS_TRADE
+            symbol, date_from_msc // 1000, count, _TICK_KIND_TO_MT5[kind]
         )
         if raw is None:
             return ()
@@ -426,6 +470,7 @@ class RealMt5Client:
         # start later) and a subscription whose first snapshot has not
         # arrived yet both mean "no depth right now", never an error.
         if symbol not in self._book_symbols:
+            self._select(symbol)
             if not MetaTrader5.market_book_add(symbol):
                 return None
             self._book_symbols.add(symbol)
@@ -444,6 +489,45 @@ class RealMt5Client:
             )
             or None
         )
+
+    def release_order_book(self, symbol: str) -> None:
+        if symbol not in self._book_symbols:
+            return
+        self._book_symbols.discard(symbol)
+        # A refused release leaves nothing to undo on this side: the session
+        # forgets the symbol either way, and a later read subscribes again.
+        MetaTrader5.market_book_release(symbol)
+
+    def calc_margin(
+        self, side: OrderSide, symbol: str, volume: Decimal, price: Decimal
+    ) -> MarginEstimate:
+        margin = _require(
+            MetaTrader5.order_calc_margin(
+                _ORDER_TYPE_TO_MT5[(side, OrderType.MARKET)], symbol, float(volume), float(price)
+            ),
+            "order_calc_margin",
+        )
+        return MarginEstimate(margin=_dec(margin), currency=self.account_info().currency)
+
+    def calc_profit(
+        self,
+        side: OrderSide,
+        symbol: str,
+        volume: Decimal,
+        price_open: Decimal,
+        price_close: Decimal,
+    ) -> ProfitEstimate:
+        profit = _require(
+            MetaTrader5.order_calc_profit(
+                _ORDER_TYPE_TO_MT5[(side, OrderType.MARKET)],
+                symbol,
+                float(volume),
+                float(price_open),
+                float(price_close),
+            ),
+            "order_calc_profit",
+        )
+        return ProfitEstimate(profit=_dec(profit), currency=self.account_info().currency)
 
     def orders(self) -> tuple[Mt5Order, ...]:
         raw = MetaTrader5.orders_get()
