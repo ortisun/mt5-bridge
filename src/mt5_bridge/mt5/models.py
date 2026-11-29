@@ -59,6 +59,10 @@ class OrderType(StrEnum):
     LIMIT = "LIMIT"
     STOP = "STOP"
     STOP_LIMIT = "STOP_LIMIT"
+    CLOSE_BY = "CLOSE_BY"
+    """Hedging accounts only: closes one position against an opposite one of
+    the same symbol (MQL5 ``TRADE_ACTION_CLOSE_BY``). Never sent through a
+    plain order submission; ``OrderService.close_position_by`` builds it."""
 
 
 class TimeInForce(StrEnum):
@@ -382,6 +386,12 @@ class NewOrderIntent:
     deviation: int | None = None
     """MARKET only: the largest distance from the requested price, in points,
     the order may fill at (MQL5 ``deviation``). Exchange execution ignores it."""
+    position: int | None = None
+    """Hedging accounts: the position this order reduces or closes (MQL5
+    ``position``). ``None`` opens a new position."""
+    position_by: int | None = None
+    """CLOSE_BY only: the opposite position ``position`` is closed against
+    (MQL5 ``position_by``)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -411,6 +421,18 @@ class ProfitEstimate:
 
     profit: Decimal
     currency: str
+
+
+@dataclass(frozen=True, slots=True)
+class ModifyPositionRequest:
+    """MQL5 ``TRADE_ACTION_SLTP``: the protections a position keeps. The
+    terminal replaces both at once, so ``None`` means "no stop loss" (or "no
+    take profit"), never "leave it as it is"."""
+
+    ticket: int
+    symbol: str
+    stop_loss: Decimal | None
+    take_profit: Decimal | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -510,6 +532,7 @@ __all__ = [
     "Mt5Position",
     "Mt5RetCode",
     "ModifyOrderRequest",
+    "ModifyPositionRequest",
     "NewOrderIntent",
     "OrderCheckResult",
     "OrderSendResult",

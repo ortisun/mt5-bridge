@@ -28,6 +28,7 @@ from mt5_bridge.api.errors import (
     VALIDATION_ERROR,
     ProblemError,
     ProblemType,
+    mt5_retcode_of,
     problem_for,
 )
 from mt5_bridge.api.grpc_api.generated import mt5_bridge_pb2 as pb
@@ -47,6 +48,7 @@ class Failure:
     problem_type: ProblemType
     detail: str
     errors: Sequence[Mapping[str, str]] | None = None
+    mt5_retcode: int | None = None
 
     @property
     def status(self) -> grpc.StatusCode:
@@ -78,7 +80,7 @@ def failure_for(error: Exception) -> Failure:
     problem_type = problem_for(error)
     if problem_type is None:
         return Failure(INTERNAL_ERROR, INTERNAL_ERROR_DETAIL)
-    return Failure(problem_type, str(error))
+    return Failure(problem_type, str(error), mt5_retcode=mt5_retcode_of(error))
 
 
 def problem_message(failure: Failure, *, instance: str) -> pb.Problem:
@@ -93,6 +95,7 @@ def problem_message(failure: Failure, *, instance: str) -> pb.Problem:
         code=problem_type.code,
         retryable=problem_type.retryable,
         retry_after_seconds=problem_type.retry_after_seconds,
+        mt5_retcode=failure.mt5_retcode,
         errors=[
             pb.InvalidValue(field=error.get("field", ""), detail=error.get("detail", ""))
             for error in failure.errors or ()

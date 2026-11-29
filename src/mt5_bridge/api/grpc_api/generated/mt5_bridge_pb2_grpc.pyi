@@ -17,9 +17,10 @@ Errors: a failed call ends with a gRPC status and the trailing metadata
 entry `mt5-bridge-problem-bin`, a serialized Problem. The problem types
 are the ones of the REST API (docs/errors.md), each with one status:
 
-  NOT_FOUND           symbol-not-found, order-not-found
+  NOT_FOUND           symbol-not-found, order-not-found, position-not-found
   ALREADY_EXISTS      idempotency-conflict
-  FAILED_PRECONDITION order-state-conflict, unsupported-venue-capability
+  FAILED_PRECONDITION order-state-conflict, position-state-conflict,
+                      trade-request-rejected, unsupported-venue-capability
   RESOURCE_EXHAUSTED  payload-too-large
   INVALID_ARGUMENT    validation-error
   INTERNAL            internal-error
@@ -226,6 +227,15 @@ class TradingStub:
     ListOpenOrders: _grpc.UnaryUnaryMultiCallable[_mt5_bridge_pb2.ListOpenOrdersRequest, _mt5_bridge_pb2.ListOrdersResponse]
     GetOrder: _grpc.UnaryUnaryMultiCallable[_mt5_bridge_pb2.GetOrderRequest, _mt5_bridge_pb2.Order]
     ListPositions: _grpc.UnaryUnaryMultiCallable[_mt5_bridge_pb2.ListPositionsRequest, _mt5_bridge_pb2.ListPositionsResponse]
+    GetPosition: _grpc.UnaryUnaryMultiCallable[_mt5_bridge_pb2.GetPositionRequest, _mt5_bridge_pb2.Position]
+    AmendPosition: _grpc.UnaryUnaryMultiCallable[_mt5_bridge_pb2.AmendPositionRequest, _mt5_bridge_pb2.Position]
+    """Sets a position's protections. Allowed in every kill-switch state; a
+    refusal is FAILED_PRECONDITION trade-request-rejected with mt5_retcode.
+    """
+    ClosePositionBy: _grpc.UnaryUnaryMultiCallable[_mt5_bridge_pb2.ClosePositionByRequest, _mt5_bridge_pb2.SubmitOrderResponse]
+    """Hedging accounts: closes a position against an opposite one, journaled
+    as a CLOSE_BY order and idempotent on client_order_id like SubmitOrder.
+    """
     ListHistoryOrders: _grpc.UnaryUnaryMultiCallable[_mt5_bridge_pb2.HistoryRequest, _mt5_bridge_pb2.ListHistoryOrdersResponse]
     ListHistoryDeals: _grpc.UnaryUnaryMultiCallable[_mt5_bridge_pb2.HistoryRequest, _mt5_bridge_pb2.ListHistoryDealsResponse]
     Heartbeat: _grpc.UnaryUnaryMultiCallable[_mt5_bridge_pb2.HeartbeatRequest, _mt5_bridge_pb2.HeartbeatResponse]
@@ -251,6 +261,15 @@ class TradingAsyncStub(TradingStub):
     ListOpenOrders: _aio.UnaryUnaryMultiCallable[_mt5_bridge_pb2.ListOpenOrdersRequest, _mt5_bridge_pb2.ListOrdersResponse]  # type: ignore[assignment]
     GetOrder: _aio.UnaryUnaryMultiCallable[_mt5_bridge_pb2.GetOrderRequest, _mt5_bridge_pb2.Order]  # type: ignore[assignment]
     ListPositions: _aio.UnaryUnaryMultiCallable[_mt5_bridge_pb2.ListPositionsRequest, _mt5_bridge_pb2.ListPositionsResponse]  # type: ignore[assignment]
+    GetPosition: _aio.UnaryUnaryMultiCallable[_mt5_bridge_pb2.GetPositionRequest, _mt5_bridge_pb2.Position]  # type: ignore[assignment]
+    AmendPosition: _aio.UnaryUnaryMultiCallable[_mt5_bridge_pb2.AmendPositionRequest, _mt5_bridge_pb2.Position]  # type: ignore[assignment]
+    """Sets a position's protections. Allowed in every kill-switch state; a
+    refusal is FAILED_PRECONDITION trade-request-rejected with mt5_retcode.
+    """
+    ClosePositionBy: _aio.UnaryUnaryMultiCallable[_mt5_bridge_pb2.ClosePositionByRequest, _mt5_bridge_pb2.SubmitOrderResponse]  # type: ignore[assignment]
+    """Hedging accounts: closes a position against an opposite one, journaled
+    as a CLOSE_BY order and idempotent on client_order_id like SubmitOrder.
+    """
     ListHistoryOrders: _aio.UnaryUnaryMultiCallable[_mt5_bridge_pb2.HistoryRequest, _mt5_bridge_pb2.ListHistoryOrdersResponse]  # type: ignore[assignment]
     ListHistoryDeals: _aio.UnaryUnaryMultiCallable[_mt5_bridge_pb2.HistoryRequest, _mt5_bridge_pb2.ListHistoryDealsResponse]  # type: ignore[assignment]
     Heartbeat: _aio.UnaryUnaryMultiCallable[_mt5_bridge_pb2.HeartbeatRequest, _mt5_bridge_pb2.HeartbeatResponse]  # type: ignore[assignment]
@@ -291,6 +310,33 @@ class TradingServicer(metaclass=_abc_1.ABCMeta):
         request: _mt5_bridge_pb2.ListPositionsRequest,
         context: _ServicerContext,
     ) -> _typing.Union[_mt5_bridge_pb2.ListPositionsResponse, _abc.Awaitable[_mt5_bridge_pb2.ListPositionsResponse]]: ...
+
+    @_abc_1.abstractmethod
+    def GetPosition(
+        self,
+        request: _mt5_bridge_pb2.GetPositionRequest,
+        context: _ServicerContext,
+    ) -> _typing.Union[_mt5_bridge_pb2.Position, _abc.Awaitable[_mt5_bridge_pb2.Position]]: ...
+
+    @_abc_1.abstractmethod
+    def AmendPosition(
+        self,
+        request: _mt5_bridge_pb2.AmendPositionRequest,
+        context: _ServicerContext,
+    ) -> _typing.Union[_mt5_bridge_pb2.Position, _abc.Awaitable[_mt5_bridge_pb2.Position]]:
+        """Sets a position's protections. Allowed in every kill-switch state; a
+        refusal is FAILED_PRECONDITION trade-request-rejected with mt5_retcode.
+        """
+
+    @_abc_1.abstractmethod
+    def ClosePositionBy(
+        self,
+        request: _mt5_bridge_pb2.ClosePositionByRequest,
+        context: _ServicerContext,
+    ) -> _typing.Union[_mt5_bridge_pb2.SubmitOrderResponse, _abc.Awaitable[_mt5_bridge_pb2.SubmitOrderResponse]]:
+        """Hedging accounts: closes a position against an opposite one, journaled
+        as a CLOSE_BY order and idempotent on client_order_id like SubmitOrder.
+        """
 
     @_abc_1.abstractmethod
     def ListHistoryOrders(

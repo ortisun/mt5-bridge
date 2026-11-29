@@ -270,3 +270,80 @@ def test_a_deal_and_an_order_name_their_position(
     assert deal.position_ticket == 3
     assert (order.order_type, order.side) == (OrderType.STOP_LIMIT, OrderSide.SELL)
     assert (order.stop_limit_price, order.position_ticket) == (Decimal(105), None)
+
+
+def test_a_closing_order_on_a_hedging_account_names_its_position(
+    terminal: tuple[ScriptedMt5, Callable[[], Any]],
+) -> None:
+    scripted, make_client = terminal
+
+    make_client().order_send(intent(side=OrderSide.SELL, position=42))
+
+    assert scripted.sent[0]["position"] == 42
+
+
+def test_a_close_by_is_its_own_trade_action_with_both_positions(
+    terminal: tuple[ScriptedMt5, Callable[[], Any]],
+) -> None:
+    scripted, make_client = terminal
+
+    make_client().order_send(
+        intent(side=OrderSide.SELL, order_type=OrderType.CLOSE_BY, position=42, position_by=43)
+    )
+
+    assert scripted.sent[0] == {
+        "action": scripted.TRADE_ACTION_CLOSE_BY,
+        "position": 42,
+        "position_by": 43,
+        "magic": 9,
+        "comment": "t",
+    }
+
+
+def test_protections_are_sent_together_and_none_is_zero(
+    terminal: tuple[ScriptedMt5, Callable[[], Any]],
+) -> None:
+    from mt5_bridge.mt5.models import ModifyPositionRequest
+
+    scripted, make_client = terminal
+
+    make_client().modify_position(
+        ModifyPositionRequest(ticket=42, symbol="WINZ26", stop_loss=Decimal(120), take_profit=None)
+    )
+
+    assert scripted.sent[0] == {
+        "action": scripted.TRADE_ACTION_SLTP,
+        "position": 42,
+        "symbol": "WINZ26",
+        "sl": 120.0,
+        "tp": 0.0,
+    }
+
+
+def test_close_by_orders_are_left_out_of_the_order_lists(
+    terminal: tuple[ScriptedMt5, Callable[[], Any]],
+) -> None:
+    scripted, make_client = terminal
+    scripted.orders = (
+        types.SimpleNamespace(
+            ticket=9,
+            symbol="WINZ26",
+            type=scripted.ORDER_TYPE_CLOSE_BY,
+            state=-1,
+            volume_initial=1.0,
+            volume_current=0.0,
+            price_open=0.0,
+            sl=0.0,
+            tp=0.0,
+            time_setup=1,
+            time_expiration=0,
+            magic=9,
+            comment="",
+            type_time=scripted.ORDER_TIME_DAY,
+            type_filling=-1,
+            price_stoplimit=0.0,
+            position_id=3,
+        ),
+    )
+
+    assert make_client().orders() == ()

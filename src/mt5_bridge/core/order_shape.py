@@ -43,6 +43,10 @@ def order_shape_faults(
     deviation: int | None,
 ) -> tuple[ShapeFault, ...]:
     faults: list[ShapeFault] = []
+    if order_type is OrderType.CLOSE_BY:
+        faults.append(
+            ShapeFault("type", "CLOSE_BY is sent through POST /v1/positions/{ticket}/close-by")
+        )
     if order_type is OrderType.STOP_LIMIT and stop_limit_price is None:
         faults.append(ShapeFault("stop_limit_price", "is required for a STOP_LIMIT order"))
     if order_type is not OrderType.STOP_LIMIT and stop_limit_price is not None:

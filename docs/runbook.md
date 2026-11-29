@@ -102,6 +102,46 @@ The subscription ends (`market_book_release`) once no stream holds the
 after a release subscribes again and can answer empty while the first
 snapshot arrives.
 
+## Hedging accounts
+
+A deployment declares how its account keeps positions with
+`MT5_BRIDGE_POSITION_ACCOUNTING`: `NETTING` (the default; one position per
+symbol, B3 exchange accounts included) or `HEDGING` (one position per
+opening order, so a symbol can hold several, long and short at once). Boot
+refuses an account whose mode differs from the declared one. Hedging was
+added on 2026-11-28 by owner decision; it has run only against the fake
+terminal, not against a real hedging account.
+
+On a hedging account an order opposite to an open position opens a second
+position unless it names the one it closes:
+
+- `POST /v1/orders` with `position_ticket` closes or reduces that position.
+  The order must be on the position's symbol, on the opposite side, for at
+  most its volume, or it is journaled `REJECTED` with the reason. It only
+  lowers exposure, so the open-notional, daily-loss, stale-evidence and
+  fresh-quote rules do not block it (plan §107's reduction policy). The kill
+  switch does: in any state other than `NORMAL` only `FLATTEN` reduces.
+  `position_ticket` works on a netting account too, as the same check.
+- `POST /v1/positions/{ticket}/close-by` closes a position against an
+  opposite one of the same symbol, for the smaller volume, with no market
+  order. It is journaled as an order of type `CLOSE_BY`, idempotent by
+  `client_order_id`, and blocked by the kill switch like any order. A
+  netting account answers `unsupported-venue-capability`. The terminal's own
+  close-by orders are left out of `GET /v1/history/orders`; their `OUT_BY`
+  deals are in `GET /v1/history/deals`.
+- `FLATTEN` sends one closing order per position, each naming its ticket.
+
+`PATCH /v1/positions/{ticket}` sets a position's stop loss and take profit
+on either kind of account (a JSON merge patch: a member left out keeps its
+value, `null` removes it). It is allowed in every kill-switch state, since
+a protection never adds exposure, and it is audited. A refusal by the trade
+server is the problem `trade-request-rejected` with its `mt5_retcode`; after
+a `503` the same request can be repeated.
+
+The stream channel `positions` publishes a position when it opens, when its
+side, volume, open price or protections change, and once more, as `CLOSED`,
+when it is gone.
+
 ## Trading-phase evidence and auction participation (audit F4b)
 
 `GET /v1/symbols/{symbol}` reports `trading_phase`

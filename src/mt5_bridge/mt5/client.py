@@ -19,6 +19,7 @@ from mt5_bridge.mt5.models import (
     BookLevel,
     MarginEstimate,
     ModifyOrderRequest,
+    ModifyPositionRequest,
     Mt5Credentials,
     Mt5Deal,
     Mt5ErrorInfo,
@@ -139,5 +140,9 @@ class Mt5Client(Protocol):
     def modify_order(self, request: ModifyOrderRequest) -> OrderSendResult: ...
 
     def cancel_order(self, ticket: int) -> OrderSendResult: ...
+
+    def modify_position(self, request: ModifyPositionRequest) -> OrderSendResult:
+        """Replace the stop loss and take profit of an open position."""
+        ...
 
     def last_error(self) -> Mt5ErrorInfo: ...

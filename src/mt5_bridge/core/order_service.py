@@ -54,11 +54,14 @@ from mt5_bridge.mt5.errors import Mt5ConnectionLost
 from mt5_bridge.mt5.models import (
     FillingMode,
     ModifyOrderRequest,
+    ModifyPositionRequest,
     Mt5Order,
+    Mt5Position,
     Mt5RetCode,
     NewOrderIntent,
     OrderSide,
     OrderType,
+    PositionAccounting,
     TimeInForce,
 )
 from mt5_bridge.mt5.retcodes import UnrecognizedRetcode
@@ -88,6 +91,41 @@ class NotReconcilable(ValueError):
 
 class OrderNotAmendable(ValueError):
     """Only an ACKNOWLEDGED entry with a ticket can be amended."""
+
+
+class PositionNotFound(Exception):
+    def __init__(self, ticket: int) -> None:
+        super().__init__(f"no open position with ticket {ticket}")
+        self.ticket = ticket
+
+
+class PositionsNotOpposite(ValueError):
+    """A close-by needs two opposite positions of one symbol."""
+
+
+class CloseByUnsupported(Exception):
+    """Close-by exists on hedging accounts only; a netting account holds one
+    position per symbol, which an opposite order already closes."""
+
+
+class TradeRequestRejected(Exception):
+    """The trade server refused a request that has no journal entry of its
+    own (a position's protections): the refusal is the answer, carrying the
+    terminal's retcode."""
+
+    def __init__(self, retcode: int, comment: str) -> None:
+        super().__init__(f"the trade server refused the request: {comment} (retcode {retcode})")
+        self.mt5_retcode = retcode
+
+
+class _Unset:
+    """A field the caller did not send, as opposed to one sent as null."""
+
+    def __repr__(self) -> str:
+        return "UNSET"
+
+
+UNSET = _Unset()
 
 
 class WorkerUnavailable(Exception):
@@ -203,6 +241,7 @@ class OrderService:
         reconciliation_window: timedelta = _DEFAULT_RECONCILIATION_WINDOW,
         quote_max_age_seconds: float = _DEFAULT_QUOTE_MAX_AGE_SECONDS,
         terminal_watchdog_state: TerminalWatchdogState | None = None,
+        position_accounting: PositionAccounting = PositionAccounting.NETTING,
     ) -> None:
         self._db = db
         self._journal = journal
@@ -220,6 +259,9 @@ class OrderService:
         self._reconciliation_window = reconciliation_window
         self._quote_max_age_seconds = quote_max_age_seconds
         self._terminal_watchdog_state = terminal_watchdog_state or TerminalWatchdogState()
+        # Verified at boot (core.supervisor.verify_netting_mode): whether an
+        # order names the position it closes, and whether close-by exists.
+        self._position_accounting = position_accounting
 
     def _drift_within_threshold(self) -> bool:
         return within_threshold(
@@ -291,6 +333,23 @@ class OrderService:
             replayed=False,
         )
 
+    def _reject(self, client_order_id: str, reason: str) -> SubmitResult:
+        return SubmitResult(
+            entry=self._finalize(
+                client_order_id,
+                state=BridgeOrderState.REJECTED,
+                ticket=None,
+                mt5_retcode=None,
+                mt5_last_error=None,
+                reason=reason,
+            ),
+            replayed=False,
+        )
+
+    @property
+    def hedging(self) -> bool:
+        return self._position_accounting is PositionAccounting.HEDGING
+
     async def _lookup_broker_order(self, ticket: int) -> Mt5Order | None:
         now = self._clock.now_utc()
         window_start = int((now - self._reconciliation_window).timestamp())
@@ -337,6 +396,7 @@ class OrderService:
         expiration: int | None = None,
         stop_limit_price: Decimal | None = None,
         deviation: int | None = None,
+        position_ticket: int | None = None,
         emergency_reduction: bool = False,
     ) -> SubmitResult:
         """Times the whole submit attempt (plan §84 submit->ack latency) and
@@ -358,6 +418,7 @@ class OrderService:
             expiration=expiration,
             stop_limit_price=stop_limit_price,
             deviation=deviation,
+            position_ticket=position_ticket,
             emergency_reduction=emergency_reduction,
         )
         self._metrics.record_duration(
@@ -393,6 +454,7 @@ class OrderService:
         expiration: int | None = None,
         stop_limit_price: Decimal | None = None,
         deviation: int | None = None,
+        position_ticket: int | None = None,
         emergency_reduction: bool = False,
     ) -> SubmitResult:
         """``emergency_reduction`` exists for exactly one caller: ``flatten()``'s
@@ -421,6 +483,15 @@ class OrderService:
 
         Raises ``InvalidOrderShape`` before journaling anything when a field
         does not fit the order's type (``core.order_shape``).
+
+        ``position_ticket`` names the position the order closes or reduces.
+        The position is read from the terminal and the order must fit it:
+        same symbol, opposite side, at most its volume. Such an order only
+        lowers exposure, so the exposure, daily-loss, stale-evidence and
+        fresh-quote rules do not block it (plan §107's emergency reduction
+        policy); the kill switch still does, unlike FLATTEN's own orders.
+        On a hedging account the position travels with the order, which
+        would otherwise open a second position.
         """
         faults = order_shape_faults(
             order_type=order_type,
@@ -443,6 +514,7 @@ class OrderService:
             expiration,
             stop_limit_price=stop_limit_price,
             deviation=deviation,
+            position_ticket=position_ticket,
         )
         now = self._clock.now_utc()
         with self._db.transaction() as conn:
@@ -459,6 +531,7 @@ class OrderService:
                 magic=self._magic,
                 now=now,
                 stop_limit_price=stop_limit_price,
+                position_ticket=position_ticket,
             )
         if outcome is ReceiveOutcome.CONFLICT:
             raise IdempotencyConflict(client_order_id)
@@ -524,6 +597,23 @@ class OrderService:
                 replayed=False,
             )
 
+        reduce_only = emergency_reduction
+        if position_ticket is not None:
+            try:
+                open_positions = await self._run(CommandPriority.ORDER, lambda c: c.positions())
+            except _WORKER_UNAVAILABLE as error:
+                return self._reject_worker_unavailable(client_order_id, error)
+            except Mt5ConnectionLost:
+                return self._reject(
+                    client_order_id, "positions unreadable: terminal connection lost"
+                )
+            fault = _closing_fault(
+                open_positions, ticket=position_ticket, symbol=symbol, side=side, volume=volume
+            )
+            if fault is not None:
+                return self._reject(client_order_id, fault)
+            reduce_only = True
+
         if order_type is OrderType.STOP_LIMIT and price is not None and stop_limit_price:
             # The stop only triggers; the order fills at the limit. The higher
             # of the two bounds the exposure either way, and is recorded so a
@@ -552,7 +642,7 @@ class OrderService:
             bound = conservative_notional_price(
                 tick, side=side, now=quote_read_at, max_age_seconds=self._quote_max_age_seconds
             )
-            if bound.price is None and not emergency_reduction:
+            if bound.price is None and not reduce_only:
                 return SubmitResult(
                     entry=self._finalize(
                         client_order_id,
@@ -591,7 +681,7 @@ class OrderService:
             volume=volume,
             estimated_notional=estimated_notional,
             state=self._limits_state_provider(),
-            reduce_only=emergency_reduction,
+            reduce_only=reduce_only,
         )
         if not decision.approved:
             return SubmitResult(
@@ -675,6 +765,7 @@ class OrderService:
             comment=derive_tag(client_order_id),
             stop_limit_price=stop_limit_price,
             deviation=deviation,
+            position=position_ticket if self.hedging else None,
         )
 
         try:
@@ -1221,7 +1312,9 @@ class OrderService:
         try:
             intents = await self._run(
                 CommandPriority.ORDER,
-                lambda c: flatten_positions(c, magic=self._magic, comment=comment),
+                lambda c: flatten_positions(
+                    c, magic=self._magic, comment=comment, hedging=self.hedging
+                ),
             )
         except _WORKER_UNAVAILABLE as error:
             raise WorkerUnavailable(error) from error
@@ -1235,7 +1328,237 @@ class OrderService:
                 order_type=intent.order_type,
                 volume=intent.volume,
                 time_in_force=intent.time_in_force,
+                position_ticket=intent.position,
                 emergency_reduction=True,
             )
             results.append(result)
         return FlattenResult(submitted=tuple(results))
+
+    @traced(
+        "mt5_bridge.position.close_by",
+        capture=("client_order_id", "position_ticket", "opposite_ticket"),
+        prefix="mt5_bridge.position.",
+    )
+    async def close_position_by(
+        self, *, client_order_id: str, position_ticket: int, opposite_ticket: int
+    ) -> SubmitResult:
+        """Close ``position_ticket`` against ``opposite_ticket`` (hedging
+        accounts, MQL5 ``TRADE_ACTION_CLOSE_BY``), journaled as one CLOSE_BY
+        order for the smaller of the two volumes, idempotent by
+        ``client_order_id`` like any order (plan §86).
+
+        The two positions are checked before anything is journaled; a repeat
+        of a recorded request returns the record even when the positions are
+        gone. It only lowers exposure: the LimitsGuard rules that a reduction
+        skips do not apply (plan §107), the kill switch still does.
+        """
+        if not self.hedging:
+            raise CloseByUnsupported("close-by needs a hedging account; this one nets positions")
+        if position_ticket == opposite_ticket:
+            raise InvalidOrderShape((ShapeFault("opposite_ticket", "must name another position"),))
+        payload_hash = _hash_payload(OrderType.CLOSE_BY, position_ticket, opposite_ticket)
+        recorded = self._journal.get_no_transaction(client_order_id)
+        if recorded is not None:
+            if recorded.payload_hash != payload_hash:
+                raise IdempotencyConflict(client_order_id)
+            return SubmitResult(entry=recorded, replayed=True)
+
+        try:
+            open_positions = await self._run(CommandPriority.ORDER, lambda c: c.positions())
+        except _WORKER_UNAVAILABLE as error:
+            raise WorkerUnavailable(error) from error
+        by_ticket = {position.ticket: position for position in open_positions}
+        for ticket in (position_ticket, opposite_ticket):
+            if ticket not in by_ticket:
+                raise PositionNotFound(ticket)
+        first, second = by_ticket[position_ticket], by_ticket[opposite_ticket]
+        if first.symbol != second.symbol or first.side is second.side:
+            raise PositionsNotOpposite(
+                f"positions {position_ticket} and {opposite_ticket} are not opposite "
+                "positions of one symbol"
+            )
+        symbol = first.symbol
+        side = OrderSide.SELL if first.side is OrderSide.BUY else OrderSide.BUY
+        volume = min(first.volume, second.volume)
+
+        with self._db.transaction() as conn:
+            outcome, entry = self._journal.begin_receive(
+                conn,
+                client_order_id=client_order_id,
+                payload_hash=payload_hash,
+                symbol=symbol,
+                side=side,
+                order_type=OrderType.CLOSE_BY,
+                volume=volume,
+                price=None,
+                time_in_force=TimeInForce.DAY,
+                magic=self._magic,
+                now=self._clock.now_utc(),
+                position_ticket=position_ticket,
+                position_by_ticket=opposite_ticket,
+            )
+        if outcome is ReceiveOutcome.CONFLICT:
+            raise IdempotencyConflict(client_order_id)
+        if outcome is ReceiveOutcome.DUPLICATE_SAME_PAYLOAD:
+            return SubmitResult(entry=entry, replayed=True)
+
+        if self._kill_switch.blocks_new_orders():
+            return self._reject(client_order_id, "kill switch engaged")
+        if not self._terminal_watchdog_state.connected:
+            return self._reject(client_order_id, "terminal disconnected")
+        if not self._drift_within_threshold():
+            return self._reject(
+                client_order_id,
+                f"clock drift {self._clock_drift_state.drift_seconds:.3f}s exceeds "
+                f"threshold {self._clock_drift_threshold_seconds:.3f}s",
+            )
+        if self._journal.has_unknown_for_symbol_no_transaction(symbol):
+            return self._reject(
+                client_order_id,
+                f"{symbol} has an unresolved UNKNOWN order; blocked until reconciled",
+            )
+        decision = self._limits_guard.check(
+            symbol=symbol,
+            volume=volume,
+            estimated_notional=Decimal(0),
+            state=self._limits_state_provider(),
+            reduce_only=True,
+        )
+        if not decision.approved:
+            return self._reject(client_order_id, "; ".join(decision.reasons))
+
+        try:
+            symbol_info = await self._run(CommandPriority.ORDER, lambda c: c.symbol_info(symbol))
+        except _WORKER_UNAVAILABLE as error:
+            return self._reject_worker_unavailable(client_order_id, error)
+        filling_mode = (
+            select_filling_mode(symbol_info.filling_modes) if symbol_info is not None else None
+        )
+        intent = NewOrderIntent(
+            symbol=symbol,
+            side=side,
+            order_type=OrderType.CLOSE_BY,
+            volume=volume,
+            time_in_force=TimeInForce.DAY,
+            filling_mode=filling_mode or FillingMode.RETURN,
+            magic=self._magic,
+            comment=derive_tag(client_order_id),
+            position=position_ticket,
+            position_by=opposite_ticket,
+        )
+        try:
+            result = await self._run(CommandPriority.ORDER, lambda c: c.order_send(intent))
+        except UnrecognizedRetcode as error:
+            return SubmitResult(
+                entry=self._finalize(
+                    client_order_id,
+                    state=BridgeOrderState.UNKNOWN,
+                    ticket=None,
+                    mt5_retcode=error.raw,
+                    mt5_last_error=None,
+                    reason=str(error),
+                ),
+                replayed=False,
+            )
+        except Mt5ConnectionLost:
+            return SubmitResult(
+                entry=self._finalize(
+                    client_order_id,
+                    state=BridgeOrderState.UNKNOWN,
+                    ticket=None,
+                    mt5_retcode=None,
+                    mt5_last_error="lost response calling order_send(close_by)",
+                    reason="lost response calling order_send(close_by)",
+                ),
+                replayed=False,
+            )
+        except _WORKER_UNAVAILABLE as error:
+            return self._reject_worker_unavailable(client_order_id, error)
+        return SubmitResult(
+            entry=self._finalize(
+                client_order_id,
+                state=(
+                    BridgeOrderState.FILLED
+                    if result.retcode is Mt5RetCode.DONE
+                    else BridgeOrderState.REJECTED
+                ),
+                ticket=result.order,
+                mt5_retcode=int(result.retcode),
+                mt5_last_error=None,
+                reason=result.comment,
+            ),
+            replayed=False,
+        )
+
+    async def get_position(self, ticket: int) -> Mt5Position:
+        try:
+            open_positions = await self._run(CommandPriority.MARKET_POLL, lambda c: c.positions())
+        except _WORKER_UNAVAILABLE as error:
+            raise WorkerUnavailable(error) from error
+        for position in open_positions:
+            if position.ticket == ticket:
+                return position
+        raise PositionNotFound(ticket)
+
+    @traced("mt5_bridge.position.amend", capture=("ticket",), prefix="mt5_bridge.position.")
+    async def amend_position(
+        self,
+        ticket: int,
+        *,
+        stop_loss: Decimal | None | _Unset = UNSET,
+        take_profit: Decimal | None | _Unset = UNSET,
+    ) -> Mt5Position:
+        """Set the protections of an open position (MQL5 ``TRADE_ACTION_SLTP``).
+
+        ``UNSET`` keeps a protection as it is; ``None`` removes it. The
+        terminal replaces both at once, so the one not being changed is read
+        first and sent back unchanged. Setting the values it already has is
+        answered without a request. Allowed whatever the kill switch says: a
+        protection never adds exposure. A refusal raises
+        ``TradeRequestRejected`` with the terminal's retcode; a lost response
+        raises ``Mt5ConnectionLost``, and repeating the same request is safe,
+        since it states the protections, not a change to them.
+        """
+        position = await self.get_position(ticket)
+        wanted_stop_loss = position.stop_loss if isinstance(stop_loss, _Unset) else stop_loss
+        wanted_take_profit = (
+            position.take_profit if isinstance(take_profit, _Unset) else take_profit
+        )
+        if (wanted_stop_loss, wanted_take_profit) == (position.stop_loss, position.take_profit):
+            return position
+        request = ModifyPositionRequest(
+            ticket=ticket,
+            symbol=position.symbol,
+            stop_loss=wanted_stop_loss,
+            take_profit=wanted_take_profit,
+        )
+        try:
+            result = await self._run(CommandPriority.ORDER, lambda c: c.modify_position(request))
+        except UnrecognizedRetcode as error:
+            raise TradeRequestRejected(error.raw, str(error)) from error
+        except _WORKER_UNAVAILABLE as error:
+            raise WorkerUnavailable(error) from error
+        if result.retcode is not Mt5RetCode.DONE:
+            raise TradeRequestRejected(int(result.retcode), result.comment)
+        return await self.get_position(ticket)
+
+
+def _closing_fault(
+    positions: tuple[Mt5Position, ...],
+    *,
+    ticket: int,
+    symbol: str,
+    side: OrderSide,
+    volume: Decimal,
+) -> str | None:
+    """Why an order cannot close or reduce position ``ticket``, or ``None``."""
+    position = next((p for p in positions if p.ticket == ticket), None)
+    if position is None:
+        return f"position {ticket} is not open"
+    if position.symbol != symbol:
+        return f"position {ticket} is on {position.symbol}, not {symbol}"
+    if position.side is side:
+        return f"position {ticket} is {position.side.value}; an order closing it must be opposite"
+    if volume > position.volume:
+        return f"volume {volume} exceeds the {position.volume} of position {ticket}"
+    return None

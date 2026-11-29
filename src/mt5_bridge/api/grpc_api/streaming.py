@@ -49,6 +49,7 @@ _CHANNEL_NAMES: Mapping[int, str] = {
     pb.CHANNEL_EXECUTIONS: "executions",
     pb.CHANNEL_STATUS: "status",
     pb.CHANNEL_ACCOUNT: "account",
+    pb.CHANNEL_POSITIONS: "positions",
 }
 
 

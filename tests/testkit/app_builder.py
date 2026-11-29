@@ -1,5 +1,6 @@
 """Shared app-building helper for API-layer tests."""
 
+import dataclasses
 from collections.abc import Callable
 from datetime import timedelta
 from decimal import Decimal
@@ -26,7 +27,7 @@ from mt5_bridge.core.terminal_watchdog import TerminalWatchdogState
 from mt5_bridge.core.worker import BridgeWorker
 from mt5_bridge.mt5.client import Mt5Client
 from mt5_bridge.mt5.fake_client import FakeMt5Client
-from mt5_bridge.mt5.models import Mt5Credentials
+from mt5_bridge.mt5.models import Mt5Credentials, PositionAccounting
 from mt5_bridge.settings import BridgeSettings
 
 from testkit.clock import FixedClock
@@ -55,6 +56,7 @@ def build_test_app_state(
     auction_participation_supported: bool = False,
     auction_window_seconds: float = 300,
     terminal_watchdog_state: TerminalWatchdogState | None = None,
+    position_accounting: PositionAccounting = PositionAccounting.NETTING,
 ) -> tuple[AppState, FakeMt5Client]:
     """``terminal_wrapper`` lets a test wire a decorator (e.g.
     ``ServerWallClockTerminal``) between the worker and the fake terminal —
@@ -62,7 +64,7 @@ def build_test_app_state(
     ``push_bar`` on; the worker itself reads through the wrapper."""
     clock = clock or FixedClock(NOW_MS)
     db = BridgeDatabase(":memory:")
-    account = default_account()
+    account = dataclasses.replace(default_account(), position_accounting=position_accounting)
     client = FakeMt5Client(symbols=default_symbols(), account=account, clock=clock)
     client.connect(Mt5Credentials(login=1, password="x", server="Demo"))
     worker_terminal: Mt5Client = client if terminal_wrapper is None else terminal_wrapper(client)
@@ -107,6 +109,7 @@ def build_test_app_state(
         clock_drift_threshold_seconds=2.0,
         metrics=metrics,
         terminal_watchdog_state=watchdog_state,
+        position_accounting=position_accounting,
     )
     settings = BridgeSettings.from_env(
         {
@@ -152,6 +155,7 @@ def build_test_app(
     auction_participation_supported: bool = False,
     auction_window_seconds: float = 300,
     terminal_watchdog_state: TerminalWatchdogState | None = None,
+    position_accounting: PositionAccounting = PositionAccounting.NETTING,
 ) -> tuple[FastAPI, FakeMt5Client, AppState]:
     state, client = build_test_app_state(
         clock=clock,
@@ -162,5 +166,6 @@ def build_test_app(
         auction_participation_supported=auction_participation_supported,
         auction_window_seconds=auction_window_seconds,
         terminal_watchdog_state=terminal_watchdog_state,
+        position_accounting=position_accounting,
     )
     return create_app(state), client, state

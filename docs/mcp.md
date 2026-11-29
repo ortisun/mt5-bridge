@@ -135,7 +135,8 @@ fails when this table and the tools differ.
 | `get_book` | `read` | book depth of a symbol |
 | `list_open_orders` | `read` | the open orders in the bridge's journal |
 | `get_order` | `read` | one order of the journal, by `client_order_id` |
-| `list_positions` | `read` | open positions |
+| `list_positions` | `read` | open positions, each with its `ticket` |
+| `get_position` | `read` | one open position, by `ticket` |
 | `list_history_orders` | `read` | the terminal's order history in a date range |
 | `list_history_deals` | `read` | the terminal's deal history in a date range |
 | `check_order` | `read` | asks the terminal whether an order would be accepted; sends nothing |
@@ -145,6 +146,8 @@ fails when this table and the tools differ.
 | `replace_order` | `trade` | cancels an order and sends its replacement, once per `operation_id` |
 | `activate_kill_switch` | `trade` | stops trading: halt new orders, cancel all, or flatten |
 | `heartbeat` | `trade` | arms and feeds the dead-man switch |
+| `amend_position` | `trade` | sets or removes a position's stop loss and take profit |
+| `close_position_by` | `trade` | closes a position against an opposite one (hedging accounts), once per `client_order_id` |
 | `rearm_kill_switch` | `all` | returns the kill switch to normal |
 | `reconcile_order` | `all` | settles an order stuck in `UNKNOWN` from the terminal's history |
 
@@ -192,7 +195,7 @@ the one before:
 | Value | Tools |
 | --- | --- |
 | `read` | every GET operation and `check_order`: market data, the account, the journal, the history. Nothing reaches the market. |
-| `trade` | adds `submit_order`, `amend_order`, `cancel_order`, `replace_order`, `activate_kill_switch` and `heartbeat` |
+| `trade` | adds `submit_order`, `amend_order`, `cancel_order`, `replace_order`, `amend_position`, `close_position_by`, `activate_kill_switch` and `heartbeat` |
 | `all` (default) | adds the operator's tools, `rearm_kill_switch` and `reconcile_order` |
 
 A tool outside the set is not listed, and a call to it is answered as an

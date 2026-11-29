@@ -1,5 +1,6 @@
 """The Trading service: the gRPC form of ``api.routes_orders``."""
 
+from decimal import Decimal
 from typing import Any
 
 from google.protobuf.message import Message
@@ -11,7 +12,7 @@ from mt5_bridge.api.errors import (
     ProblemError,
 )
 from mt5_bridge.api.grpc_api import convert
-from mt5_bridge.api.grpc_api.calls import Service, record_audit, rpc
+from mt5_bridge.api.grpc_api.calls import Service, invalid_value, record_audit, rpc
 from mt5_bridge.api.grpc_api.generated import mt5_bridge_pb2 as pb
 from mt5_bridge.api.grpc_api.generated import mt5_bridge_pb2_grpc as pb_grpc
 from mt5_bridge.api.grpc_api.telemetry import Context
@@ -22,6 +23,8 @@ from mt5_bridge.core.order_service import ReplaceOrderSpec, select_filling_mode
 from mt5_bridge.core.order_shape import InvalidOrderShape, order_shape_faults
 from mt5_bridge.core.worker import CommandPriority
 from mt5_bridge.mt5.models import NewOrderIntent
+
+_PROTECTIONS = frozenset({"stop_loss", "take_profit"})
 
 
 def _history_filters(request: pb.HistoryRequest) -> dict[str, Any]:
@@ -85,6 +88,40 @@ class TradingService(Service, pb_grpc.TradingServicer):
                 convert.position(p) for p in positions if symbol is None or p.symbol == symbol
             ]
         )
+
+    @rpc
+    async def GetPosition(self, request: pb.GetPositionRequest, context: Context) -> pb.Position:
+        return convert.position(await self.state.order_service.get_position(request.ticket))
+
+    @rpc
+    async def AmendPosition(
+        self, request: pb.AmendPositionRequest, context: Context
+    ) -> pb.Position:
+        changes: dict[str, Decimal | None] = {}
+        for path in request.update_mask.paths:
+            if path not in _PROTECTIONS:
+                raise invalid_value("update_mask", f"{path!r} is not stop_loss or take_profit")
+            value = convert.optional_decimal(request, path)
+            if value is not None and value <= 0:
+                raise invalid_value(path, "must be greater than zero; leave it out to remove it")
+            changes[path] = value
+        position = await self.state.order_service.amend_position(request.ticket, **changes)
+        self._audit(context, "AmendPosition", request, "DONE")
+        return convert.position(position)
+
+    @rpc
+    async def ClosePositionBy(
+        self, request: pb.ClosePositionByRequest, context: Context
+    ) -> pb.SubmitOrderResponse:
+        if not request.client_order_id:
+            raise invalid_value("client_order_id", "must not be empty")
+        result = await self.state.order_service.close_position_by(
+            client_order_id=request.client_order_id,
+            position_ticket=request.ticket,
+            opposite_ticket=request.opposite_ticket,
+        )
+        self._audit(context, "ClosePositionBy", request, result.entry.state.value)
+        return pb.SubmitOrderResponse(order=convert.order(result.entry), replayed=result.replayed)
 
     @rpc
     async def ListHistoryOrders(
@@ -233,6 +270,7 @@ class TradingService(Service, pb_grpc.TradingServicer):
             expiration=convert.optional_int(request, "expiration"),
             stop_limit_price=convert.optional_decimal(request, "stop_limit_price"),
             deviation=convert.optional_int(request, "deviation"),
+            position_ticket=convert.optional_int(request, "position_ticket"),
         )
         self._audit(context, "SubmitOrder", request, result.entry.state.value)
         return pb.SubmitOrderResponse(order=convert.order(result.entry), replayed=result.replayed)

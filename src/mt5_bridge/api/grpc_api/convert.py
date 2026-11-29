@@ -94,6 +94,8 @@ def order(entry: JournalEntry) -> pb.Order:
         mt5_last_error=entry.mt5_last_error,
         reason=entry.reason,
         stop_limit_price=None if entry.stop_limit_price is None else str(entry.stop_limit_price),
+        position_ticket=entry.position_ticket,
+        position_by_ticket=entry.position_by_ticket,
     )
 
 
@@ -219,6 +221,22 @@ def _set_payload(event: pb.StreamEvent, channel: str, payload: Mapping[str, Any]
                     )
                     for level in payload["levels"]
                 ],
+            )
+        )
+    elif channel == "positions":
+        event.position.CopyFrom(
+            pb.PositionPayload(
+                ticket=payload["ticket"],
+                symbol=payload["symbol"],
+                side=ORDER_SIDE.to_pb(models.OrderSide(payload["side"])),
+                volume=payload["volume"],
+                price_open=payload["price_open"],
+                price_current=payload["price_current"],
+                stop_loss=payload["stop_loss"],
+                take_profit=payload["take_profit"],
+                swap=payload["swap"],
+                profit=payload["profit"],
+                state=pb.PositionState.Value(f"POSITION_STATE_{payload['state']}"),
             )
         )
     elif channel == EXECUTIONS_CHANNEL:

@@ -14,9 +14,10 @@
 // entry `mt5-bridge-problem-bin`, a serialized Problem. The problem types
 // are the ones of the REST API (docs/errors.md), each with one status:
 //
-//   NOT_FOUND           symbol-not-found, order-not-found
+//   NOT_FOUND           symbol-not-found, order-not-found, position-not-found
 //   ALREADY_EXISTS      idempotency-conflict
-//   FAILED_PRECONDITION order-state-conflict, unsupported-venue-capability
+//   FAILED_PRECONDITION order-state-conflict, position-state-conflict,
+//                       trade-request-rejected, unsupported-venue-capability
 //   RESOURCE_EXHAUSTED  payload-too-large
 //   INVALID_ARGUMENT    validation-error
 //   INTERNAL            internal-error
@@ -26,6 +27,7 @@ syntax = "proto3";
 
 package mt5_bridge.v1;
 
+import "google/protobuf/field_mask.proto";
 import "google/protobuf/timestamp.proto";
 
 // ---------------------------------------------------------------- services
@@ -60,6 +62,13 @@ service Trading {
   rpc ListOpenOrders(ListOpenOrdersRequest) returns (ListOrdersResponse);
   rpc GetOrder(GetOrderRequest) returns (Order);
   rpc ListPositions(ListPositionsRequest) returns (ListPositionsResponse);
+  rpc GetPosition(GetPositionRequest) returns (Position);
+  // Sets a position's protections. Allowed in every kill-switch state; a
+  // refusal is FAILED_PRECONDITION trade-request-rejected with mt5_retcode.
+  rpc AmendPosition(AmendPositionRequest) returns (Position);
+  // Hedging accounts: closes a position against an opposite one, journaled
+  // as a CLOSE_BY order and idempotent on client_order_id like SubmitOrder.
+  rpc ClosePositionBy(ClosePositionByRequest) returns (SubmitOrderResponse);
   rpc ListHistoryOrders(HistoryRequest) returns (ListHistoryOrdersResponse);
   rpc ListHistoryDeals(HistoryRequest) returns (ListHistoryDealsResponse);
   // Every heartbeat renews the dead-man lease.
@@ -102,6 +111,8 @@ enum OrderType {
   ORDER_TYPE_LIMIT = 2;
   ORDER_TYPE_STOP = 3;
   ORDER_TYPE_STOP_LIMIT = 4;
+  // The order a close-by journals; SubmitOrder refuses it.
+  ORDER_TYPE_CLOSE_BY = 5;
 }
 
 enum TimeInForce {
@@ -220,6 +231,9 @@ enum Channel {
   CHANNEL_EXECUTIONS = 4;
   CHANNEL_STATUS = 5;
   CHANNEL_ACCOUNT = 6;
+  // A position when it opens, when its side, volume, open price or
+  // protections change, and when it closes.
+  CHANNEL_POSITIONS = 7;
 }
 
 enum SourceTimeUnit {
@@ -513,6 +527,10 @@ message Order {
   optional string reason = 12;
   // STOP_LIMIT only.
   optional string stop_limit_price = 13;
+  // The position the order closes or reduces; absent for an order that opens one.
+  optional int64 position_ticket = 14;
+  // CLOSE_BY only: the opposite position.
+  optional int64 position_by_ticket = 15;
 }
 
 message ListOpenOrdersRequest {
@@ -554,6 +572,28 @@ message Position {
 
 message ListPositionsResponse {
   repeated Position positions = 1;
+}
+
+message GetPositionRequest {
+  int64 ticket = 1;
+}
+
+message AmendPositionRequest {
+  int64 ticket = 1;
+  optional string stop_loss = 2;
+  optional string take_profit = 3;
+  // The protections to change: "stop_loss", "take_profit" or both. A path
+  // in the mask whose field is absent removes that protection; a field not
+  // in the mask keeps its value. An empty mask changes nothing.
+  google.protobuf.FieldMask update_mask = 4;
+}
+
+message ClosePositionByRequest {
+  // The position to close.
+  int64 ticket = 1;
+  string client_order_id = 2;
+  // An open position of the same symbol on the other side.
+  int64 opposite_ticket = 3;
 }
 
 // The terminal's own history between two instants, epoch seconds.
@@ -624,6 +664,9 @@ message OrderRequest {
   optional string stop_limit_price = 11;
   // MARKET only: the largest distance from the requested price, in points.
   optional int64 deviation = 12;
+  // The position this order closes or reduces: same symbol, opposite side,
+  // at most its volume, or the order is REJECTED with the reason.
+  optional int64 position_ticket = 13;
 }
 
 message OrderCheck {
@@ -740,7 +783,7 @@ message Ping {}
 // attribute names. A client dispatches on metadata.event_code: a channel
 // name, "pong" or "RESYNC_REQUIRED".
 message StreamEvent {
-  // 0 Base Event (ticks, bars, book, account), 3004 Entity Management
+  // 0 Base Event (ticks, bars, book, account, positions), 3004 Entity Management
   // (executions), 6002 Application Lifecycle (status), 6003 API Activity
   // (pong, RESYNC_REQUIRED).
   int32 class_uid = 1;
@@ -783,6 +826,7 @@ message StreamEvent {
     ExecutionPayload execution = 23;
     StatusPayload status = 24;
     AccountPayload account = 25;
+    PositionPayload position = 26;
   }
 }
 
@@ -883,4 +927,26 @@ message AccountPayload {
   string equity = 2;
   string margin = 3;
   string margin_free = 4;
+}
+
+enum PositionState {
+  POSITION_STATE_UNSPECIFIED = 0;
+  POSITION_STATE_OPEN = 1;
+  // The position is gone; the other fields are the last values seen while
+  // it was open.
+  POSITION_STATE_CLOSED = 2;
+}
+
+message PositionPayload {
+  int64 ticket = 1;
+  string symbol = 2;
+  OrderSide side = 3;
+  string volume = 4;
+  string price_open = 5;
+  string price_current = 6;
+  optional string stop_loss = 7;
+  optional string take_profit = 8;
+  string swap = 9;
+  string profit = 10;
+  PositionState state = 11;
 }

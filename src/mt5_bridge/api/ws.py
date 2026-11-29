@@ -1,8 +1,11 @@
 """``/v1/stream``: one WebSocket endpoint, subscription-based.
 
 Plan §114 WebSocket v1. ``executions`` is durable and resumable through
-``SequenceLog``; ``ticks``/``bars``/``book`` are not (a gap means the client
-reloads through REST). A plain ``subscribe`` to ``executions`` and an
+``SequenceLog``; ``ticks``/``bars``/``book``/``account``/``positions`` are
+not (a gap means the client reloads through REST). ``positions`` publishes a
+position when it opens, when its side, volume, open price or protections
+change, and once more when it closes; a move of its current price alone is
+market data, which the ``ticks`` channel carries. A plain ``subscribe`` to ``executions`` and an
 explicit ``resume`` share one mechanism and differ only in the starting
 cursor: subscribing starts at ``from_seq=1`` (replay everything retained),
 while ``resume`` starts at the caller's own ``from_seq`` — subject to
@@ -32,6 +35,7 @@ from mt5_bridge.core.book_subscriptions import BookSubscriptions
 from mt5_bridge.core.daily_loss_baseline import TradingDayPolicy
 from mt5_bridge.core.envelope import (
     EXECUTIONS_CHANNEL,
+    POSITIONS_CHANNEL,
     StreamEnvelope,
     StreamPeer,
     pong_to_wire,
@@ -46,7 +50,15 @@ from mt5_bridge.core.time_normalizer import to_utc
 from mt5_bridge.core.trading_phase import classify_trading_phase
 from mt5_bridge.core.worker import BridgeWorker, CommandPriority
 from mt5_bridge.mt5.client import Mt5Client
-from mt5_bridge.mt5.models import Bar, BookLevel, SourceTimeUnit, Tick, TimeBasis, Timeframe
+from mt5_bridge.mt5.models import (
+    Bar,
+    BookLevel,
+    Mt5Position,
+    SourceTimeUnit,
+    Tick,
+    TimeBasis,
+    Timeframe,
+)
 
 DEFAULT_POLL_INTERVAL_SECONDS = 0.05
 # RFC 6455 §7.4.1: 1008, a message that violates the endpoint's policy; here,
@@ -73,6 +85,17 @@ def _empty_phase_map() -> dict[str, str]:
     return {}
 
 
+PositionKey = tuple[str, str, str, str | None, str | None]
+
+
+def _empty_position_keys() -> dict[int, PositionKey]:
+    return {}
+
+
+def _empty_position_payloads() -> dict[int, dict[str, object]]:
+    return {}
+
+
 class MessageSink(Protocol):
     """Where a connection's messages go: a WebSocket, or the gRPC stream,
     which renders the same OCSF events as protobuf messages."""
@@ -96,6 +119,11 @@ class ConnectionState:
     last_phase_sent: dict[str, str] = field(default_factory=_empty_phase_map)
     account_subscribed: bool = False
     last_account_sent: tuple[str, str, str, str] | None = None
+    positions_subscribed: bool = False
+    last_position_keys: dict[int, PositionKey] = field(default_factory=_empty_position_keys)
+    last_position_payloads: dict[int, dict[str, object]] = field(
+        default_factory=_empty_position_payloads
+    )
     local_seq: dict[str, int] = field(default_factory=_empty_local_seq)
     book_subscriptions: BookSubscriptions | None = None
     """The process-wide registry this connection reports its book symbols
@@ -203,6 +231,51 @@ def _book_envelope(
     return to_wire(envelope)
 
 
+def _position_payload(position: Mt5Position) -> dict[str, object]:
+    return {
+        "ticket": position.ticket,
+        "symbol": position.symbol,
+        "side": position.side.value,
+        "volume": str(position.volume),
+        "price_open": str(position.price_open),
+        "price_current": str(position.price_current),
+        "stop_loss": None if position.stop_loss is None else str(position.stop_loss),
+        "take_profit": None if position.take_profit is None else str(position.take_profit),
+        "swap": str(position.swap),
+        "profit": str(position.profit),
+        "state": "OPEN",
+    }
+
+
+def _position_key(position: Mt5Position) -> PositionKey:
+    """What a positions message is sent for: not the current price or profit."""
+    return (
+        position.side.value,
+        str(position.volume),
+        str(position.price_open),
+        None if position.stop_loss is None else str(position.stop_loss),
+        None if position.take_profit is None else str(position.take_profit),
+    )
+
+
+def _positions_envelope(payload: dict[str, object], *, seq: int, clock: Clock) -> dict[str, object]:
+    """Positions carry no source timestamp of their change: ``ts_utc`` is
+    the instant the bridge observed it."""
+    now = clock.now_utc()
+    envelope = StreamEnvelope(
+        channel=POSITIONS_CHANNEL,
+        stream_id=POSITIONS_CHANNEL,
+        seq=seq,
+        ts_utc=now,
+        source_time_raw=int(now.timestamp() * 1000),
+        source_time_unit=SourceTimeUnit.MILLISECONDS,
+        time_basis=TimeBasis.BRIDGE_OBSERVED,
+        received_at=now,
+        payload=payload,
+    )
+    return to_wire(envelope)
+
+
 def _execution_envelope(event: SequenceEvent) -> dict[str, object]:
     """Reconstructed from a durable ``SequenceEvent``: an execution event's
     ``ts_utc`` already *is* the bridge-observed instant it was recorded at
@@ -303,6 +376,8 @@ async def handle_client_message(
             state.status_subscribed = True
         elif channel == "account":
             state.account_subscribed = True
+        elif channel == POSITIONS_CHANNEL:
+            state.positions_subscribed = True
         return
     if op == "unsubscribe":
         if channel == "ticks":
@@ -320,6 +395,11 @@ async def handle_client_message(
             state.status_subscribed = False
         elif channel == "account":
             state.account_subscribed = False
+        elif channel == POSITIONS_CHANNEL:
+            # A later subscribe starts again from a snapshot of every position.
+            state.positions_subscribed = False
+            state.last_position_keys.clear()
+            state.last_position_payloads.clear()
         return
     if op == "resume" and channel == "executions":
         state.executions_subscribed = True
@@ -496,6 +576,35 @@ async def _publish_account(
     state.last_account_sent = snapshot
 
 
+async def _publish_positions(
+    sink: MessageSink, state: ConnectionState, *, worker: BridgeWorker, clock: Clock
+) -> None:
+    if not state.positions_subscribed:
+        return
+    open_positions = await run_on_worker(
+        worker, CommandPriority.MARKET_POLL, lambda c: c.positions()
+    )
+    current = {position.ticket: position for position in open_positions}
+    for ticket in sorted(current):
+        position = current[ticket]
+        key = _position_key(position)
+        if state.last_position_keys.get(ticket) == key:
+            continue
+        payload = _position_payload(position)
+        await sink.send_json(
+            _positions_envelope(payload, seq=state.next_local_seq(POSITIONS_CHANNEL), clock=clock)
+        )
+        state.last_position_keys[ticket] = key
+        state.last_position_payloads[ticket] = payload
+    for ticket in sorted(set(state.last_position_keys) - set(current)):
+        # The last values seen while it was open, marked CLOSED.
+        closed = {**state.last_position_payloads.pop(ticket), "state": "CLOSED"}
+        del state.last_position_keys[ticket]
+        await sink.send_json(
+            _positions_envelope(closed, seq=state.next_local_seq(POSITIONS_CHANNEL), clock=clock)
+        )
+
+
 async def publish_once(
     sink: MessageSink,
     state: ConnectionState,
@@ -523,6 +632,7 @@ async def publish_once(
         clock=clock,
     )
     await _publish_account(sink, state, worker=worker, clock=clock)
+    await _publish_positions(sink, state, worker=worker, clock=clock)
 
 
 async def run_stream_connection(

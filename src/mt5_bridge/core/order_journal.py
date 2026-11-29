@@ -54,6 +54,11 @@ class JournalEntry:
     updated_at: datetime
     stop_limit_price: Decimal | None = None
     """STOP_LIMIT only: the limit price placed once the stop trades."""
+    position_ticket: int | None = None
+    """The position the order closes or reduces; ``None`` for an order that
+    opens one."""
+    position_by_ticket: int | None = None
+    """CLOSE_BY only: the opposite position ``position_ticket`` is closed against."""
 
 
 def _row_to_entry(row: sqlite3.Row) -> JournalEntry:
@@ -83,6 +88,8 @@ def _row_to_entry(row: sqlite3.Row) -> JournalEntry:
         stop_limit_price=Decimal(row["stop_limit_price"])
         if row["stop_limit_price"] is not None
         else None,
+        position_ticket=row["position_ticket"],
+        position_by_ticket=row["position_by_ticket"],
     )
 
 
@@ -107,6 +114,8 @@ class OrderJournal:
         operation_id: str | None = None,
         replaces_client_order_id: str | None = None,
         stop_limit_price: Decimal | None = None,
+        position_ticket: int | None = None,
+        position_by_ticket: int | None = None,
     ) -> tuple[ReceiveOutcome, JournalEntry]:
         existing = self.get(conn, client_order_id)
         if existing is not None:
@@ -123,9 +132,11 @@ class OrderJournal:
                 client_order_id, payload_hash, symbol, side, order_type, volume,
                 price, notional_price, time_in_force, magic, state, ticket, mt5_retcode,
                 mt5_last_error, reason, operation_id, replaces_client_order_id,
-                replaced_by_client_order_id, created_at, updated_at, stop_limit_price
+                replaced_by_client_order_id, created_at, updated_at, stop_limit_price,
+                position_ticket, position_by_ticket
             ) VALUES (
-                ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, NULL, NULL, NULL, NULL, ?, ?, NULL, ?, ?, ?
+                ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, NULL, NULL, NULL, NULL, ?, ?, NULL, ?, ?, ?,
+                ?, ?
             )
             """,
             (
@@ -144,6 +155,8 @@ class OrderJournal:
                 now.isoformat(),
                 now.isoformat(),
                 str(stop_limit_price) if stop_limit_price is not None else None,
+                position_ticket,
+                position_by_ticket,
             ),
         )
         entry = self.get(conn, client_order_id)

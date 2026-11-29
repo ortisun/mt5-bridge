@@ -9,7 +9,7 @@ round a price through ``float`` (plan rule 33).
 from decimal import Decimal, InvalidOperation
 from typing import Annotated
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, PlainSerializer
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, PlainSerializer
 
 from mt5_bridge.core.oms_state import BridgeOrderState, ReplaceOutcome
 from mt5_bridge.mt5.models import (
@@ -173,6 +173,8 @@ class OrderResponse(ApiModel):
     mt5_last_error: str | None
     reason: str | None
     stop_limit_price: DecimalStr | None = None
+    position_ticket: int | None = None
+    position_by_ticket: int | None = None
 
 
 class PositionResponse(ApiModel):
@@ -204,6 +206,20 @@ class SubmitOrderRequest(ApiModel):
     expiration: int | None = None
     stop_limit_price: DecimalStr | None = None
     deviation: int | None = None
+    position_ticket: int | None = None
+
+
+class AmendPositionRequest(ApiModel):
+    """JSON merge patch (RFC 7396): a member left out keeps its value, a
+    member sent as null removes the protection."""
+
+    stop_loss: DecimalStr | None = None
+    take_profit: DecimalStr | None = None
+
+
+class ClosePositionByRequest(ApiModel):
+    client_order_id: str = Field(min_length=1)
+    opposite_ticket: int
 
 
 class AmendOrderRequest(ApiModel):

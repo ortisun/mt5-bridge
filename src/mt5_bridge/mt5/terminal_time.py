@@ -30,6 +30,7 @@ from mt5_bridge.mt5.models import (
     BookLevel,
     MarginEstimate,
     ModifyOrderRequest,
+    ModifyPositionRequest,
     Mt5Credentials,
     Mt5Deal,
     Mt5ErrorInfo,
@@ -222,6 +223,9 @@ class ServerWallClockTerminal:
 
     def cancel_order(self, ticket: int) -> OrderSendResult:
         return self._inner.cancel_order(ticket)
+
+    def modify_position(self, request: ModifyPositionRequest) -> OrderSendResult:
+        return self._inner.modify_position(request)
 
     def last_error(self) -> Mt5ErrorInfo:
         return self._inner.last_error()

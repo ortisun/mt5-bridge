@@ -619,3 +619,60 @@ class TestOrderTypesAndFilters:
 
         assert [p.ticket for p in mine.positions] == [submitted.order.ticket]
         assert list(other.positions) == []
+
+
+class TestHedgingPositions:
+    async def test_get_amend_and_close_by_mirror_rest(self) -> None:
+        from google.protobuf.field_mask_pb2 import FieldMask
+
+        from mt5_bridge.mt5.models import PositionAccounting
+
+        state, fake = build_test_app_state(position_accounting=PositionAccounting.HEDGING)
+        quote(fake)
+        async with serve_grpc(state) as channel:
+            stub = pb_grpc.TradingStub(channel)
+            long = (await stub.SubmitOrder(order_request("o-1", volume="2"))).order.ticket
+            short_request = order_request("o-2")
+            short_request.side = pb.ORDER_SIDE_SELL
+            short = (await stub.SubmitOrder(short_request)).order.ticket
+
+            protected = await stub.AmendPosition(
+                pb.AmendPositionRequest(
+                    ticket=long,
+                    stop_loss="90",
+                    take_profit="130",
+                    update_mask=FieldMask(paths=["stop_loss", "take_profit"]),
+                )
+            )
+            removed = await stub.AmendPosition(
+                pb.AmendPositionRequest(ticket=long, update_mask=FieldMask(paths=["take_profit"]))
+            )
+            closed = await stub.ClosePositionBy(
+                pb.ClosePositionByRequest(
+                    ticket=long, client_order_id="cb-1", opposite_ticket=short
+                )
+            )
+            remaining = await stub.GetPosition(pb.GetPositionRequest(ticket=long))
+            with pytest.raises(grpc.aio.AioRpcError) as gone:
+                await stub.GetPosition(pb.GetPositionRequest(ticket=short))
+
+        assert (protected.stop_loss, protected.take_profit) == ("90", "130")
+        assert (removed.stop_loss, removed.HasField("take_profit")) == ("90", False)
+        assert closed.order.order_type == pb.ORDER_TYPE_CLOSE_BY
+        assert closed.order.state == pb.ORDER_STATE_FILLED
+        assert remaining.volume == "1"
+        assert gone.value.code() is grpc.StatusCode.NOT_FOUND
+        assert problem_of(gone.value).code == "PositionNotFound"
+
+    async def test_a_mask_path_that_is_not_a_protection_is_refused(self) -> None:
+        from google.protobuf.field_mask_pb2 import FieldMask
+
+        state, _fake = build_test_app_state()
+        async with serve_grpc(state) as channel:
+            with pytest.raises(grpc.aio.AioRpcError) as failed:
+                await pb_grpc.TradingStub(channel).AmendPosition(
+                    pb.AmendPositionRequest(ticket=1, update_mask=FieldMask(paths=["volume"]))
+                )
+
+        assert failed.value.code() is grpc.StatusCode.INVALID_ARGUMENT
+        assert [e.field for e in problem_of(failed.value).errors] == ["update_mask"]

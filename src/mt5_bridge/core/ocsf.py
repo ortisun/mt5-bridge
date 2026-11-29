@@ -422,6 +422,7 @@ _ACTIVITY_BY_RPC_VERB: Mapping[str, ApiActivity] = {
     "List": ApiActivity.READ,
     "Check": ApiActivity.READ,
     "Amend": ApiActivity.UPDATE,
+    "Close": ApiActivity.CREATE,
     "Cancel": ApiActivity.DELETE,
     "Rearm": ApiActivity.DELETE,
 }

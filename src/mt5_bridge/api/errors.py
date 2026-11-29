@@ -25,10 +25,14 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from mt5_bridge.core.order_service import (
     ClockDriftExceeded,
+    CloseByUnsupported,
     IdempotencyConflict,
     NotReconcilable,
     OrderNotAmendable,
     OrderNotFound,
+    PositionNotFound,
+    PositionsNotOpposite,
+    TradeRequestRejected,
     WorkerUnavailable,
 )
 from mt5_bridge.core.order_shape import InvalidOrderShape
@@ -64,6 +68,9 @@ class ProblemType:
 
 SYMBOL_NOT_FOUND = ProblemType("symbol-not-found", "Unknown symbol", 404, "NotFound", "NOT_FOUND")
 ORDER_NOT_FOUND = ProblemType("order-not-found", "Unknown order", 404, "OrderNotFound", "NOT_FOUND")
+POSITION_NOT_FOUND = ProblemType(
+    "position-not-found", "Unknown position", 404, "PositionNotFound", "NOT_FOUND"
+)
 IDEMPOTENCY_CONFLICT = ProblemType(
     "idempotency-conflict", "Idempotency key reused", 409, "IdempotencyConflict", "ALREADY_EXISTS"
 )
@@ -72,6 +79,20 @@ ORDER_STATE_CONFLICT = ProblemType(
     "Order state does not allow this",
     409,
     "OrderStateConflict",
+    "FAILED_PRECONDITION",
+)
+POSITION_STATE_CONFLICT = ProblemType(
+    "position-state-conflict",
+    "Positions do not allow this",
+    409,
+    "PositionStateConflict",
+    "FAILED_PRECONDITION",
+)
+TRADE_REQUEST_REJECTED = ProblemType(
+    "trade-request-rejected",
+    "The trade server refused the request",
+    409,
+    "TradeRequestRejected",
     "FAILED_PRECONDITION",
 )
 UNSUPPORTED_VENUE_CAPABILITY = ProblemType(
@@ -119,8 +140,11 @@ CLOCK_DRIFT_EXCEEDED = ProblemType(
 CATALOGUE: tuple[ProblemType, ...] = (
     SYMBOL_NOT_FOUND,
     ORDER_NOT_FOUND,
+    POSITION_NOT_FOUND,
     IDEMPOTENCY_CONFLICT,
     ORDER_STATE_CONFLICT,
+    POSITION_STATE_CONFLICT,
+    TRADE_REQUEST_REJECTED,
     UNSUPPORTED_VENUE_CAPABILITY,
     PAYLOAD_TOO_LARGE,
     VALIDATION_ERROR,
@@ -138,6 +162,10 @@ _EXCEPTION_PROBLEMS: tuple[tuple[type[Exception], ProblemType], ...] = (
     (OrderNotFound, ORDER_NOT_FOUND),
     (NotReconcilable, ORDER_STATE_CONFLICT),
     (OrderNotAmendable, ORDER_STATE_CONFLICT),
+    (PositionNotFound, POSITION_NOT_FOUND),
+    (PositionsNotOpposite, POSITION_STATE_CONFLICT),
+    (CloseByUnsupported, UNSUPPORTED_VENUE_CAPABILITY),
+    (TradeRequestRejected, TRADE_REQUEST_REJECTED),
     (WorkerUnavailable, WORKER_UNAVAILABLE),
     (WorkerQueueSaturated, WORKER_UNAVAILABLE),
     (WorkerStopped, WORKER_UNAVAILABLE),
@@ -162,6 +190,12 @@ class ProblemError(Exception):
         self.problem_type = problem_type
         self.detail = detail
         self.errors = errors
+
+
+def mt5_retcode_of(error: Exception) -> int | None:
+    """The terminal retcode a service exception carries (``TradeRequestRejected``)."""
+    retcode = getattr(error, "mt5_retcode", None)
+    return retcode if isinstance(retcode, int) else None
 
 
 def problem_for(error: Exception) -> ProblemType | None:
@@ -302,7 +336,17 @@ def _catalogue_handler(
     problem_type: ProblemType,
 ) -> Callable[[Request, Exception], Awaitable[JSONResponse]]:
     async def handler(request: Request, exc: Exception) -> JSONResponse:
-        return problem_response(problem_type, detail=str(exc), instance=request.url.path)
+        return JSONResponse(
+            status_code=problem_type.status,
+            content=problem_body(
+                problem_type,
+                detail=str(exc),
+                instance=request.url.path,
+                mt5_retcode=mt5_retcode_of(exc),
+            ),
+            headers=problem_headers(problem_type),
+            media_type=PROBLEM_MEDIA_TYPE,
+        )
 
     return handler
 

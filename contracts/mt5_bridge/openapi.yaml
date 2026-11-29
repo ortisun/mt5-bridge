@@ -502,6 +502,105 @@ paths:
                 items: { $ref: "#/components/schemas/Position" }
         "500": { $ref: "#/components/responses/InternalError" }
         "503": { $ref: "#/components/responses/ServiceUnavailable" }
+  /v1/positions/{ticket}:
+    get:
+      operationId: getPosition
+      summary: One open position, read from the terminal.
+      parameters:
+        - { $ref: "#/components/parameters/PositionTicket" }
+      responses:
+        "200":
+          description: The position.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Position" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+    patch:
+      operationId: amendPosition
+      summary: Set the stop loss and take profit of an open position.
+      description: >
+        A JSON merge patch (RFC 7396) of the position's protections: a
+        member left out keeps its value, a member sent as null removes the
+        protection. The terminal replaces both at once (TRADE_ACTION_SLTP),
+        so the bridge sends the one left out as it is. The request states the
+        protections rather than a change to them, so repeating it is safe,
+        also after a 503. Allowed in every kill-switch state: a protection
+        never adds exposure. Audited. A refusal by the trade server is the
+        problem trade-request-rejected, with its mt5_retcode.
+      parameters:
+        - { $ref: "#/components/parameters/PositionTicket" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AmendPositionRequest" }
+          application/merge-patch+json:
+            schema: { $ref: "#/components/schemas/AmendPositionRequest" }
+      responses:
+        "200":
+          description: The position after the change, read again from the terminal.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Position" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: The trade server refused the protections (trade-request-rejected).
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+  /v1/positions/{ticket}/close-by:
+    post:
+      operationId: closePositionBy
+      summary: Close a position against an opposite one (hedging accounts).
+      description: >
+        Closes the position against opposite_ticket, an opposite position of
+        the same symbol, for the smaller of their volumes, with no market
+        order (TRADE_ACTION_CLOSE_BY). Journaled as one order of type
+        CLOSE_BY and idempotent by client_order_id like POST /v1/orders:
+        repeating the request returns the recorded order, also once the
+        positions are gone. It only lowers exposure, so the open-notional and
+        daily-loss limits do not block it; the kill switch does. Audited. A
+        netting account has no close-by: the answer is
+        unsupported-venue-capability.
+      parameters:
+        - { $ref: "#/components/parameters/PositionTicket" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ClosePositionByRequest" }
+      responses:
+        "201":
+          description: A new client_order_id was received; the order says the outcome.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Order" }
+        "200":
+          description: Replay of an existing client_order_id with the same request.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Order" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: >
+            The client_order_id was used with another request
+            (idempotency-conflict), the positions are not opposite positions
+            of one symbol (position-state-conflict), or the account nets
+            positions (unsupported-venue-capability).
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
   /v1/history/orders:
     get:
       operationId: listHistoryOrders
@@ -616,6 +715,12 @@ components:
         date range still applies: a position older than from_epoch shows
         only its records inside the range.
       schema: { type: integer }
+    PositionTicket:
+      name: ticket
+      in: path
+      required: true
+      description: The terminal's position id (Position.ticket).
+      schema: { type: integer }
     ClientOrderId:
       name: client_order_id
       in: path
@@ -633,7 +738,7 @@ components:
       schema: { type: integer }
   responses:
     NotFound:
-      description: Unknown symbol or client_order_id.
+      description: Unknown symbol, client_order_id or position.
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
@@ -741,7 +846,10 @@ components:
       enum: [BUY, SELL]
     OrderType:
       type: string
-      enum: [MARKET, LIMIT, STOP, STOP_LIMIT]
+      description: >
+        CLOSE_BY is the type of the order a close-by journals
+        (POST /v1/positions/{ticket}/close-by); POST /v1/orders refuses it.
+      enum: [MARKET, LIMIT, STOP, STOP_LIMIT, CLOSE_BY]
     TimeInForce:
       type: string
       description: >
@@ -1008,6 +1116,12 @@ components:
         stop_limit_price:
           oneOf: [{ $ref: "#/components/schemas/Decimal" }, { type: "null" }]
           description: STOP_LIMIT only; null for every other type.
+        position_ticket:
+          type: ["integer", "null"]
+          description: The position the order closes or reduces; null for an order that opens one.
+        position_by_ticket:
+          type: ["integer", "null"]
+          description: CLOSE_BY only; the opposite position.
     Position:
       type: object
       required:
@@ -1128,6 +1242,33 @@ components:
           description: >
             MARKET only: the largest distance from the requested price, in
             points, the order may fill at. Exchange execution ignores it.
+        position_ticket:
+          type: integer
+          description: >
+            The position this order closes or reduces. The order must be on
+            the position's symbol, on the opposite side, for at most its
+            volume; otherwise it is journaled as REJECTED with the reason.
+            Such an order only lowers exposure, so the open-notional,
+            daily-loss and fresh-quote rules do not block it; the kill switch
+            does. On a hedging account an order without it opens a new
+            position even when it is opposite to an open one.
+    AmendPositionRequest:
+      type: object
+      description: >
+        Merge patch: a member left out keeps its protection, null removes it.
+      properties:
+        stop_loss:
+          oneOf: [{ $ref: "#/components/schemas/Decimal" }, { type: "null" }]
+        take_profit:
+          oneOf: [{ $ref: "#/components/schemas/Decimal" }, { type: "null" }]
+    ClosePositionByRequest:
+      type: object
+      required: [client_order_id, opposite_ticket]
+      properties:
+        client_order_id: { type: string, minLength: 1 }
+        opposite_ticket:
+          type: integer
+          description: An open position of the same symbol on the other side.
     AmendOrderRequest:
       type: object
       properties:

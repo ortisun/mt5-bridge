@@ -374,6 +374,7 @@ def boot(
         reconciliation_window=timedelta(hours=settings.reconciliation_window_hours),
         quote_max_age_seconds=settings.quote_max_age_seconds,
         terminal_watchdog_state=terminal_watchdog_state,
+        position_accounting=settings.expected_position_accounting,
     )
     log_secrets = collect_bridge_secrets(terminal_password=_resolve_terminal_password(env, reader))
     execution_poller = ExecutionPoller(

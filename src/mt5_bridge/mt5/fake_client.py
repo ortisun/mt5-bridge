@@ -23,6 +23,7 @@ from mt5_bridge.mt5.models import (
     DealEntry,
     MarginEstimate,
     ModifyOrderRequest,
+    ModifyPositionRequest,
     Mt5Credentials,
     Mt5Deal,
     Mt5ErrorInfo,
@@ -35,6 +36,7 @@ from mt5_bridge.mt5.models import (
     OrderSendResult,
     OrderSide,
     OrderType,
+    PositionAccounting,
     ProfitEstimate,
     SymbolInfo,
     TerminalAttachment,
@@ -83,7 +85,9 @@ class FakeMt5Client:
         self._orders: dict[int, Mt5Order] = {}
         self._closed_at: dict[int, int] = {}
         self._deals: dict[int, Mt5Deal] = {}
-        self._positions: dict[str, Mt5Position] = {}
+        # By position ticket. A netting account holds at most one per symbol;
+        # a hedging account holds one per opening order.
+        self._positions: dict[int, Mt5Position] = {}
 
         self._next_ticket = itertools.count(1000)
         self._next_deal = itertools.count(5000)
@@ -261,6 +265,9 @@ class FakeMt5Client:
         ticket = next(self._next_ticket)
         now = self._clock.now_ms() // 1000
 
+        if intent.order_type is OrderType.CLOSE_BY:
+            return self._close_by(intent, ticket, now)
+
         if intent.order_type is OrderType.MARKET:
             tick = self._ticks.get(intent.symbol)
             fallback = intent.price or Decimal(0)
@@ -284,6 +291,7 @@ class FakeMt5Client:
                 comment=intent.comment,
                 time_in_force=intent.time_in_force,
                 filling_mode=intent.filling_mode,
+                position_ticket=intent.position,
             )
             self._orders[ticket] = order
             self._closed_at[ticket] = now
@@ -315,6 +323,7 @@ class FakeMt5Client:
             time_in_force=intent.time_in_force,
             filling_mode=intent.filling_mode,
             stop_limit_price=intent.stop_limit_price,
+            position_ticket=intent.position,
         )
         self._orders[ticket] = order
         return OrderSendResult(
@@ -414,6 +423,30 @@ class FakeMt5Client:
             volume=Decimal(0),
             price=order.price_open,
             comment="canceled",
+        )
+
+    def modify_position(self, request: ModifyPositionRequest) -> OrderSendResult:
+        self._ensure_connected()
+        position = self._positions.get(request.ticket)
+        if position is None or position.symbol != request.symbol:
+            return OrderSendResult(
+                retcode=Mt5RetCode.INVALID,
+                order=None,
+                deal=None,
+                volume=Decimal(0),
+                price=Decimal(0),
+                comment="position not found",
+            )
+        self._positions[request.ticket] = dataclasses.replace(
+            position, stop_loss=request.stop_loss, take_profit=request.take_profit
+        )
+        return OrderSendResult(
+            retcode=Mt5RetCode.DONE,
+            order=None,
+            deal=None,
+            volume=position.volume,
+            price=position.price_current,
+            comment="protections set",
         )
 
     def last_error(self) -> Mt5ErrorInfo:
@@ -564,10 +597,23 @@ class FakeMt5Client:
             raise outcome
         return outcome
 
+    def _hedging(self) -> bool:
+        return self._account.position_accounting is PositionAccounting.HEDGING
+
     def _validate(self, intent: NewOrderIntent) -> tuple[Mt5RetCode, str]:
         symbol = self._symbols.get(intent.symbol)
         if symbol is None:
             return Mt5RetCode.INVALID, "unknown symbol"
+        if intent.order_type is OrderType.CLOSE_BY:
+            return self._validate_close_by(intent)
+        if intent.position is not None:
+            position = self._positions.get(intent.position)
+            if position is None or position.symbol != intent.symbol:
+                return Mt5RetCode.INVALID, "position not found"
+            if self._hedging() and (
+                position.side is intent.side or intent.volume > position.volume
+            ):
+                return Mt5RetCode.INVALID_VOLUME, "the order does not close the position"
         if symbol.is_continuous_series:
             return (
                 Mt5RetCode.INVALID,
@@ -589,6 +635,78 @@ class FakeMt5Client:
             return Mt5RetCode.DONE, "ok"
         return Mt5RetCode.PLACED, "ok"
 
+    def _validate_close_by(self, intent: NewOrderIntent) -> tuple[Mt5RetCode, str]:
+        if not self._hedging():
+            return Mt5RetCode.INVALID, "close by is a hedging account operation"
+        first = self._positions.get(intent.position) if intent.position else None
+        second = self._positions.get(intent.position_by) if intent.position_by else None
+        if first is None or second is None:
+            return Mt5RetCode.INVALID, "position not found"
+        if first.symbol != second.symbol or first.side is second.side:
+            return Mt5RetCode.INVALID, "the positions are not opposite positions of one symbol"
+        return Mt5RetCode.DONE, "ok"
+
+    def _close_by(self, intent: NewOrderIntent, ticket: int, now: int) -> OrderSendResult:
+        """Close ``position`` against ``position_by`` for the smaller of their
+        volumes: one OUT_BY deal for each, at each position's open price
+        (no market price is involved)."""
+        first = self._positions[intent.position or 0]
+        second = self._positions[intent.position_by or 0]
+        volume = min(first.volume, second.volume)
+        order = Mt5Order(
+            ticket=ticket,
+            symbol=intent.symbol,
+            side=intent.side,
+            order_type=OrderType.CLOSE_BY,
+            state=Mt5OrderState.FILLED,
+            volume_initial=volume,
+            volume_current=Decimal(0),
+            price_open=first.price_open,
+            stop_loss=None,
+            take_profit=None,
+            time_setup=now,
+            time_expiration=None,
+            magic=intent.magic,
+            comment=intent.comment,
+            time_in_force=intent.time_in_force,
+            filling_mode=intent.filling_mode,
+            position_ticket=first.ticket,
+        )
+        self._orders[ticket] = order
+        self._closed_at[ticket] = now
+        deal_ticket = 0
+        for position in (first, second):
+            closing = dataclasses.replace(
+                order,
+                side=OrderSide.SELL if position.side is OrderSide.BUY else OrderSide.BUY,
+            )
+            deal_ticket = self._record_deal(
+                closing, position.price_open, volume, DealEntry.OUT_BY, position.ticket
+            )
+            remaining = position.volume - volume
+            if remaining == 0:
+                del self._positions[position.ticket]
+            else:
+                self._positions[position.ticket] = dataclasses.replace(position, volume=remaining)
+        return OrderSendResult(
+            retcode=Mt5RetCode.DONE,
+            order=ticket,
+            deal=deal_ticket,
+            volume=volume,
+            price=first.price_open,
+            comment="closed by",
+        )
+
+    def _target_position(self, order: Mt5Order) -> Mt5Position | None:
+        """The position a fill of ``order`` lands on: on a netting account the
+        symbol's one position; on a hedging account the one the order names
+        (the position it closes, or the one its earlier fills opened)."""
+        if self._hedging():
+            if order.position_ticket is None:
+                return None
+            return self._positions.get(order.position_ticket)
+        return next((p for p in self._positions.values() if p.symbol == order.symbol), None)
+
     def _fill(self, order: Mt5Order, price: Decimal, volume: Decimal) -> int:
         """Book one deal of ``order`` and apply it to the position. The order
         and the deal both name the position, as the terminal's
@@ -607,7 +725,7 @@ class FakeMt5Client:
         """IN opens or adds, OUT reduces or closes, INOUT reverses a netting
         position; a netting position keeps the ticket of the order that
         opened it."""
-        existing = self._positions.get(order.symbol)
+        existing = self._target_position(self._orders.get(order.ticket, order))
         if existing is None:
             return DealEntry.IN, order.ticket
         if existing.side is order.side:
@@ -645,12 +763,12 @@ class FakeMt5Client:
 
     def _apply_position(self, order: Mt5Order, price: Decimal, volume: Decimal) -> None:
         signed = volume if order.side is OrderSide.BUY else -volume
-        existing = self._positions.get(order.symbol)
+        existing = self._target_position(self._orders.get(order.ticket, order))
         if existing is None:
             if signed == 0:
                 return
             side = OrderSide.BUY if signed > 0 else OrderSide.SELL
-            self._positions[order.symbol] = Mt5Position(
+            self._positions[order.ticket] = Mt5Position(
                 ticket=order.ticket,
                 symbol=order.symbol,
                 side=side,
@@ -670,12 +788,12 @@ class FakeMt5Client:
         existing_signed = existing.volume if existing.side is OrderSide.BUY else -existing.volume
         new_signed = existing_signed + signed
         if new_signed == 0:
-            del self._positions[order.symbol]
+            del self._positions[existing.ticket]
             return
         # Simplification (documented in ADR-025): a fill that flips the net
         # side does not blend the average price across the sign crossing.
         new_side = OrderSide.BUY if new_signed > 0 else OrderSide.SELL
-        self._positions[order.symbol] = Mt5Position(
+        self._positions[existing.ticket] = Mt5Position(
             ticket=existing.ticket,
             symbol=order.symbol,
             side=new_side,

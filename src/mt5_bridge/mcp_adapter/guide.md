@@ -41,9 +41,19 @@ Trading tools act on a real broker account: an order the bridge accepts is
 sent to the market.
 
 - Confirm with the user before `submit_order`, `amend_order`, `cancel_order`,
-  `replace_order`, `activate_kill_switch` and `rearm_kill_switch`, unless the
-  user already gave that exact instruction.
+  `replace_order`, `amend_position`, `close_position_by`,
+  `activate_kill_switch` and `rearm_kill_switch`, unless the user already
+  gave that exact instruction.
 - Use `check_order` first; it sends nothing to the market.
+- `get_account` says whether the account nets positions (`NETTING`, one per
+  symbol) or hedges them (`HEDGING`, several per symbol). On a hedging
+  account an opposite order opens a new position: to close one, send
+  `submit_order` with its `position_ticket`, or close two opposite positions
+  against each other with `close_position_by`. Both need confirmation like
+  any order.
+- `amend_position` sets a position's `stop_loss` and `take_profit`; leave a
+  field out to keep it, send null to remove it. Confirm it with the user
+  first: removing a stop loss leaves the position unprotected.
 - A `STOP_LIMIT` order needs `price` (the stop) and `stop_limit_price` (the
   limit placed once the stop trades); no other type takes `stop_limit_price`.
   `deviation` (points) is for `MARKET` orders only. `GTD` and `GTD_DAY` need

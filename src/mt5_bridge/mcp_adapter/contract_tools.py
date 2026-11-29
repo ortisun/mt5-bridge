@@ -95,6 +95,8 @@ TOOL_ACCESS: dict[str, Access] = {
     "cancelOrder": Access.TRADE,
     "replaceOrder": Access.TRADE,
     "activateKillSwitch": Access.TRADE,
+    "amendPosition": Access.TRADE,
+    "closePositionBy": Access.TRADE,
     "heartbeat": Access.TRADE,
     "rearmKillSwitch": Access.OPERATOR,
     "reconcileOrder": Access.OPERATOR,

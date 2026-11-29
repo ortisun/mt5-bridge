@@ -224,6 +224,7 @@ ORDER_TYPE_BUY_STOP: int
 ORDER_TYPE_SELL_STOP: int
 ORDER_TYPE_BUY_STOP_LIMIT: int
 ORDER_TYPE_SELL_STOP_LIMIT: int
+ORDER_TYPE_CLOSE_BY: int
 
 # POSITION_TYPE_*/DEAL_TYPE_* are distinct, smaller enums from ORDER_TYPE_*
 # (a position or a deal's *direction* is only ever long or short, though a
@@ -264,6 +265,8 @@ TRADE_ACTION_DEAL: int
 TRADE_ACTION_PENDING: int
 TRADE_ACTION_MODIFY: int
 TRADE_ACTION_REMOVE: int
+TRADE_ACTION_SLTP: int
+TRADE_ACTION_CLOSE_BY: int
 
 DEAL_ENTRY_IN: int
 DEAL_ENTRY_OUT: int

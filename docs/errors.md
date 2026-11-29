@@ -49,7 +49,11 @@ standard member. A client must ignore members it does not know.
 
 A rejection by the trade server is not a problem document. `POST /v1/orders`
 answers `201` with an order whose `state` is `REJECTED` and whose `reason`
-says why; the HTTP request itself succeeded.
+says why; the HTTP request itself succeeded. `POST
+/v1/positions/{ticket}/close-by` answers the same way. A request that has
+no order of its own, `PATCH /v1/positions/{ticket}`, has nothing to record
+a rejection in: there the refusal is the problem `trade-request-rejected`,
+with the terminal's `mt5_retcode`.
 
 ### `errors`
 
@@ -88,9 +92,12 @@ registered with IANA: the string is an identifier private to this API.
 | --- | --- | --- | --- | --- | --- |
 | `urn:mt5-bridge:problem:symbol-not-found` | 404 | `NotFound` | `NOT_FOUND` | no | The terminal does not know the symbol. |
 | `urn:mt5-bridge:problem:order-not-found` | 404 | `OrderNotFound` | `NOT_FOUND` | no | No journal entry has this `client_order_id`. |
+| `urn:mt5-bridge:problem:position-not-found` | 404 | `PositionNotFound` | `NOT_FOUND` | no | The terminal has no open position with this ticket. |
 | `urn:mt5-bridge:problem:idempotency-conflict` | 409 | `IdempotencyConflict` | `ALREADY_EXISTS` | no | A `client_order_id` or `operation_id` was reused with a different payload. |
 | `urn:mt5-bridge:problem:order-state-conflict` | 409 | `OrderStateConflict` | `FAILED_PRECONDITION` | no | The order's state does not allow an amend or a reconcile. |
-| `urn:mt5-bridge:problem:unsupported-venue-capability` | 409 | `UnsupportedVenueCapability` | `FAILED_PRECONDITION` | no | The symbol advertises no filling mode the bridge supports. |
+| `urn:mt5-bridge:problem:position-state-conflict` | 409 | `PositionStateConflict` | `FAILED_PRECONDITION` | no | A close-by names two positions that are not opposite positions of one symbol. |
+| `urn:mt5-bridge:problem:trade-request-rejected` | 409 | `TradeRequestRejected` | `FAILED_PRECONDITION` | no | The trade server refused a request that has no order of its own, such as a position's protections. `mt5_retcode` says why. |
+| `urn:mt5-bridge:problem:unsupported-venue-capability` | 409 | `UnsupportedVenueCapability` | `FAILED_PRECONDITION` | no | The symbol advertises no filling mode the bridge supports, or the account cannot do what was asked (a close-by on a netting account). |
 | `urn:mt5-bridge:problem:payload-too-large` | 413 | `PayloadTooLarge` | `RESOURCE_EXHAUSTED` | no | The body exceeds `MT5_BRIDGE_MAX_REQUEST_BODY_BYTES`. |
 | `urn:mt5-bridge:problem:validation-error` | 422 | `ValidationError` | `INVALID_ARGUMENT` | no | A body, query or path value is invalid. Carries `errors`. |
 | `urn:mt5-bridge:problem:internal-error` | 500 | `InternalError` | `INTERNAL` | no | The bridge failed. The body never quotes the cause; it is in the bridge log. |

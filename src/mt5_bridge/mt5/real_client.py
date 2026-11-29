@@ -39,6 +39,7 @@ from mt5_bridge.mt5.models import (
     FillingMode,
     MarginEstimate,
     ModifyOrderRequest,
+    ModifyPositionRequest,
     Mt5Credentials,
     Mt5Deal,
     Mt5ErrorInfo,
@@ -242,6 +243,14 @@ def _require[T](value: T | None, what: str) -> T:
         code, description = MetaTrader5.last_error()
         raise Mt5ConnectionLost(f"{what} failed: mt5_error=({code}, {description!r})")
     return value
+
+
+def _is_close_by(raw: MetaTrader5.TradeOrder) -> bool:
+    """A close-by order (ORDER_TYPE_CLOSE_BY) has no side of its own: it
+    closes two opposite positions at once. It is left out of the order
+    lists; its two OUT_BY deals, each naming its position, are in the deal
+    history. The bridge's own close-by requests are in its journal."""
+    return raw.type == MetaTrader5.ORDER_TYPE_CLOSE_BY
 
 
 def _side_and_type(mt5_type: int) -> tuple[OrderSide, OrderType]:
@@ -551,7 +560,7 @@ class RealMt5Client:
         raw = MetaTrader5.orders_get()
         if raw is None:
             return ()
-        return tuple(self._convert_order(item) for item in raw)
+        return tuple(self._convert_order(item) for item in raw if not _is_close_by(item))
 
     def positions(self) -> tuple[Mt5Position, ...]:
         raw = MetaTrader5.positions_get()
@@ -585,7 +594,7 @@ class RealMt5Client:
         raw = MetaTrader5.history_orders_get(date_from_epoch, date_to_epoch)
         if raw is None:
             return ()
-        return tuple(self._convert_order(item) for item in raw)
+        return tuple(self._convert_order(item) for item in raw if not _is_close_by(item))
 
     def history_deals(self, date_from_epoch: int, date_to_epoch: int) -> tuple[Mt5Deal, ...]:
         raw = MetaTrader5.history_deals_get(date_from_epoch, date_to_epoch)
@@ -642,6 +651,14 @@ class RealMt5Client:
         )
 
     def _build_request(self, intent: NewOrderIntent) -> dict[str, object]:
+        if intent.order_type is OrderType.CLOSE_BY:
+            return {
+                "action": MetaTrader5.TRADE_ACTION_CLOSE_BY,
+                "position": intent.position,
+                "position_by": intent.position_by,
+                "magic": intent.magic,
+                "comment": intent.comment,
+            }
         is_market = intent.order_type is OrderType.MARKET
         request: dict[str, object] = {
             "action": MetaTrader5.TRADE_ACTION_DEAL
@@ -667,6 +684,8 @@ class RealMt5Client:
             request["stoplimit"] = float(intent.stop_limit_price)
         if intent.deviation is not None:
             request["deviation"] = intent.deviation
+        if intent.position is not None:
+            request["position"] = intent.position
         return request
 
     def order_check(self, intent: NewOrderIntent) -> OrderCheckResult:
@@ -724,6 +743,25 @@ class RealMt5Client:
         result = _require(MetaTrader5.order_send(request), "order_send(remove)")
         return OrderSendResult(
             retcode=trade_retcode(result.retcode, call="order_send(remove)"),
+            order=result.order or None,
+            deal=result.deal or None,
+            volume=_dec(result.volume),
+            price=_dec(result.price),
+            comment=result.comment,
+        )
+
+    def modify_position(self, request: ModifyPositionRequest) -> OrderSendResult:
+        # TRADE_ACTION_SLTP replaces both protections; 0.0 is "none".
+        raw_request: dict[str, object] = {
+            "action": MetaTrader5.TRADE_ACTION_SLTP,
+            "position": request.ticket,
+            "symbol": request.symbol,
+            "sl": 0.0 if request.stop_loss is None else float(request.stop_loss),
+            "tp": 0.0 if request.take_profit is None else float(request.take_profit),
+        }
+        result = _require(MetaTrader5.order_send(raw_request), "order_send(sltp)")
+        return OrderSendResult(
+            retcode=trade_retcode(result.retcode, call="order_send(sltp)"),
             order=result.order or None,
             deal=result.deal or None,
             volume=_dec(result.volume),

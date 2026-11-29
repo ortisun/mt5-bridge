@@ -48,7 +48,9 @@ _TOOL_SET_NOTE: dict[ToolSet, str] = {
     ToolSet.ALL: "Trading tools act on a real account: confirm with the user before using them.",
 }
 
-_IDEMPOTENT = frozenset({"submitOrder", "replaceOrder"})
+# Repeating the call with the same arguments does nothing more: an id makes
+# the order unique, or the call states a value rather than a change.
+_IDEMPOTENT = frozenset({"submitOrder", "replaceOrder", "amendPosition", "closePositionBy"})
 
 
 def _annotations(operation: Operation) -> types.ToolAnnotations:

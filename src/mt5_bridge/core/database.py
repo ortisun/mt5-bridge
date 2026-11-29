@@ -112,6 +112,10 @@ _ADDED_COLUMNS = (
     ("audit_log", "src_port", "INTEGER"),
     # The limit price of a STOP_LIMIT order, which also bounds its exposure.
     ("order_journal", "stop_limit_price", "TEXT"),
+    # The position an order closes or reduces, and the opposite position of
+    # a close-by (hedging accounts).
+    ("order_journal", "position_ticket", "INTEGER"),
+    ("order_journal", "position_by_ticket", "INTEGER"),
 )
 
 
