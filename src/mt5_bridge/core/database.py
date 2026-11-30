@@ -136,6 +136,9 @@ _ADDED_COLUMNS = (
     # a close-by (hedging accounts).
     ("order_journal", "position_ticket", "INTEGER"),
     ("order_journal", "position_by_ticket", "INTEGER"),
+    # What one unit of price is worth for one unit of volume, recorded at
+    # submit so the open notional of a future counts in money after a restart.
+    ("order_journal", "point_value", "TEXT"),
 )
 
 

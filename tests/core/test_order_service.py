@@ -476,7 +476,47 @@ class TestUnpricedMarketOrdersAreBounded:
             journal=reopened_journal, equity_tracker=AccountEquityTracker(), clock=clock
         )
 
-        assert state.open_notional == Decimal(4 * 101)
+        # 4 contracts at the ask of 101, a point of WINZ25 worth 1.00 / 5 = 0.20:
+        # the point value recorded at submit is read back after the restart.
+        assert state.open_notional == Decimal(4) * Decimal(101) * Decimal("0.2")
+
+
+class TestOpenNotionalIsInMoney:
+    """A future's point is not worth one unit of the account currency: the cap of
+    open notional counts ``volume * price * point_value``."""
+
+    @pytest.mark.asyncio
+    async def test_a_mini_future_is_counted_by_the_value_of_its_point(self) -> None:
+        """4 WINZ25 at the ask of 101 are worth 4 * 101 * 0.20 = 80.80, under a
+        cap of 100; counted as 404, as before, they were refused."""
+        guard = LimitsGuard(
+            LimitsConfig(
+                symbol_allowlist=None,
+                max_volume_per_order=Decimal(1000),
+                max_orders_per_minute=1000,
+                max_open_notional=Decimal(100),
+                max_daily_loss=Decimal(10_000_000),
+            )
+        )
+        service, client, _kill_switch = make_service(limits_guard=guard)
+        client.set_tick(
+            WINZ25, bid=Decimal(100), ask=Decimal(101), last=Decimal(100), volume=Decimal(1)
+        )
+
+        result = await run_worker(
+            service,
+            service.submit_order(
+                client_order_id="co-point-value-1",
+                symbol=WINZ25,
+                side=OrderSide.BUY,
+                order_type=OrderType.MARKET,
+                volume=Decimal(4),
+                time_in_force=TimeInForce.DAY,
+            ),
+        )
+
+        assert result.entry.state is BridgeOrderState.FILLED
+        assert result.entry.point_value == Decimal("0.2")
 
 
 class TestKillSwitchAndLimitsBlockLocally:
