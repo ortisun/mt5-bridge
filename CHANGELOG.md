@@ -4,6 +4,12 @@ One section per release, newest first, written by `make bump` from the commit
 messages (docs/release.md). An entry with the scope **contract** changes the
 REST, WebSocket or gRPC contract.
 
+## v1.3.1 (2026-11-29)
+
+### Fix
+
+- **core**: count the open notional by the value of a point, and read autotrading off as a refusal (#8)
+
 ## v1.3.0 (2026-11-29)
 
 ### Feat
