@@ -163,6 +163,11 @@ class Mt5RetCode(IntEnum):
     ORDER_CHANGED = 10023
     TOO_MANY_REQUESTS = 10024
     NO_CHANGES = 10025
+    # Autotrading is off at the trade server or in the terminal (its "Algo
+    # Trading" button): a refusal, nothing was placed. 10027 was answered by
+    # the Rico demo terminal on 2026-11-29 to an order sent with the button off.
+    SERVER_DISABLES_AT = 10026
+    CLIENT_DISABLES_AT = 10027
     INVALID_FILL = 10030
     CONNECTION = 10031
 
