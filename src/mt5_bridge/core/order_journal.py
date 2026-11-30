@@ -59,6 +59,15 @@ class JournalEntry:
     opens one."""
     position_by_ticket: int | None = None
     """CLOSE_BY only: the opposite position ``position_ticket`` is closed against."""
+    point_value: Decimal | None = None
+    """What one unit of price is worth for one unit of volume at submit
+    (``SymbolInfo.point_value``); ``None`` for a row written before it was
+    recorded, which counts as 1, as a share's."""
+
+    @property
+    def unit_value(self) -> Decimal:
+        """The factor that turns ``volume * price`` into money."""
+        return self.point_value if self.point_value is not None else Decimal(1)
 
 
 def _row_to_entry(row: sqlite3.Row) -> JournalEntry:
@@ -90,6 +99,7 @@ def _row_to_entry(row: sqlite3.Row) -> JournalEntry:
         else None,
         position_ticket=row["position_ticket"],
         position_by_ticket=row["position_by_ticket"],
+        point_value=Decimal(row["point_value"]) if row["point_value"] is not None else None,
     )
 
 
@@ -210,6 +220,22 @@ class OrderJournal:
         conn.execute(
             "UPDATE order_journal SET notional_price = ?, updated_at = ? WHERE client_order_id = ?",
             (str(notional_price), now.isoformat(), client_order_id),
+        )
+
+    def set_point_value(
+        self,
+        conn: sqlite3.Connection,
+        *,
+        client_order_id: str,
+        point_value: Decimal,
+        now: datetime,
+    ) -> None:
+        """Persist what one unit of price is worth for one unit of volume of the
+        order's symbol, read at submit, so a restart counts its open notional in
+        money as the submit did."""
+        conn.execute(
+            "UPDATE order_journal SET point_value = ?, updated_at = ? WHERE client_order_id = ?",
+            (str(point_value), now.isoformat(), client_order_id),
         )
 
     def mark_unknown(

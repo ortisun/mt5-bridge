@@ -669,12 +669,44 @@ class OrderService:
             # it opens exposure. It keeps the check above but not the relief.
             reduce_only = emergency_reduction or order_type is OrderType.MARKET
 
+        # The symbol's rules come before the exposure: the open notional is in
+        # money, and a future's point is not worth one unit of the account
+        # currency (WINZ26's is 0.20, WDOZ26's 10, read 2026-11-29).
+        try:
+            symbol_info = await self._run(CommandPriority.ORDER, lambda c: c.symbol_info(symbol))
+        except _WORKER_UNAVAILABLE as error:
+            return self._reject_worker_unavailable(client_order_id, error)
+        if symbol_info is None:
+            return SubmitResult(
+                entry=self._finalize(
+                    client_order_id,
+                    state=BridgeOrderState.REJECTED,
+                    ticket=None,
+                    mt5_retcode=None,
+                    mt5_last_error=None,
+                    reason="unknown symbol",
+                ),
+                replayed=False,
+            )
+        point_value = symbol_info.point_value
+        if point_value is None:
+            return self._reject(
+                client_order_id, f"the value of a point of {symbol} is not known yet"
+            )
+        with self._db.transaction() as conn:
+            self._journal.set_point_value(
+                conn,
+                client_order_id=client_order_id,
+                point_value=point_value,
+                now=self._clock.now_utc(),
+            )
+
         if order_type is OrderType.STOP_LIMIT and price is not None and stop_limit_price:
             # The stop only triggers; the order fills at the limit. The higher
             # of the two bounds the exposure either way, and is recorded so a
             # restart counts the same figure (plan rule 43).
             bound_price = max(price, stop_limit_price)
-            estimated_notional = volume * bound_price
+            estimated_notional = volume * bound_price * point_value
             with self._db.transaction() as conn:
                 self._journal.set_notional_price(
                     conn,
@@ -683,7 +715,7 @@ class OrderService:
                     now=self._clock.now_utc(),
                 )
         elif price is not None:
-            estimated_notional = volume * price
+            estimated_notional = volume * price * point_value
         elif order_type is OrderType.MARKET:
             # A MARKET order carries no price of its own, but it is the type
             # most likely to fill immediately: LimitsGuard must see a
@@ -710,7 +742,7 @@ class OrderService:
                     replayed=False,
                 )
             if bound.price is not None:
-                estimated_notional = volume * bound.price
+                estimated_notional = volume * bound.price * point_value
                 # Persisted now, on the RECEIVED row already inserted above,
                 # so a restart before this order reaches a terminal state
                 # still recovers its exposure (audit F2) — regardless of what
@@ -751,22 +783,6 @@ class OrderService:
                 replayed=False,
             )
 
-        try:
-            symbol_info = await self._run(CommandPriority.ORDER, lambda c: c.symbol_info(symbol))
-        except _WORKER_UNAVAILABLE as error:
-            return self._reject_worker_unavailable(client_order_id, error)
-        if symbol_info is None:
-            return SubmitResult(
-                entry=self._finalize(
-                    client_order_id,
-                    state=BridgeOrderState.REJECTED,
-                    ticket=None,
-                    mt5_retcode=None,
-                    mt5_last_error=None,
-                    reason="unknown symbol",
-                ),
-                replayed=False,
-            )
         if symbol_info.is_continuous_series:
             return SubmitResult(
                 entry=self._finalize(

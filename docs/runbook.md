@@ -38,6 +38,15 @@ clear the row deliberately (an intentional, recorded action, not an automatic
 fallback). A daily-loss figure the bridge has not refreshed within
 `MT5_BRIDGE_EQUITY_MAX_AGE_SECONDS` (default 30s) fails closed the same way.
 
+The open notional is money in the account currency: an order counts
+`volume * price * point value`, the point value being the symbol's
+`tick_value / tick_size` as the terminal reports it, recorded with the order so
+a restart counts the same figure. It is 1 for a share and 0.20 for WINZ26 and
+10 for WDOZ26 (read on the Rico demo terminal on 2026-11-29), so one WINZ26 at
+177,635 counts 35,527 and one WDOZ26 at 5,400 counts 54,000; before this the
+bridge counted 177,635 and 5,400. A symbol whose tick value the terminal does
+not report yet refuses the order.
+
 A MARKET order now needs a fresh quote (`MT5_BRIDGE_QUOTE_MAX_AGE_SECONDS`,
 default 5s) to bound its notional for the max-open-notional check; a missing
 or stale quote for the requested symbol rejects the order before it ever
