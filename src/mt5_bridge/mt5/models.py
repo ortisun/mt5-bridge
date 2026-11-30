@@ -229,6 +229,18 @@ class SymbolInfo:
     trading_allowed: bool
     sessions: tuple[SessionWindow, ...]
 
+    @property
+    def point_value(self) -> Decimal | None:
+        """What a move of one unit of price is worth for one unit of volume, in
+        the account currency: ``tick_value / tick_size``. Read from the Rico
+        demo terminal on 2026-11-29: 1 for PETR4 (0.01 / 0.01), 0.20 for WINZ26
+        (1.00 / 5) and 10 for WDOZ26 (5.00 / 0.5). ``contract_size`` is 1 for
+        all three, so it cannot tell a future from a share. ``None`` when the
+        terminal reports no tick, as before a symbol is synchronized."""
+        if self.tick_size <= 0 or self.tick_value <= 0:
+            return None
+        return self.tick_value / self.tick_size
+
 
 class TradingPhase(StrEnum):
     """Trading-phase evidence the bridge can actually derive from a symbol's

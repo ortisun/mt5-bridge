@@ -66,7 +66,8 @@ class TestStopLimit:
         limits = compute_limits_state(
             journal=state.journal, equity_tracker=state.equity_tracker, clock=state.clock
         )
-        assert limits.open_notional == Decimal(250)
+        # 2 contracts at the higher price, 125, a point of WINZ25 worth 0.20.
+        assert limits.open_notional == Decimal(2) * Decimal(125) * Decimal("0.2")
 
     def test_without_a_limit_price_it_is_refused_before_it_is_journaled(self) -> None:
         app, _fake, state = build_test_app()

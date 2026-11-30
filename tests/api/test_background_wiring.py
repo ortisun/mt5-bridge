@@ -284,7 +284,8 @@ class TestLimitsStateProviderIsWired:
             symbol_allowlist=None,
             max_volume_per_order=permissive_limits_config().max_volume_per_order,
             max_orders_per_minute=permissive_limits_config().max_orders_per_minute,
-            max_open_notional=Decimal(100),
+            # 2 WINZ25 at 50, a point worth 0.20: 2 x 50 x 0.20 = 20, the limit.
+            max_open_notional=Decimal(20),
             max_daily_loss=permissive_limits_config().max_daily_loss,
         )
         app, _fake_client, _state = build_test_app(limits_config=tight)
@@ -334,7 +335,7 @@ class TestLimitsStateProviderIsWired:
             symbol_allowlist=None,
             max_volume_per_order=permissive_limits_config().max_volume_per_order,
             max_orders_per_minute=permissive_limits_config().max_orders_per_minute,
-            max_open_notional=Decimal(10),
+            max_open_notional=Decimal(5),  # 1 WINZ25 at 50 is 1 x 50 x 0.20 = 10
             max_daily_loss=permissive_limits_config().max_daily_loss,
         )
         app, _fake_client, _state = build_test_app(limits_config=tight)

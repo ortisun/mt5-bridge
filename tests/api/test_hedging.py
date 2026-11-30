@@ -448,7 +448,7 @@ class TestClosingVolumeIsClaimed:
                 symbol_allowlist=None,
                 max_volume_per_order=Decimal(100),
                 max_orders_per_minute=100,
-                max_open_notional=Decimal(150),
+                max_open_notional=Decimal(30),
                 max_daily_loss=Decimal(10_000_000),
             ),
         )
@@ -460,8 +460,9 @@ class TestClosingVolumeIsClaimed:
                 json=order("r-1", "SELL", "1", type="LIMIT", price="200", position_ticket=ticket),
             )
 
-        # The resting close (1 x 200) is over the limit of 150; the opening
-        # order (1 x 105) was not. A resting close keeps the rule.
+        # A point of WINZ25 is worth 0.20: the resting close (1 x 200 x 0.20 =
+        # 40) is over the limit of 30; the opening order (1 x 105 x 0.20 = 21)
+        # was not. A resting close keeps the rule.
         assert resting.json()["state"] == "REJECTED"
         assert "max_open_notional" in resting.json()["reason"]
 

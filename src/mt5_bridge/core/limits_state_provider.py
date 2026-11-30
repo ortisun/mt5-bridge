@@ -130,7 +130,7 @@ def compute_limits_state(
     )
     open_notional = sum(
         (
-            entry.volume * price
+            entry.volume * price * entry.unit_value
             for entry in journal.list_open_exposure_no_transaction()
             if entry.client_order_id != excluding and (price := _exposure_price(entry)) is not None
         ),
