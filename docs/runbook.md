@@ -231,19 +231,25 @@ when it is gone.
 ## Trading-phase evidence and auction participation (audit F4b)
 
 `GET /v1/symbols/{symbol}` reports `trading_phase`
-(`CONTINUOUS`/`PRE_OPEN_AUCTION`/`CLOSING_AUCTION`/`HALTED`/`CLOSED`), a
+(`CONTINUOUS`/`PRE_OPEN_AUCTION`/`CLOSING_AUCTION`/`HALTED`/`CLOSED`/`UNKNOWN`), a
 bridge-side approximation from that symbol's own `trading_allowed` and
 declared `sessions` (`core.trading_phase.classify_trading_phase`, using
 `MT5_BRIDGE_AUCTION_WINDOW_SECONDS`, default 300) — never a broker-confirmed
 exchange phase; qualifying it against B3's actual auction schedule is external
-to this bridge (ADR-078). The WS `status` channel publishes a phase-change
+to this bridge (ADR-078). A symbol that declares no session at all is
+`UNKNOWN`: the real terminal client declares none, because the `MetaTrader5`
+package offers no session API, so against the real terminal every symbol
+the terminal lets trade is `UNKNOWN` (until release 1.3.1 it was `CLOSED`,
+which on 2026-11-30 kept a client from trading WINZ26 inside its session). A
+client then takes the hours of a session from its own calendar. The WS `status` channel publishes a phase-change
 event (`symbol`/`trading_phase`) for every symbol a connection already
 watches through `ticks`/`bars`/`book`. `GET /v1/health`'s
 `auction_participation_supported` is the separate, bridge-wide capability
 declaration (`MT5_BRIDGE_AUCTION_PARTICIPATION_SUPPORTED`, default `false`):
 a client (a B3 routing gate, for one) should only admit an
 `AUCTION`-phase route when this is `true`;
-`HALTED`/`CLOSED`/`UNKNOWN` stay blocked regardless. Flipping this to `true`
+`HALTED` and `CLOSED` stay blocked regardless, and `UNKNOWN` follows the
+client's own calendar. Flipping this to `true`
 on this deployment is an operator decision that should follow real auction
 qualification, not merely enabling the flag.
 
