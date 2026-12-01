@@ -4,6 +4,12 @@ One section per release, newest first, written by `make bump` from the commit
 messages (docs/release.md). An entry with the scope **contract** changes the
 REST, WebSocket or gRPC contract.
 
+## v1.4.0 (2026-11-30)
+
+### Feat
+
+- **contract**: a symbol that declares no session has an unknown phase (#10)
+
 ## v1.3.1 (2026-11-29)
 
 ### Fix
