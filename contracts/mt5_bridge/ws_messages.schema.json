@@ -40,7 +40,7 @@
     "TradingPhaseValue": {
       "type": "string",
       "description": "A bridge-side approximation from a symbol's own trading_allowed/sessions data (plan section 114 'B3 Specifics'), never a broker-confirmed exchange phase.",
-      "enum": ["CONTINUOUS", "PRE_OPEN_AUCTION", "CLOSING_AUCTION", "HALTED", "CLOSED"]
+      "enum": ["CONTINUOUS", "PRE_OPEN_AUCTION", "CLOSING_AUCTION", "HALTED", "CLOSED", "UNKNOWN"]
     },
     "TickPayload": {
       "type": "object",

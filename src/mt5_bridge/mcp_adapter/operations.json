@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.2.0",
+  "contract_version": "1.3.0",
   "operations": [
     {
       "name": "get_health",
@@ -540,13 +540,14 @@
           },
           "TradingPhase": {
             "type": "string",
-            "description": "A bridge-side approximation from this symbol's own trading_allowed/sessions data, never a broker-confirmed exchange phase.",
+            "description": "A bridge-side approximation from this symbol's own trading_allowed/sessions data, never a broker-confirmed exchange phase. UNKNOWN when the symbol declares no session at all, as the real terminal client does: a client then takes the hours from its own calendar.",
             "enum": [
               "CONTINUOUS",
               "PRE_OPEN_AUCTION",
               "CLOSING_AUCTION",
               "HALTED",
-              "CLOSED"
+              "CLOSED",
+              "UNKNOWN"
             ]
           }
         }

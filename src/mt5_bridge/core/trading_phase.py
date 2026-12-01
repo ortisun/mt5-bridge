@@ -29,6 +29,10 @@ def classify_trading_phase(
         raise ValueError("trading-phase classification requires a positive auction window")
     if not symbol.trading_allowed:
         return TradingPhase.HALTED
+    if not symbol.sessions:
+        # Found on 2026-11-30: the real client declares no session, and the phase it then
+        # reported, CLOSED, kept a client from trading WINZ26 in its session.
+        return TradingPhase.UNKNOWN
     window = next((w for w in symbol.sessions if w.weekday == now.weekday()), None)
     if window is None:
         return TradingPhase.CLOSED

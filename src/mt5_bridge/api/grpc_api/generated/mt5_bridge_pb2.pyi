@@ -193,6 +193,8 @@ class _TradingPhaseEnumTypeWrapper(_enum_type_wrapper._EnumTypeWrapper[_TradingP
     TRADING_PHASE_CLOSING_AUCTION: _TradingPhase.ValueType  # 3
     TRADING_PHASE_HALTED: _TradingPhase.ValueType  # 4
     TRADING_PHASE_CLOSED: _TradingPhase.ValueType  # 5
+    TRADING_PHASE_UNKNOWN: _TradingPhase.ValueType  # 6
+    """The symbol declares no session, so no phase can be derived."""
 
 class TradingPhase(_TradingPhase, metaclass=_TradingPhaseEnumTypeWrapper):
     """A bridge-side approximation from the symbol's session windows, never a
@@ -205,6 +207,8 @@ TRADING_PHASE_PRE_OPEN_AUCTION: TradingPhase.ValueType  # 2
 TRADING_PHASE_CLOSING_AUCTION: TradingPhase.ValueType  # 3
 TRADING_PHASE_HALTED: TradingPhase.ValueType  # 4
 TRADING_PHASE_CLOSED: TradingPhase.ValueType  # 5
+TRADING_PHASE_UNKNOWN: TradingPhase.ValueType  # 6
+"""The symbol declares no session, so no phase can be derived."""
 Global___TradingPhase: _TypeAlias = TradingPhase  # noqa: Y015
 
 class _OrderState:
