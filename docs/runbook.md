@@ -23,6 +23,20 @@ bridge is usable: `terminal_connected`, `algo_trading_enabled`, and
 `clock_drift_within_threshold` must all be true, and `kill_switch_state`
 must be `NORMAL` (a restart never clears an armed kill switch by design).
 
+A guest paused with its host (the Mac slept on 2026-11-30) comes back with its
+clock behind, by 5,154 seconds that day, and the bridge refuses every order
+while the drift is past its threshold. The guest's time service found no data
+from `time.windows.com`; it was pointed at public servers, and keeps its clock
+from them:
+
+```powershell
+w32tm /config /manualpeerlist:"a.st1.ntp.br,0x8 pool.ntp.org,0x8 time.cloudflare.com,0x8" /syncfromflags:manual /reliable:no /update
+net stop w32time; net start w32time; w32tm /resync /force
+```
+
+After a pause, run `w32tm /resync /force` and wait for
+`clock_drift_within_threshold` to be true.
+
 ## Daily-loss baseline and unpriced MARKET orders (audit F1/F2)
 
 `LimitsGuard`'s daily-loss baseline is now a persisted, account-bound,
