@@ -99,3 +99,11 @@ def test_rejects_a_non_positive_auction_window() -> None:
     symbol = _symbol(sessions=_monday_session())
     with pytest.raises(ValueError):
         classify_trading_phase(symbol, now=_at(12, 0), auction_window=timedelta(0))
+
+
+def test_a_symbol_that_declares_no_session_has_an_unknown_phase() -> None:
+    """The real terminal client declares none: on 2026-11-30 it reported WINZ26 CLOSED
+    inside its session, which kept a client from trading."""
+    symbol = _symbol(sessions=())
+    phase = classify_trading_phase(symbol, now=_at(12, 0), auction_window=_AUCTION_WINDOW)
+    assert phase is TradingPhase.UNKNOWN

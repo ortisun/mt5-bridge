@@ -260,6 +260,10 @@ class TradingPhase(StrEnum):
     CLOSING_AUCTION = "CLOSING_AUCTION"
     HALTED = "HALTED"
     CLOSED = "CLOSED"
+    UNKNOWN = "UNKNOWN"
+    """The symbol declares no session at all, so no phase can be derived: the real
+    terminal client reads none (the MetaTrader5 package offers no session API), and
+    a client takes the hours from its own calendar."""
 
 
 class TickAggressor(StrEnum):

@@ -168,6 +168,8 @@ enum TradingPhase {
   TRADING_PHASE_CLOSING_AUCTION = 3;
   TRADING_PHASE_HALTED = 4;
   TRADING_PHASE_CLOSED = 5;
+  // The symbol declares no session, so no phase can be derived.
+  TRADING_PHASE_UNKNOWN = 6;
 }
 
 enum OrderState {
