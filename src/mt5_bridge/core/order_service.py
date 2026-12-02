@@ -727,7 +727,11 @@ class OrderService:
                 return self._reject_worker_unavailable(client_order_id, error)
             quote_read_at = self._clock.now_utc()
             bound = conservative_notional_price(
-                tick, side=side, now=quote_read_at, max_age_seconds=self._quote_max_age_seconds
+                tick,
+                side=side,
+                now=quote_read_at,
+                max_age_seconds=self._quote_max_age_seconds,
+                max_ahead_seconds=self._clock_drift_threshold_seconds,
             )
             if bound.price is None and not reduce_only:
                 return SubmitResult(

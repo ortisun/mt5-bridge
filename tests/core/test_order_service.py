@@ -391,9 +391,11 @@ class TestUnpricedMarketOrdersAreBounded:
         assert result.entry.created_at == received_at
 
     @pytest.mark.asyncio
-    async def test_a_tick_after_the_terminal_read_time_is_rejected(
+    async def test_a_tick_further_ahead_than_the_clock_drift_is_rejected(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        """A tick may be stamped up to the clock drift threshold (2s here) after the
+        bridge's read time; one further ahead is refused as future-dated."""
         clock = FixedClock(1_700_000_000_000)
         service, client, _kill_switch = make_service(clock=clock)
 
@@ -401,7 +403,7 @@ class TestUnpricedMarketOrdersAreBounded:
             clock.advance(0.001)
             return Tick(
                 symbol=symbol,
-                time_msc=clock.now_ms() + 1,
+                time_msc=clock.now_ms() + 2_001,
                 bid=Decimal(100),
                 ask=Decimal(101),
                 last=Decimal(100),

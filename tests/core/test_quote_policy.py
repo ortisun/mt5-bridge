@@ -93,3 +93,30 @@ def test_a_non_positive_bid_is_rejected() -> None:
     assert result.price is None
     assert result.rejection_reason is not None
     assert "bid" in result.rejection_reason
+
+
+def test_a_quote_ahead_within_the_clock_drift_is_accepted() -> None:
+    """The guest's clock 0.2s behind the trade server's, as on 2026-12-02."""
+    result = conservative_notional_price(
+        tick(age_seconds=-0.2),
+        side=OrderSide.BUY,
+        now=NOW,
+        max_age_seconds=5.0,
+        max_ahead_seconds=2.0,
+    )
+
+    assert result.price == Decimal(101)
+
+
+def test_a_quote_ahead_beyond_the_clock_drift_is_rejected() -> None:
+    result = conservative_notional_price(
+        tick(age_seconds=-2.1),
+        side=OrderSide.BUY,
+        now=NOW,
+        max_age_seconds=5.0,
+        max_ahead_seconds=2.0,
+    )
+
+    assert result.price is None
+    assert result.rejection_reason is not None
+    assert "future" in result.rejection_reason
