@@ -4,6 +4,12 @@ One section per release, newest first, written by `make bump` from the commit
 messages (docs/release.md). An entry with the scope **contract** changes the
 REST, WebSocket or gRPC contract.
 
+## v1.4.1 (2026-12-02)
+
+### Fix
+
+- **core**: a quote stamped ahead by no more than the clock drift bounds a market order (#12)
+
 ## v1.4.0 (2026-11-30)
 
 ### Feat
