@@ -26,15 +26,30 @@ class QuoteBoundResult:
 
 
 def conservative_notional_price(
-    tick: Tick | None, *, side: OrderSide, now: datetime, max_age_seconds: float
+    tick: Tick | None,
+    *,
+    side: OrderSide,
+    now: datetime,
+    max_age_seconds: float,
+    max_ahead_seconds: float = 0.0,
 ) -> QuoteBoundResult:
+    """``max_ahead_seconds`` is how far a quote may be stamped after ``now``.
+
+    The trade server stamps a tick by its own clock, and this host's clock
+    may run a little behind it: on the Rico demo terminal on 2026-12-02 it
+    ran 0.2s behind, so at a busy open nearly every latest tick looked
+    future-dated and every MARKET order was refused. A quote ahead by no more
+    than the clock drift the bridge already accepts
+    (``MT5_BRIDGE_CLOCK_DRIFT_THRESHOLD_SECONDS``) is as fresh as one stamped
+    now; one further ahead is refused.
+    """
     if tick is None:
         return QuoteBoundResult(
             price=None, rejection_reason="no quote available to bound the order's notional"
         )
     tick_time = datetime.fromtimestamp(tick.time_msc / 1000, tz=UTC)
     age_seconds = (now - tick_time).total_seconds()
-    if age_seconds < 0:
+    if age_seconds < -max_ahead_seconds:
         return QuoteBoundResult(
             price=None,
             rejection_reason=f"quote for {tick.symbol} is future-dated",
