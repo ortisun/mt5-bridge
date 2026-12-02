@@ -65,7 +65,10 @@ A MARKET order now needs a fresh quote (`MT5_BRIDGE_QUOTE_MAX_AGE_SECONDS`,
 default 5s) to bound its notional for the max-open-notional check; a missing
 or stale quote for the requested symbol rejects the order before it ever
 reaches the terminal (`GET /v1/orders/{client_order_id}`'s `reason` names
-which). This is a pre-trade gate, not a live-feed requirement: once
+which). A quote stamped after the bridge's clock by no more than
+`MT5_BRIDGE_CLOCK_DRIFT_THRESHOLD_SECONDS` (default 2s) counts as fresh: the
+trade server stamps ticks by its own clock, which the guest's may trail by a
+fraction of a second; one further ahead is refused as future-dated. This is a pre-trade gate, not a live-feed requirement: once
 `ticks`/`bars` polling is running normally for the symbol, quotes stay fresh
 on their own.
 
