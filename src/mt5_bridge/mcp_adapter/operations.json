@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.4.0",
+  "contract_version": "1.5.0",
   "operations": [
     {
       "name": "get_health",
@@ -876,7 +876,8 @@
               "high",
               "low",
               "close",
-              "volume"
+              "volume",
+              "real_volume"
             ],
             "properties": {
               "symbol": {
@@ -901,7 +902,20 @@
                 "$ref": "#/$defs/Decimal"
               },
               "volume": {
-                "$ref": "#/$defs/Decimal"
+                "description": "Tick volume, how many ticks the bar spans (MT5 tick_volume).",
+                "allOf": [
+                  {
+                    "$ref": "#/$defs/Decimal"
+                  }
+                ]
+              },
+              "real_volume": {
+                "description": "Exchange volume, the contracts or lots traded in the bar (MT5 real_volume); \"0\" where the venue reports none. Since contract 1.5.0.",
+                "allOf": [
+                  {
+                    "$ref": "#/$defs/Decimal"
+                  }
+                ]
               }
             }
           },

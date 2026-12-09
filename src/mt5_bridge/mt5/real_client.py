@@ -499,6 +499,7 @@ class RealMt5Client:
                     low=_dec(float(row["low"])),  # type: ignore[call-overload]
                     close=_dec(float(row["close"])),  # type: ignore[call-overload]
                     volume=_dec(float(row["tick_volume"])),  # type: ignore[call-overload]
+                    real_volume=_dec(float(row["real_volume"])),  # type: ignore[call-overload]
                     is_closed=_is_bar_closed(
                         open_epoch=open_epoch, timeframe=timeframe, now_epoch=now_epoch
                     ),

@@ -386,7 +386,11 @@ message Bar {
   string high = 5;
   string low = 6;
   string close = 7;
+  // Tick volume: how many ticks the bar spans (MT5 tick_volume).
   string volume = 8;
+  // Exchange volume: contracts or lots traded (MT5 real_volume); "0" where
+  // the venue reports none. Since contract 1.5.0.
+  string real_volume = 9;
 }
 
 message ListBarsRequest {
@@ -899,12 +903,20 @@ message NetworkEndpoint {
   optional int32 port = 3;
 }
 
+// One tick of kind ALL, each published once in the terminal's order (the
+// ticks channel since contract 1.5.0).
 message TickPayload {
   string symbol = 1;
   string bid = 2;
   string ask = 3;
   string last = 4;
   string volume = 5;
+  // Epoch milliseconds, UTC.
+  int64 time_msc = 6;
+  // UNSPECIFIED when the terminal marks neither side.
+  TickAggressor aggressor = 7;
+  // The terminal's raw TICK_FLAG_* bitmask; unset when it gives none.
+  optional uint32 flags = 8;
 }
 
 message BarPayload {

@@ -951,6 +951,7 @@ class Bar(_message.Message):
     LOW_FIELD_NUMBER: _builtins.int
     CLOSE_FIELD_NUMBER: _builtins.int
     VOLUME_FIELD_NUMBER: _builtins.int
+    REAL_VOLUME_FIELD_NUMBER: _builtins.int
     symbol: _builtins.str
     timeframe: Global___Timeframe.ValueType
     time: _builtins.int
@@ -960,6 +961,11 @@ class Bar(_message.Message):
     low: _builtins.str
     close: _builtins.str
     volume: _builtins.str
+    """Tick volume: how many ticks the bar spans (MT5 tick_volume)."""
+    real_volume: _builtins.str
+    """Exchange volume: contracts or lots traded (MT5 real_volume); "0" where
+    the venue reports none. Since contract 1.5.0.
+    """
     def __init__(
         self,
         *,
@@ -971,10 +977,11 @@ class Bar(_message.Message):
         low: _builtins.str = ...,
         close: _builtins.str = ...,
         volume: _builtins.str = ...,
+        real_volume: _builtins.str = ...,
     ) -> None: ...
     _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["close", b"close", "high", b"high", "low", b"low", "open", b"open", "symbol", b"symbol", "time", b"time", "timeframe", b"timeframe", "volume", b"volume"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["close", b"close", "high", b"high", "low", b"low", "open", b"open", "real_volume", b"real_volume", "symbol", b"symbol", "time", b"time", "timeframe", b"timeframe", "volume", b"volume"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
     def WhichOneof(self, oneof_group: _Never) -> None: ...
 
@@ -2919,6 +2926,10 @@ Global___NetworkEndpoint: _TypeAlias = NetworkEndpoint  # noqa: Y015
 
 @_typing.final
 class TickPayload(_message.Message):
+    """One tick of kind ALL, each published once in the terminal's order (the
+    ticks channel since contract 1.5.0).
+    """
+
     DESCRIPTOR: _descriptor.Descriptor
 
     SYMBOL_FIELD_NUMBER: _builtins.int
@@ -2926,11 +2937,20 @@ class TickPayload(_message.Message):
     ASK_FIELD_NUMBER: _builtins.int
     LAST_FIELD_NUMBER: _builtins.int
     VOLUME_FIELD_NUMBER: _builtins.int
+    TIME_MSC_FIELD_NUMBER: _builtins.int
+    AGGRESSOR_FIELD_NUMBER: _builtins.int
+    FLAGS_FIELD_NUMBER: _builtins.int
     symbol: _builtins.str
     bid: _builtins.str
     ask: _builtins.str
     last: _builtins.str
     volume: _builtins.str
+    time_msc: _builtins.int
+    """Epoch milliseconds, UTC."""
+    aggressor: Global___TickAggressor.ValueType
+    """UNSPECIFIED when the terminal marks neither side."""
+    flags: _builtins.int
+    """The terminal's raw TICK_FLAG_* bitmask; unset when it gives none."""
     def __init__(
         self,
         *,
@@ -2939,12 +2959,17 @@ class TickPayload(_message.Message):
         ask: _builtins.str = ...,
         last: _builtins.str = ...,
         volume: _builtins.str = ...,
+        time_msc: _builtins.int = ...,
+        aggressor: Global___TickAggressor.ValueType = ...,
+        flags: _builtins.int | None = ...,
     ) -> None: ...
-    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    _HasFieldArgType: _TypeAlias = _typing.Literal["_flags", b"_flags", "flags", b"flags"]  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["ask", b"ask", "bid", b"bid", "last", b"last", "symbol", b"symbol", "volume", b"volume"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["_flags", b"_flags", "aggressor", b"aggressor", "ask", b"ask", "bid", b"bid", "flags", b"flags", "last", b"last", "symbol", b"symbol", "time_msc", b"time_msc", "volume", b"volume"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
-    def WhichOneof(self, oneof_group: _Never) -> None: ...
+    _WhichOneofReturnType__flags: _TypeAlias = _typing.Literal["flags"]  # noqa: Y015
+    _WhichOneofArgType__flags: _TypeAlias = _typing.Literal["_flags", b"_flags"]  # noqa: Y015
+    def WhichOneof(self, oneof_group: _WhichOneofArgType__flags) -> _WhichOneofReturnType__flags | None: ...
 
 Global___TickPayload: _TypeAlias = TickPayload  # noqa: Y015
 

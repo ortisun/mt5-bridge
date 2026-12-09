@@ -2,12 +2,14 @@
 history reconciliation."""
 
 from decimal import Decimal
+from typing import cast
 
 from mt5_bridge.core.database import BridgeDatabase
 from mt5_bridge.core.oms_state import BridgeOrderState
 from mt5_bridge.core.order_journal import OrderJournal
 from mt5_bridge.core.pollers import BarPoller, BookPoller, ExecutionPoller, TickPoller
 from mt5_bridge.core.sequence_log import SequenceLog
+from mt5_bridge.mt5.client import Mt5Client
 from mt5_bridge.mt5.fake_client import FakeMt5Client
 from mt5_bridge.mt5.models import (
     Bar,
@@ -18,6 +20,9 @@ from mt5_bridge.mt5.models import (
     NewOrderIntent,
     OrderSide,
     OrderType,
+    Tick,
+    TickAggressor,
+    TickKind,
     Timeframe,
     TimeInForce,
 )
@@ -86,6 +91,114 @@ class TestTickPoller:
         events = poller.poll_once(client, [WINZ25])
 
         assert events == ()
+
+
+class _WholeSecondClient:
+    """Delegates to the fake terminal but starts every tick read at the whole
+    second, as the real terminal does (``Mt5Client.copy_ticks``)."""
+
+    def __init__(self, inner: FakeMt5Client) -> None:
+        self._inner = inner
+
+    def symbol_tick(self, symbol: str) -> Tick | None:
+        return self._inner.symbol_tick(symbol)
+
+    def copy_ticks(
+        self, symbol: str, date_from_msc: int, count: int, kind: TickKind = TickKind.TRADE
+    ) -> tuple[Tick, ...]:
+        return self._inner.copy_ticks(symbol, date_from_msc // 1000 * 1000, count, kind)
+
+
+def _trade(client: FakeMt5Client, price: int) -> None:
+    client.set_tick(
+        WINZ25,
+        bid=Decimal(price - 5),
+        ask=Decimal(price),
+        last=Decimal(price),
+        volume=Decimal(1),
+        aggressor=TickAggressor.BUY,
+        flags=TICK_FLAG_LAST | TICK_FLAG_BUY,
+    )
+
+
+TICK_FLAG_BID = 2
+TICK_FLAG_LAST = 8
+TICK_FLAG_BUY = 32
+
+
+class TestTickPollerPublishesEveryTick:
+    def test_every_trade_between_two_polls_is_published_in_order(self) -> None:
+        clock = FixedClock(NOW_MS)
+        client = connected_client(clock)
+        _trade(client, 100)
+        poller = TickPoller()
+        poller.poll_once(client, [WINZ25])
+        for price in (105, 110, 115):
+            clock.advance(1)
+            _trade(client, price)
+
+        events = poller.poll_once(client, [WINZ25])
+
+        assert [tick.last for tick in events] == [Decimal(105), Decimal(110), Decimal(115)]
+
+    def test_a_quote_change_is_published_with_its_flags(self) -> None:
+        clock = FixedClock(NOW_MS)
+        client = connected_client(clock)
+        _trade(client, 100)
+        poller = TickPoller()
+        poller.poll_once(client, [WINZ25])
+        clock.advance(1)
+        client.push_quote_tick(WINZ25, bid=Decimal(98), ask=Decimal(100), flags=TICK_FLAG_BID)
+
+        events = poller.poll_once(client, [WINZ25])
+
+        assert [(tick.bid, tick.flags, tick.aggressor) for tick in events] == [
+            (Decimal(98), TICK_FLAG_BID, None)
+        ]
+
+    def test_a_read_from_the_whole_second_publishes_no_tick_twice(self) -> None:
+        clock = FixedClock(NOW_MS + 250)
+        fake = connected_client(clock)
+        # Only the two reads TickPoller makes are needed from the double.
+        client = cast(Mt5Client, _WholeSecondClient(fake))
+        _trade(fake, 100)
+        poller = TickPoller()
+        poller.poll_once(client, [WINZ25])
+        _trade(fake, 105)
+        clock.advance(1)
+        _trade(fake, 110)
+
+        second = poller.poll_once(client, [WINZ25])
+        third = poller.poll_once(client, [WINZ25])
+
+        assert [tick.last for tick in second] == [Decimal(105), Decimal(110)]
+        assert third == ()
+
+    def test_a_tick_arriving_later_in_the_same_millisecond_is_published(self) -> None:
+        clock = FixedClock(NOW_MS)
+        client = connected_client(clock)
+        _trade(client, 100)
+        _trade(client, 105)
+        poller = TickPoller()
+        first = poller.poll_once(client, [WINZ25])
+        _trade(client, 110)
+
+        second = poller.poll_once(client, [WINZ25])
+
+        assert [tick.last for tick in first] == [Decimal(100), Decimal(105)]
+        assert [tick.last for tick in second] == [Decimal(110)]
+
+    def test_a_new_subscription_skips_history_before_the_latest_millisecond(self) -> None:
+        clock = FixedClock(NOW_MS)
+        client = connected_client(clock)
+        _trade(client, 100)
+        clock.advance(5)
+        _trade(client, 105)
+        poller = TickPoller()
+
+        events = poller.poll_once(client, [WINZ25])
+
+        assert [tick.last for tick in events] == [Decimal(105)]
 
 
 class _ForceFormingBarClient:

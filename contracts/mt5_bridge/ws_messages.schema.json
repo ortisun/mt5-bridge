@@ -44,19 +44,31 @@
     },
     "TickPayload": {
       "type": "object",
+      "description": "One tick of kind ALL (a deal, a change of the best bid or ask, or both), each published once in the terminal's order; read flags to tell them apart. A new subscription starts at the millisecond of the latest tick. time_msc, aggressor and flags were added in contract 1.5.0; before it the channel sent only the latest tick at each poll.",
       "required": ["symbol", "bid", "ask", "last", "volume"],
       "properties": {
         "symbol": { "type": "string", "minLength": 1 },
+        "time_msc": { "type": "integer", "description": "Milliseconds since the Unix epoch, UTC; the same instant as ts_utc." },
         "bid": { "$ref": "#/$defs/Decimal" },
         "ask": { "$ref": "#/$defs/Decimal" },
         "last": { "$ref": "#/$defs/Decimal" },
-        "volume": { "$ref": "#/$defs/Decimal" }
+        "volume": { "$ref": "#/$defs/Decimal" },
+        "aggressor": {
+          "type": ["string", "null"],
+          "enum": ["BUY", "SELL", "BOTH", null],
+          "description": "The side that took liquidity, as the terminal marks it; null when it marks neither. A broker's synthetic continuous series marks every tick BUY: read the aggressor of a real contract only."
+        },
+        "flags": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "description": "The terminal's raw TICK_FLAG_* bitmask, unchanged: BID 2, ASK 4, LAST 8, VOLUME 16, BUY 32, SELL 64. LAST marks a deal, BID or ASK a change of the best quote. Null when the terminal gives no flags."
+        }
       },
       "additionalProperties": false
     },
     "BarPayload": {
       "type": "object",
-      "required": ["symbol", "timeframe", "open", "high", "low", "close", "volume"],
+      "required": ["symbol", "timeframe", "open", "high", "low", "close", "volume", "real_volume"],
       "properties": {
         "symbol": { "type": "string", "minLength": 1 },
         "timeframe": { "$ref": "#/$defs/Timeframe" },
@@ -64,7 +76,8 @@
         "high": { "$ref": "#/$defs/Decimal" },
         "low": { "$ref": "#/$defs/Decimal" },
         "close": { "$ref": "#/$defs/Decimal" },
-        "volume": { "$ref": "#/$defs/Decimal" }
+        "volume": { "$ref": "#/$defs/Decimal", "description": "Tick volume (MT5 tick_volume)." },
+        "real_volume": { "$ref": "#/$defs/Decimal", "description": "Exchange volume (MT5 real_volume); 0 where the venue reports none. Since contract 1.5.0." }
       },
       "additionalProperties": false
     },
