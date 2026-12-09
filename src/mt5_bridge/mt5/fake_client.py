@@ -499,6 +499,7 @@ class FakeMt5Client:
         last: Decimal,
         volume: Decimal,
         aggressor: TickAggressor | None = None,
+        flags: int | None = None,
     ) -> None:
         tick = Tick(
             symbol=symbol,
@@ -508,11 +509,14 @@ class FakeMt5Client:
             last=last,
             volume=volume,
             aggressor=aggressor,
+            flags=flags,
         )
         self._ticks[symbol] = tick
         self._tick_history.setdefault(symbol, []).append(tick)
 
-    def push_quote_tick(self, symbol: str, *, bid: Decimal, ask: Decimal) -> None:
+    def push_quote_tick(
+        self, symbol: str, *, bid: Decimal, ask: Decimal, flags: int | None = None
+    ) -> None:
         """Record a change of the best bid or ask without a deal: a tick
         ``copy_ticks`` returns for ``INFO`` and ``ALL``, never for ``TRADE``."""
         last = self._ticks.get(symbol)
@@ -523,6 +527,7 @@ class FakeMt5Client:
             ask=ask,
             last=last.last if last is not None else Decimal(0),
             volume=Decimal(0),
+            flags=flags,
         )
         self._ticks[symbol] = tick
         self._quote_ticks.setdefault(symbol, []).append(tick)

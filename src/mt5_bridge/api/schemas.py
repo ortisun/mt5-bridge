@@ -150,6 +150,7 @@ class TickResponse(ApiModel):
     last: DecimalStr
     volume: DecimalStr
     aggressor: str | None = None
+    flags: int | None = None
 
 
 class BarsPageResponse(ApiModel):

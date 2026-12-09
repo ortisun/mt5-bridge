@@ -51,7 +51,7 @@ def create_app(
         if start_background_loops_on_startup or grpc_options is not None
         else None
     )
-    app = FastAPI(title="mt5-bridge", version="1.3.0", lifespan=lifespan)
+    app = FastAPI(title="mt5-bridge", version="1.4.0", lifespan=lifespan)
     app.state.bridge = state
     app.add_middleware(MaxBodySizeMiddleware, max_bytes=state.settings.max_request_body_bytes)
     # Added last, so outermost: it also observes a request rejected above.

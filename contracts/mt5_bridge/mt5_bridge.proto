@@ -429,6 +429,11 @@ message Tick {
   // it marks neither. A broker's synthetic continuous series marks every tick
   // BUY: read the aggressor of a real contract only.
   TickAggressor aggressor = 7;
+  // The terminal's raw TICK_FLAG_* bitmask, unchanged: BID 2, ASK 4, LAST 8,
+  // VOLUME 16, BUY 32, SELL 64. LAST marks a deal, BID/ASK a change of the
+  // best quote: read it to split the ticks of kind ALL. Unset when the
+  // terminal gives no flags.
+  optional uint32 flags = 8;
 }
 
 enum TickAggressor {
