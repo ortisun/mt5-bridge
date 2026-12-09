@@ -4,6 +4,12 @@ One section per release, newest first, written by `make bump` from the commit
 messages (docs/release.md). An entry with the scope **contract** changes the
 REST, WebSocket or gRPC contract.
 
+## v1.5.0 (2026-12-09)
+
+### Feat
+
+- **contract**: a tick carries the terminal's raw flags (#14)
+
 ## v1.4.1 (2026-12-02)
 
 ### Fix
