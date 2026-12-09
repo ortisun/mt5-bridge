@@ -546,6 +546,7 @@ class FakeMt5Client:
         low: Decimal | int,
         c: Decimal | int,
         volume: Decimal | int,
+        real_volume: Decimal | int = 0,
     ) -> None:
         """Close the current forming bar (if any) and open a new one."""
         key = (symbol, timeframe)
@@ -562,6 +563,7 @@ class FakeMt5Client:
                 low=Decimal(low),
                 close=Decimal(c),
                 volume=Decimal(volume),
+                real_volume=Decimal(real_volume),
                 is_closed=False,
             )
         )

@@ -951,6 +951,7 @@ class Bar(_message.Message):
     LOW_FIELD_NUMBER: _builtins.int
     CLOSE_FIELD_NUMBER: _builtins.int
     VOLUME_FIELD_NUMBER: _builtins.int
+    REAL_VOLUME_FIELD_NUMBER: _builtins.int
     symbol: _builtins.str
     timeframe: Global___Timeframe.ValueType
     time: _builtins.int
@@ -960,6 +961,11 @@ class Bar(_message.Message):
     low: _builtins.str
     close: _builtins.str
     volume: _builtins.str
+    """Tick volume: how many ticks the bar spans (MT5 tick_volume)."""
+    real_volume: _builtins.str
+    """Exchange volume: contracts or lots traded (MT5 real_volume); "0" where
+    the venue reports none. Since contract 1.5.0.
+    """
     def __init__(
         self,
         *,
@@ -971,10 +977,11 @@ class Bar(_message.Message):
         low: _builtins.str = ...,
         close: _builtins.str = ...,
         volume: _builtins.str = ...,
+        real_volume: _builtins.str = ...,
     ) -> None: ...
     _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["close", b"close", "high", b"high", "low", b"low", "open", b"open", "symbol", b"symbol", "time", b"time", "timeframe", b"timeframe", "volume", b"volume"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["close", b"close", "high", b"high", "low", b"low", "open", b"open", "real_volume", b"real_volume", "symbol", b"symbol", "time", b"time", "timeframe", b"timeframe", "volume", b"volume"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
     def WhichOneof(self, oneof_group: _Never) -> None: ...
 

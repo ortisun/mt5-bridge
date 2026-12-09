@@ -68,7 +68,7 @@
     },
     "BarPayload": {
       "type": "object",
-      "required": ["symbol", "timeframe", "open", "high", "low", "close", "volume"],
+      "required": ["symbol", "timeframe", "open", "high", "low", "close", "volume", "real_volume"],
       "properties": {
         "symbol": { "type": "string", "minLength": 1 },
         "timeframe": { "$ref": "#/$defs/Timeframe" },
@@ -76,7 +76,8 @@
         "high": { "$ref": "#/$defs/Decimal" },
         "low": { "$ref": "#/$defs/Decimal" },
         "close": { "$ref": "#/$defs/Decimal" },
-        "volume": { "$ref": "#/$defs/Decimal" }
+        "volume": { "$ref": "#/$defs/Decimal", "description": "Tick volume (MT5 tick_volume)." },
+        "real_volume": { "$ref": "#/$defs/Decimal", "description": "Exchange volume (MT5 real_volume); 0 where the venue reports none. Since contract 1.5.0." }
       },
       "additionalProperties": false
     },

@@ -317,6 +317,7 @@ class Bar:
     low: Decimal
     close: Decimal
     volume: Decimal
+    """Tick volume: how many ticks the bar spans (MT5 ``tick_volume``)."""
     is_closed: bool
     """``copy_rates_from_pos`` position 0 is the still-forming bar. This
     bridge never trusts the raw client to have excluded it: callers must
@@ -325,6 +326,9 @@ class Bar:
     """The terminal's own, unconverted epoch — set only by
     ``ServerWallClockTerminal`` (``mt5/terminal_time.py``), never inferred.
     ``None`` when no wall-clock conversion happened (module docstring)."""
+    real_volume: Decimal = Decimal(0)
+    """Exchange volume: contracts or lots traded in the bar (MT5
+    ``real_volume``). Zero where the venue reports none, as on forex."""
 
 
 @dataclass(frozen=True, slots=True)

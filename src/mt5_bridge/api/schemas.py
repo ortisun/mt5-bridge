@@ -140,6 +140,7 @@ class BarResponse(ApiModel):
     low: DecimalStr
     close: DecimalStr
     volume: DecimalStr
+    real_volume: DecimalStr
 
 
 class TickResponse(ApiModel):

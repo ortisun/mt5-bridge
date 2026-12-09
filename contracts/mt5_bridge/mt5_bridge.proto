@@ -386,7 +386,11 @@ message Bar {
   string high = 5;
   string low = 6;
   string close = 7;
+  // Tick volume: how many ticks the bar spans (MT5 tick_volume).
   string volume = 8;
+  // Exchange volume: contracts or lots traded (MT5 real_volume); "0" where
+  // the venue reports none. Since contract 1.5.0.
+  string real_volume = 9;
 }
 
 message ListBarsRequest {

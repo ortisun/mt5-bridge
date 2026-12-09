@@ -147,7 +147,15 @@ def terminal(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[ScriptedMt5, Cal
 
 
 def _bar(time: int) -> dict[str, float]:
-    return {"time": time, "open": 10.0, "high": 12.0, "low": 9.0, "close": 11.0, "tick_volume": 7.0}
+    return {
+        "time": time,
+        "open": 10.0,
+        "high": 12.0,
+        "low": 9.0,
+        "close": 11.0,
+        "tick_volume": 7.0,
+        "real_volume": 25.0,
+    }
 
 
 def _tick(time_msc: int, flags: int) -> dict[str, float]:
@@ -190,6 +198,17 @@ def test_bars_the_terminal_returns_from_outside_the_range_are_left_out(
     bars = make_client().copy_bars_range("WIN$N", Timeframe.M1, 1_000, 2_000)
 
     assert [bar.time for bar in bars] == [1_000, 1_940]
+
+
+def test_a_bar_carries_the_tick_volume_and_the_exchange_volume(
+    terminal: tuple[ScriptedMt5, Callable[[], Any]],
+) -> None:
+    scripted, make_client = terminal
+    scripted.bars = [_bar(1_000)]
+
+    (bar,) = make_client().copy_bars_range("WIN$N", Timeframe.M1, 1_000, 2_000)
+
+    assert (bar.volume, bar.real_volume) == (Decimal(7), Decimal(25))
 
 
 def test_trade_ticks_are_asked_for_and_carry_the_side_that_took_liquidity(

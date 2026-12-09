@@ -52,6 +52,7 @@ def _bar_response(bar: Bar) -> BarResponse:
         low=bar.low,
         close=bar.close,
         volume=bar.volume,
+        real_volume=bar.real_volume,
     )
 
 

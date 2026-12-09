@@ -31,6 +31,7 @@ def _bar(bar: Bar) -> pb.Bar:
         low=str(bar.low),
         close=str(bar.close),
         volume=str(bar.volume),
+        real_volume=str(bar.real_volume),
     )
 
 

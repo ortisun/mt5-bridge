@@ -1084,7 +1084,7 @@ components:
             trading_phase: { $ref: "#/components/schemas/TradingPhase" }
     Bar:
       type: object
-      required: [symbol, timeframe, time, open, high, low, close, volume]
+      required: [symbol, timeframe, time, open, high, low, close, volume, real_volume]
       properties:
         symbol: { type: string }
         timeframe: { type: string }
@@ -1093,7 +1093,15 @@ components:
         high: { $ref: "#/components/schemas/Decimal" }
         low: { $ref: "#/components/schemas/Decimal" }
         close: { $ref: "#/components/schemas/Decimal" }
-        volume: { $ref: "#/components/schemas/Decimal" }
+        volume:
+          description: Tick volume, how many ticks the bar spans (MT5 tick_volume).
+          allOf: [{ $ref: "#/components/schemas/Decimal" }]
+        real_volume:
+          description: >
+            Exchange volume, the contracts or lots traded in the bar (MT5
+            real_volume); "0" where the venue reports none. Since contract
+            1.5.0.
+          allOf: [{ $ref: "#/components/schemas/Decimal" }]
     Tick:
       type: object
       required: [symbol, time_msc, bid, ask, last, volume]
