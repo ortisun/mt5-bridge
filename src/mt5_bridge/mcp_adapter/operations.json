@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.3.0",
+  "contract_version": "1.4.0",
   "operations": [
     {
       "name": "get_health",
@@ -1005,6 +1005,14 @@
                   "BOTH",
                   null
                 ]
+              },
+              "flags": {
+                "description": "The terminal's raw TICK_FLAG_* bitmask for this tick, unchanged: BID 2, ASK 4, LAST 8, VOLUME 16, BUY 32, SELL 64. LAST marks a deal and BID or ASK a change of the best quote, so a client that reads ticks of kind ALL tells the two apart with it; a tick can carry both. Absent or null when the terminal gives no flags. Added in contract 1.4.0.",
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
               }
             }
           }
@@ -1146,6 +1154,14 @@
                   "BOTH",
                   null
                 ]
+              },
+              "flags": {
+                "description": "The terminal's raw TICK_FLAG_* bitmask for this tick, unchanged: BID 2, ASK 4, LAST 8, VOLUME 16, BUY 32, SELL 64. LAST marks a deal and BID or ASK a change of the best quote, so a client that reads ticks of kind ALL tells the two apart with it; a tick can carry both. Absent or null when the terminal gives no flags. Added in contract 1.4.0.",
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
               }
             }
           },

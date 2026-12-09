@@ -215,6 +215,30 @@ def test_trade_ticks_are_asked_for_and_carry_the_side_that_took_liquidity(
     assert ticks[0].last == Decimal("10.5")
 
 
+def test_every_tick_carries_the_raw_flags_the_terminal_reports(
+    terminal: tuple[ScriptedMt5, Callable[[], Any]],
+) -> None:
+    scripted, make_client = terminal
+    scripted.ticks = [
+        _tick(1_000, _TRADE | TICK_FLAG_BUY),
+        _tick(1_001, TICK_FLAG_BID | TICK_FLAG_ASK),
+        _tick(1_002, 0),
+    ]
+    scripted.latest = LatestTick(1, 1_000, 10.0, 10.5, 10.0, 2.0, TICK_FLAG_BID)
+
+    ticks = make_client().copy_ticks("WINZ26", 5_000, 1_000)
+    latest = make_client().symbol_tick("WINZ26")
+
+    assert [tick.flags for tick in ticks] == [
+        _TRADE | TICK_FLAG_BUY,
+        TICK_FLAG_BID | TICK_FLAG_ASK,
+        0,
+    ]
+    assert latest is not None
+    assert latest.flags == TICK_FLAG_BID
+    assert latest.aggressor is None
+
+
 def test_the_latest_tick_carries_the_side_that_took_liquidity(
     terminal: tuple[ScriptedMt5, Callable[[], Any]],
 ) -> None:

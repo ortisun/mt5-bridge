@@ -1091,6 +1091,7 @@ class Tick(_message.Message):
     LAST_FIELD_NUMBER: _builtins.int
     VOLUME_FIELD_NUMBER: _builtins.int
     AGGRESSOR_FIELD_NUMBER: _builtins.int
+    FLAGS_FIELD_NUMBER: _builtins.int
     symbol: _builtins.str
     time_msc: _builtins.int
     """Epoch milliseconds."""
@@ -1103,6 +1104,12 @@ class Tick(_message.Message):
     it marks neither. A broker's synthetic continuous series marks every tick
     BUY: read the aggressor of a real contract only.
     """
+    flags: _builtins.int
+    """The terminal's raw TICK_FLAG_* bitmask, unchanged: BID 2, ASK 4, LAST 8,
+    VOLUME 16, BUY 32, SELL 64. LAST marks a deal, BID/ASK a change of the
+    best quote: read it to split the ticks of kind ALL. Unset when the
+    terminal gives no flags.
+    """
     def __init__(
         self,
         *,
@@ -1113,12 +1120,15 @@ class Tick(_message.Message):
         last: _builtins.str = ...,
         volume: _builtins.str = ...,
         aggressor: Global___TickAggressor.ValueType = ...,
+        flags: _builtins.int | None = ...,
     ) -> None: ...
-    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    _HasFieldArgType: _TypeAlias = _typing.Literal["_flags", b"_flags", "flags", b"flags"]  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["aggressor", b"aggressor", "ask", b"ask", "bid", b"bid", "last", b"last", "symbol", b"symbol", "time_msc", b"time_msc", "volume", b"volume"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["_flags", b"_flags", "aggressor", b"aggressor", "ask", b"ask", "bid", b"bid", "flags", b"flags", "last", b"last", "symbol", b"symbol", "time_msc", b"time_msc", "volume", b"volume"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
-    def WhichOneof(self, oneof_group: _Never) -> None: ...
+    _WhichOneofReturnType__flags: _TypeAlias = _typing.Literal["flags"]  # noqa: Y015
+    _WhichOneofArgType__flags: _TypeAlias = _typing.Literal["_flags", b"_flags"]  # noqa: Y015
+    def WhichOneof(self, oneof_group: _WhichOneofArgType__flags) -> _WhichOneofReturnType__flags | None: ...
 
 Global___Tick: _TypeAlias = Tick  # noqa: Y015
 

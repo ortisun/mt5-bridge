@@ -60,6 +60,29 @@ def test_a_tick_carries_the_aggressor_the_terminal_marks_and_null_without_one() 
     assert [row["aggressor"] for row in unmarked.json()] == [None]
 
 
+def test_a_tick_carries_the_raw_terminal_flags_and_null_without_them() -> None:
+    clock = FixedClock(NOW_MS)
+    app, fake_client, _state = build_test_app(clock=clock)
+    # LAST | VOLUME | SELL: a deal the seller took.
+    fake_client.set_tick(
+        WINZ25,
+        bid=Decimal(10),
+        ask=Decimal(11),
+        last=Decimal(10),
+        volume=Decimal(3),
+        aggressor=TickAggressor.SELL,
+        flags=8 | 16 | 64,
+    )
+    with TypedTestClient(app) as http:
+        flagged = http.get(f"/v1/ticks/latest?symbol={WINZ25}")
+        clock.advance(1)
+        push_tick(fake_client, price=Decimal(11))
+        unflagged = http.get(f"/v1/ticks/latest?symbol={WINZ25}")
+
+    assert [row["flags"] for row in flagged.json()] == [88]
+    assert [row["flags"] for row in unflagged.json()] == [None]
+
+
 _SESSION_OPEN_MS = 1_700_060_400_000
 """2023-11-15 15:00:00 UTC = 12:00 America/Sao_Paulo (Wednesday), inside
 WINZ25's declared 10:00-17:00 session (testkit.fixtures._b3_equity_sessions)."""

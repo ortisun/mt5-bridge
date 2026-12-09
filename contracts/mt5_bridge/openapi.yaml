@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: mt5-bridge
-  version: "1.3.0"
+  version: "1.4.0"
   description: >
     REST v1 contract for the MT5 bridge (plan §114). The bridge is a thin,
     idempotent gateway between its clients and a Windows MetaTrader5 terminal:
@@ -1113,6 +1113,16 @@ components:
             carries no bid or ask: read the aggressor of a real contract only.
           type: ["string", "null"]
           enum: [BUY, SELL, BOTH, null]
+        flags:
+          description: >
+            The terminal's raw TICK_FLAG_* bitmask for this tick, unchanged:
+            BID 2, ASK 4, LAST 8, VOLUME 16, BUY 32, SELL 64. LAST marks a
+            deal and BID or ASK a change of the best quote, so a client that
+            reads ticks of kind ALL tells the two apart with it; a tick can
+            carry both. Absent or null when the terminal gives no flags.
+            Added in contract 1.4.0.
+          type: ["integer", "null"]
+          minimum: 0
     BarsPage:
       type: object
       required:

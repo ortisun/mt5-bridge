@@ -130,6 +130,7 @@ def tick(source: models.Tick) -> pb.Tick:
             if source.aggressor is None
             else TICK_AGGRESSOR.to_pb(source.aggressor)
         ),
+        flags=source.flags,
     )
 
 

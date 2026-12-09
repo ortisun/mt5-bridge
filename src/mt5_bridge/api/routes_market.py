@@ -64,6 +64,7 @@ def _tick_response(tick: Tick) -> TickResponse:
         last=tick.last,
         volume=tick.volume,
         aggressor=None if tick.aggressor is None else tick.aggressor.value,
+        flags=tick.flags,
     )
 
 

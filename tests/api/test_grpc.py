@@ -573,6 +573,23 @@ class TestCalculatorsAndTickKinds:
         assert [t.bid for t in trades.ticks] == ["100"]
         assert sorted(t.bid for t in every.ticks) == ["100", "102"]
 
+    async def test_a_tick_carries_its_flags_and_leaves_them_unset_without_any(self) -> None:
+        state, fake = build_test_app_state()
+        quote(fake)
+        fake.push_quote_tick(WINZ25, bid=Decimal(102), ask=Decimal(103), flags=2 | 4)
+        async with serve_grpc(state) as channel:
+            stub = pb_grpc.MarketDataStub(channel)
+            every = await stub.ListTicks(
+                pb.ListTicksRequest(
+                    symbol=WINZ25, from_time_msc=0, to_time_msc=2**62, kind=pb.TICK_KIND_ALL
+                )
+            )
+
+        by_bid = {t.bid: t for t in every.ticks}
+        assert by_bid["102"].HasField("flags")
+        assert by_bid["102"].flags == 6
+        assert not by_bid["100"].HasField("flags")
+
 
 class TestOrderTypesAndFilters:
     async def test_a_stop_limit_order_carries_its_limit_price(self) -> None:
