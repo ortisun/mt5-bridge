@@ -170,10 +170,13 @@ def _tick_envelope(tick: Tick, *, seq: int, clock: Clock) -> dict[str, object]:
         received_at=clock.now_utc(),
         payload={
             "symbol": tick.symbol,
+            "time_msc": tick.time_msc,
             "bid": str(tick.bid),
             "ask": str(tick.ask),
             "last": str(tick.last),
             "volume": str(tick.volume),
+            "aggressor": None if tick.aggressor is None else tick.aggressor.value,
+            "flags": tick.flags,
         },
     )
     return to_wire(envelope)
