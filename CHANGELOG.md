@@ -4,6 +4,13 @@ One section per release, newest first, written by `make bump` from the commit
 messages (docs/release.md). An entry with the scope **contract** changes the
 REST, WebSocket or gRPC contract.
 
+## v1.6.0 (2026-12-09)
+
+### Feat
+
+- **contract**: a bar carries the exchange volume beside the tick volume (#17)
+- **contract**: the ticks channel publishes every tick with its flags (#16)
+
 ## v1.5.0 (2026-12-09)
 
 ### Feat
