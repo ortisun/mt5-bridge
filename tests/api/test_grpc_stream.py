@@ -10,7 +10,7 @@ import pytest
 from mt5_bridge.api.grpc_api.generated import mt5_bridge_pb2 as pb
 from mt5_bridge.api.grpc_api.generated import mt5_bridge_pb2_grpc as pb_grpc
 from mt5_bridge.core import ocsf
-from mt5_bridge.mt5.models import BookLevel, BookSide, Timeframe
+from mt5_bridge.mt5.models import BookLevel, BookSide, TickAggressor, Timeframe
 
 from testkit.app_builder import NOW_MS, build_test_app, build_test_app_state
 from testkit.clock import FixedClock
@@ -105,6 +105,50 @@ async def test_the_ticks_channel_delivers_the_event_the_websocket_sends() -> Non
         payload["last"],
     )
     assert (event.tick.bid, event.tick.volume) == ("100.5", "3")
+
+
+async def test_a_tick_carries_its_time_aggressor_and_flags_over_grpc() -> None:
+    app, fake, state = build_test_app()
+    fake.set_tick(
+        WINZ25,
+        bid=Decimal(100),
+        ask=Decimal(101),
+        last=Decimal(101),
+        volume=Decimal(2),
+        aggressor=TickAggressor.SELL,
+        flags=72,
+    )
+    wire = websocket_message(app, {"op": "subscribe", "channel": "ticks", "symbols": [WINZ25]})
+    async with serve_grpc(state) as channel:
+        call = pb_grpc.StreamingStub(channel).Stream()
+        await call.write(subscribe(pb.CHANNEL_TICKS, symbols=(WINZ25,)))
+        event = await read_one(call)
+        call.cancel()
+
+    payload = wire["unmapped"]["payload"]
+    assert (payload["time_msc"], payload["aggressor"], payload["flags"]) == (
+        state.clock.now_ms(),
+        "SELL",
+        72,
+    )
+    assert (event.tick.time_msc, event.tick.aggressor, event.tick.flags) == (
+        state.clock.now_ms(),
+        pb.TICK_AGGRESSOR_SELL,
+        72,
+    )
+
+
+async def test_a_tick_without_flags_leaves_them_unset_over_grpc() -> None:
+    _app, fake, state = build_test_app()
+    fake.set_tick(WINZ25, bid=Decimal(1), ask=Decimal(2), last=Decimal(1), volume=Decimal(1))
+    async with serve_grpc(state) as channel:
+        call = pb_grpc.StreamingStub(channel).Stream()
+        await call.write(subscribe(pb.CHANNEL_TICKS, symbols=(WINZ25,)))
+        event = await read_one(call)
+        call.cancel()
+
+    assert not event.tick.HasField("flags")
+    assert event.tick.aggressor == pb.TICK_AGGRESSOR_UNSPECIFIED
 
 
 async def test_the_bars_channel_only_ever_delivers_closed_bars() -> None:

@@ -4,7 +4,7 @@ ws_messages.schema.json.
 
 from decimal import Decimal
 
-from mt5_bridge.mt5.models import BookLevel, BookSide, Timeframe
+from mt5_bridge.mt5.models import BookLevel, BookSide, TickAggressor, Timeframe
 
 from testkit.app_builder import build_test_app
 from testkit.contracts import assert_conforms, load_ws_schema, ws_schema_validator
@@ -74,6 +74,27 @@ def test_a_real_tick_envelope_conforms() -> None:
             message = ws.receive_json()
 
     assert_conforms(validator, message)
+
+
+def test_a_tick_envelope_with_aggressor_and_flags_conforms() -> None:
+    app, fake_client, _state = build_test_app()
+    fake_client.set_tick(
+        WINZ25,
+        bid=Decimal(1),
+        ask=Decimal(2),
+        last=Decimal(2),
+        volume=Decimal(1),
+        aggressor=TickAggressor.BUY,
+        flags=40,
+    )
+    validator = ws_schema_validator(SCHEMA, "StreamEnvelope")
+    with TypedTestClient(app) as http:
+        with http.websocket_connect("/v1/stream") as ws:
+            ws.send_json({"op": "subscribe", "channel": "ticks", "symbols": [WINZ25]})
+            message = ws.receive_json()
+
+    assert_conforms(validator, message)
+    assert message["unmapped"]["payload"]["flags"] == 40
 
 
 def test_a_real_bar_envelope_conforms() -> None:

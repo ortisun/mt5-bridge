@@ -197,7 +197,21 @@ def stream_event(wire: Mapping[str, Any]) -> pb.StreamEvent:
 
 def _set_payload(event: pb.StreamEvent, channel: str, payload: Mapping[str, Any]) -> None:
     if channel == "ticks":
-        event.tick.CopyFrom(pb.TickPayload(**payload))
+        aggressor = payload.get("aggressor")
+        tick = pb.TickPayload(
+            symbol=payload["symbol"],
+            bid=payload["bid"],
+            ask=payload["ask"],
+            last=payload["last"],
+            volume=payload["volume"],
+            time_msc=payload["time_msc"],
+            aggressor=pb.TICK_AGGRESSOR_UNSPECIFIED
+            if aggressor is None
+            else TICK_AGGRESSOR.to_pb(models.TickAggressor(aggressor)),
+        )
+        if payload["flags"] is not None:
+            tick.flags = payload["flags"]
+        event.tick.CopyFrom(tick)
     elif channel == "bars":
         event.bar.CopyFrom(
             pb.BarPayload(
