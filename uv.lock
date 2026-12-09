@@ -786,7 +786,7 @@ wheels = [
 
 [[package]]
 name = "mt5-bridge"
-version = "1.4.1"
+version = "1.5.0"
 source = { editable = "." }
 dependencies = [
     { name = "fastapi" },
