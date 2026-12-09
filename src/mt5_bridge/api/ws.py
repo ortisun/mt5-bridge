@@ -204,6 +204,7 @@ def _bar_envelope(bar: Bar, *, seq: int, clock: Clock) -> dict[str, object]:
             "low": str(bar.low),
             "close": str(bar.close),
             "volume": str(bar.volume),
+            "real_volume": str(bar.real_volume),
         },
     )
     return to_wire(envelope)
