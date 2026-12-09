@@ -443,6 +443,7 @@ class RealMt5Client:
             last=_dec(raw.last),
             volume=_dec(raw.volume),
             aggressor=_aggressor(int(raw.flags)),
+            flags=int(raw.flags),
         )
 
     def copy_bars(
@@ -529,6 +530,7 @@ class RealMt5Client:
             return ()
         ticks: list[Tick] = []
         for row in raw:
+            flags = int(row["flags"])  # type: ignore[call-overload]
             ticks.append(
                 Tick(
                     symbol=symbol,
@@ -537,7 +539,8 @@ class RealMt5Client:
                     ask=_dec(float(row["ask"])),  # type: ignore[call-overload]
                     last=_dec(float(row["last"])),  # type: ignore[call-overload]
                     volume=_dec(float(row["volume"])),  # type: ignore[call-overload]
-                    aggressor=_aggressor(int(row["flags"])),  # type: ignore[call-overload]
+                    aggressor=_aggressor(flags),
+                    flags=flags,
                 )
             )
         return tuple(ticks)

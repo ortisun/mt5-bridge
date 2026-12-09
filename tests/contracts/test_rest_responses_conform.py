@@ -219,6 +219,17 @@ class TestTicksConforms:
         assert len(body) == 1
         assert_conforms(validator, body[0])
 
+    def test_a_tick_with_flags_matches_the_tick_schema(self) -> None:
+        app, fake_client, _state = build_test_app()
+        fake_client.push_quote_tick(WINZ25, bid=Decimal(100), ask=Decimal(101), flags=2 | 4)
+        validator = openapi_schema_validator(OPENAPI, "Tick")
+        with TypedTestClient(app) as http:
+            response = http.get("/v1/ticks/latest", params={"symbol": WINZ25})
+
+        body = response.json()
+        assert body[0]["flags"] == 6
+        assert_conforms(validator, body[0])
+
 
 class TestKillSwitchConforms:
     def test_kill_switch_status_matches_its_schema(self) -> None:

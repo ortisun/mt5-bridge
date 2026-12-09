@@ -296,6 +296,12 @@ class Tick:
     aggressor: TickAggressor | None = None
     """``None`` when the terminal marks neither side (a quote change, or a
     venue that does not report it)."""
+    flags: int | None = None
+    """The terminal's raw ``TICK_FLAG_*`` bitmask for this tick, unchanged:
+    BID 2, ASK 4, LAST 8, VOLUME 16, BUY 32, SELL 64. It tells a deal
+    (LAST) from a change of the best bid or ask when ticks are read with
+    ``TickKind.ALL``. ``None`` when the source gives no flags (the fake
+    terminal unless a test sets them)."""
 
 
 @dataclass(frozen=True, slots=True)
