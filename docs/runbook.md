@@ -81,6 +81,44 @@ precisely when a reduction may be needed. The symbol allowlist, the
 per-symbol UNKNOWN block, clock drift, and idempotency still apply to it
 unchanged.
 
+## Position limit per root
+
+`MT5_BRIDGE_POSITION_LIMITS` caps, for each futures root, the contracts that
+may be held on one side: `{"WIN": {"max_position": 2}}`. A root covers itself
+and its dated contracts (`WIN` covers `WINZ26` and `WING27`, so a roll counts
+the old and the new contract together). Roots may not cover one another
+(`WIN` and `WINZ26` together are refused), and a stock root is not meant
+here: `PETR` would also cover options such as `PETRF30`. Unset, positions are
+not limited.
+
+The check runs last, in the same worker command as the send. It reads the
+journal's entries still in flight (`RECEIVED`, open, `UNKNOWN`), the orders
+resting at the terminal (also those placed by hand or by another program)
+and the positions, and adds up a side's worst case symbol by symbol: each
+symbol's position on that side, net of its opposite position on a netting
+account and never below zero, plus every order of that side as if it
+filled. On a hedging account an opposite position offsets nothing. An order
+is refused when it would raise its side above the limit, journaled
+`REJECTED` with the reason, for example `position limit of WIN: worst case
+long 3 exceeds max_position 2`.
+
+Once the variable is set:
+
+- a symbol no root covers is refused (`no position limit covers PETR4`);
+- orders or positions the terminal cannot report refuse the order;
+- an order that does not raise its side's worst case always goes, so a
+  position above the limit (opened outside the bridge, or before the limit
+  was lowered) can always be reduced;
+- a `MARKET` order that names the position it closes (`position_ticket`), a
+  close-by and `FLATTEN`'s own orders are not checked; a resting order that
+  names a position is counted like any other, because it can fill after the
+  position closed some other way.
+
+The count leans to refusing: a partly filled order counts its whole volume
+beside the position it already changed, and a request still being checked
+holds its place, so two orders sent at once near the limit can both be
+refused. A malformed value stops the boot.
+
 ## Disconnected terminal
 
 `GET /v1/terminal` reports `terminal_info().connected` fresh on every call.

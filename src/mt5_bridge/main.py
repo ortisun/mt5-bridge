@@ -46,6 +46,8 @@ from mt5_bridge.core.observability import Observability, configure_observability
 from mt5_bridge.core.order_journal import OrderJournal
 from mt5_bridge.core.order_service import OrderService
 from mt5_bridge.core.pollers import ExecutionPoller
+from mt5_bridge.core.position_limits import ENV_VAR as POSITION_LIMITS_ENV_VAR
+from mt5_bridge.core.position_limits import PositionLimits, parse_position_limits
 from mt5_bridge.core.reconciliation import reconcile_on_boot
 from mt5_bridge.core.replace_operations import ReplaceOperationStore
 from mt5_bridge.core.sequence_log import SequenceLog
@@ -297,6 +299,12 @@ def _load_limits_config(env: Mapping[str, str]) -> LimitsConfig:
     )
 
 
+def _load_position_limits(env: Mapping[str, str]) -> PositionLimits | None:
+    """``MT5_BRIDGE_POSITION_LIMITS``; unset leaves positions unlimited."""
+    raw = env.get(POSITION_LIMITS_ENV_VAR, "").strip()
+    return parse_position_limits(raw) if raw else None
+
+
 @dataclass(frozen=True, slots=True)
 class CatalogueSource:
     """The account catalogue and the literal secrets reaching it needs."""
@@ -393,6 +401,8 @@ def boot(
     the first boot, and the account can be switched through the API.
     """
     settings = BridgeSettings.from_env(env)
+    # Before anything starts: a malformed limit stops the boot, never a later order.
+    position_limits = _load_position_limits(env)
     trading_day_policy = TradingDayPolicy(settings.trading_day_time_zone)
     reader = secrets if secrets is not None else EnvironmentSecretReader(env)
     clock: Clock = SystemClock()
@@ -550,6 +560,7 @@ def boot(
         reconciliation_window=timedelta(hours=settings.reconciliation_window_hours),
         quote_max_age_seconds=settings.quote_max_age_seconds,
         terminal_watchdog_state=terminal_watchdog_state,
+        position_limits=position_limits,
         position_accounting=settings.expected_position_accounting,
     )
     secret_registry.add(

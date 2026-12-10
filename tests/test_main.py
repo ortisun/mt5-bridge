@@ -70,6 +70,23 @@ def test_boot_rejects_a_mismatched_position_accounting_expectation(tmp_path: Pat
         )
 
 
+def test_boot_reads_the_position_limits(tmp_path: Path) -> None:
+    result = boot(
+        env(tmp_path, MT5_BRIDGE_POSITION_LIMITS='{"WIN": {"max_position": 2}}'), NO_SECRETS
+    )
+    try:
+        limits = result.state.order_service.position_limits
+        assert limits is not None
+        assert limits.root_of("WINZ26") == "WIN"
+    finally:
+        result.state.worker.stop()
+
+
+def test_boot_refuses_malformed_position_limits(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="MT5_BRIDGE_POSITION_LIMITS"):
+        boot(env(tmp_path, MT5_BRIDGE_POSITION_LIMITS='{"WIN": 2}'), NO_SECRETS)
+
+
 def test_boot_rejects_an_unknown_client_backend(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="unknown MT5_BRIDGE_CLIENT_BACKEND"):
         boot(env(tmp_path, MT5_BRIDGE_CLIENT_BACKEND="quantum"), NO_SECRETS)

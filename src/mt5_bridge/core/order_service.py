@@ -36,6 +36,11 @@ from mt5_bridge.core.order_shape import (
     amend_shape_faults,
     order_shape_faults,
 )
+from mt5_bridge.core.position_limits import (
+    PositionLimits,
+    position_limit_fault,
+    working_orders,
+)
 from mt5_bridge.core.quote_policy import conservative_notional_price
 from mt5_bridge.core.reconciliation import classify_unconfirmed, derive_tag
 from mt5_bridge.core.replace_operations import ReceiveOutcome as ReplaceReceiveOutcome
@@ -251,6 +256,7 @@ class OrderService:
         quote_max_age_seconds: float = _DEFAULT_QUOTE_MAX_AGE_SECONDS,
         terminal_watchdog_state: TerminalWatchdogState | None = None,
         position_accounting: PositionAccounting = PositionAccounting.NETTING,
+        position_limits: PositionLimits | None = None,
     ) -> None:
         self._db = db
         self._journal = journal
@@ -271,6 +277,8 @@ class OrderService:
         # Verified at boot (core.supervisor.verify_netting_mode): whether an
         # order names the position it closes, and whether close-by exists.
         self._position_accounting = position_accounting
+        # None: no position limit is configured (MT5_BRIDGE_POSITION_LIMITS).
+        self._position_limits = position_limits
         # Set by core.account_switch while the terminal changes account: no
         # new order may reach a terminal whose account is in flux.
         self._account_switching = False
@@ -363,6 +371,11 @@ class OrderService:
             ),
             replayed=False,
         )
+
+    @property
+    def position_limits(self) -> PositionLimits | None:
+        """The limit per root, or ``None`` when none is configured."""
+        return self._position_limits
 
     @property
     def hedging(self) -> bool:
@@ -628,6 +641,14 @@ class OrderService:
                 ),
                 replayed=False,
             )
+
+        # Every order that does not name a position it closes is held to the
+        # position limit of its root, checked in full with the send below.
+        position_limits = (
+            None if emergency_reduction or closes_named_position else self._position_limits
+        )
+        if position_limits is not None and position_limits.root_of(symbol) is None:
+            return self._reject(client_order_id, f"no position limit covers {symbol}")
 
         reduce_only = emergency_reduction
         claimed = Decimal(0)
@@ -916,6 +937,33 @@ class OrderService:
                 )
                 if fault is not None:
                     raise _NotSent(fault)
+            if position_limits is not None:
+                # The journal first, then the terminal's orders, then its
+                # positions: an order that fills between two reads is then
+                # counted twice, never missed.
+                journaled = [
+                    entry
+                    for entry in self._journal.list_open_exposure_no_transaction()
+                    if entry.client_order_id != client_order_id
+                ]
+                try:
+                    resting = client.orders(strict=True)
+                    held = client.positions(strict=True)
+                except Mt5ConnectionLost as error:
+                    raise _NotSent(
+                        "orders or positions unreadable: terminal connection lost"
+                    ) from error
+                limit_fault = position_limit_fault(
+                    position_limits,
+                    symbol=symbol,
+                    side=side,
+                    volume=volume,
+                    positions=held,
+                    working=working_orders(journaled, resting),
+                    hedging=self.hedging,
+                )
+                if limit_fault is not None:
+                    raise _NotSent(limit_fault)
             return client.order_send(intent)
 
         try:
