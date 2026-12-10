@@ -47,6 +47,10 @@ class LimitsGuard:
     def __init__(self, config: LimitsConfig) -> None:
         self._config = config
 
+    @property
+    def config(self) -> LimitsConfig:
+        return self._config
+
     def check(
         self,
         *,

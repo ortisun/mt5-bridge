@@ -19,6 +19,7 @@ from mt5_bridge.core.account_switch import AccountSwitcher
 from mt5_bridge.core.book_subscriptions import BookSubscriptions
 from mt5_bridge.core.clock_drift import ClockDriftState
 from mt5_bridge.core.daily_loss_baseline import TradingDayPolicy
+from mt5_bridge.core.daily_loss_latch import DailyLossLatch
 from mt5_bridge.core.dead_man_switch import DeadManSwitch
 from mt5_bridge.core.kill_switch import KillSwitch
 from mt5_bridge.core.limits_state_provider import AccountEquityTracker
@@ -91,6 +92,10 @@ class AppState:
     # Switches the terminal between the accounts of the operator's catalogue
     # (core.account_switch); None when no catalogue is configured.
     account_switcher: AccountSwitcher | None = None
+    # Latches the kill switch at the daily-loss limit and rolls the loss
+    # baseline over at the trading day's end (core.daily_loss_latch); None
+    # leaves the equity snapshot recording only.
+    daily_loss_latch: DailyLossLatch | None = None
     # Every literal secret the process holds, for log redaction.
     secret_registry: SecretRegistry = field(default_factory=SecretRegistry)
 

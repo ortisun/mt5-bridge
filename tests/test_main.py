@@ -82,6 +82,19 @@ def test_boot_reads_the_position_limits(tmp_path: Path) -> None:
         result.state.worker.stop()
 
 
+def test_boot_wires_the_daily_loss_latch(tmp_path: Path) -> None:
+    result = boot(env(tmp_path, MT5_BRIDGE_MAX_DAILY_LOSS="1234"), NO_SECRETS)
+    try:
+        state = result.state
+        assert state.daily_loss_latch is not None
+        assert state.daily_loss_latch.max_daily_loss == Decimal(1234)
+        assert state.equity_tracker.trading_day == state.trading_day_policy.trading_day(
+            state.clock.now_utc()
+        )
+    finally:
+        result.state.worker.stop()
+
+
 def test_boot_refuses_malformed_position_limits(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="MT5_BRIDGE_POSITION_LIMITS"):
         boot(env(tmp_path, MT5_BRIDGE_POSITION_LIMITS='{"WIN": 2}'), NO_SECRETS)

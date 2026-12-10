@@ -12,7 +12,8 @@ from mt5_bridge.api.app import create_app
 from mt5_bridge.api.app_state import AppState, HealthState
 from mt5_bridge.api.audit import AuditLog
 from mt5_bridge.core.clock_drift import ClockDriftState
-from mt5_bridge.core.daily_loss_baseline import TradingDayPolicy
+from mt5_bridge.core.daily_loss_baseline import DailyLossBaseline, TradingDayPolicy
+from mt5_bridge.core.daily_loss_latch import DailyLossLatch
 from mt5_bridge.core.database import BridgeDatabase
 from mt5_bridge.core.dead_man_switch import DeadManSwitch
 from mt5_bridge.core.kill_switch import KillSwitch
@@ -83,6 +84,8 @@ def build_test_app_state(
     limits_guard = LimitsGuard(limits_config or permissive_limits_config())
     equity_tracker = AccountEquityTracker()
     equity_tracker.record(account.equity)
+    trading_day_policy = TradingDayPolicy(BridgeSettings.from_env({}).trading_day_time_zone)
+    equity_tracker.trading_day = trading_day_policy.trading_day(clock.now_utc())
     clock_drift_state = ClockDriftState()
     watchdog_state = terminal_watchdog_state or TerminalWatchdogState()
     health = HealthState()
@@ -137,7 +140,13 @@ def build_test_app_state(
         clock_drift_state=clock_drift_state,
         equity_tracker=equity_tracker,
         active_account=ActiveAccount(login=account.login, server=account.server),
-        trading_day_policy=TradingDayPolicy(settings.trading_day_time_zone),
+        trading_day_policy=trading_day_policy,
+        daily_loss_latch=DailyLossLatch(
+            baselines=DailyLossBaseline(db),
+            trading_day_policy=trading_day_policy,
+            kill_switch=kill_switch,
+            max_daily_loss=limits_guard.config.max_daily_loss,
+        ),
         terminal_watchdog_state=watchdog_state,
         auction_participation_supported=settings.auction_participation_supported,
         auction_window=timedelta(seconds=settings.auction_window_seconds),

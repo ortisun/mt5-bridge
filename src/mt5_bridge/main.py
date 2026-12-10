@@ -34,6 +34,7 @@ from mt5_bridge.core.account_switch import AccountSwitcher, ActiveAccountStore
 from mt5_bridge.core.book_subscriptions import BookSubscriptions
 from mt5_bridge.core.clock_drift import ClockDriftState
 from mt5_bridge.core.daily_loss_baseline import DailyLossBaseline, TradingDayPolicy
+from mt5_bridge.core.daily_loss_latch import DailyLossLatch
 from mt5_bridge.core.database import BridgeDatabase
 from mt5_bridge.core.dead_man_switch import DeadManSwitch
 from mt5_bridge.core.kill_switch import KillSwitch
@@ -530,6 +531,8 @@ def boot(
     else:
         equity_tracker.record(baseline.baseline_equity, now=boot_time)
     equity_tracker.record(account.equity, now=boot_time)  # current reading either way
+    equity_tracker.trading_day = trading_day_policy.trading_day(boot_time)
+    limits_config = _load_limits_config(env)
 
     terminal_watchdog_state = TerminalWatchdogState(connected=True)
     terminal_reconnect = (
@@ -542,7 +545,7 @@ def boot(
         journal=journal,
         replace_operations=ReplaceOperationStore(db),
         sequence_log=sequence_log,
-        limits_guard=LimitsGuard(_load_limits_config(env)),
+        limits_guard=LimitsGuard(limits_config),
         kill_switch=kill_switch,
         worker=worker,
         clock=clock,
@@ -605,6 +608,13 @@ def boot(
         auction_window=timedelta(seconds=settings.auction_window_seconds),
         terminal_reconnect=terminal_reconnect,
         book_subscriptions=BookSubscriptions(idle_seconds=settings.book_idle_seconds),
+        daily_loss_latch=DailyLossLatch(
+            baselines=DailyLossBaseline(db),
+            trading_day_policy=trading_day_policy,
+            kill_switch=kill_switch,
+            max_daily_loss=limits_config.max_daily_loss,
+            new_account_allowed=catalogue is not None,
+        ),
         health=health,
         metrics_registry=observability.registry,
         metrics=metrics,

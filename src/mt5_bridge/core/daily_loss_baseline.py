@@ -109,12 +109,14 @@ class DailyLossBaseline:
             )
             return BaselineResolution(baseline_equity=current_equity, stale=False, reason=None)
 
-        if str(row["trading_day"]) != today:
+        if str(row["trading_day"]) < today:
             self._store(
                 account_id=account_id, trading_day=today, baseline_equity=current_equity, now=now
             )
             return BaselineResolution(baseline_equity=current_equity, stale=False, reason=None)
 
+        # Today's row, or a later day's when the clock reads a day already
+        # past (a clock stepped back): never replaced by an earlier day.
         return BaselineResolution(
             baseline_equity=Decimal(str(row["baseline_equity"])), stale=False, reason=None
         )
