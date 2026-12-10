@@ -238,6 +238,7 @@ class TradingStub:
     ClosePositionBy: _grpc.UnaryUnaryMultiCallable[_mt5_bridge_pb2.ClosePositionByRequest, _mt5_bridge_pb2.SubmitOrderResponse]
     """Hedging accounts: closes a position against an opposite one, journaled
     as a CLOSE_BY order and idempotent on client_order_id like SubmitOrder.
+    Allowed in every kill-switch state: it only lowers exposure.
     """
     ListHistoryOrders: _grpc.UnaryUnaryMultiCallable[_mt5_bridge_pb2.HistoryRequest, _mt5_bridge_pb2.ListHistoryOrdersResponse]
     ListHistoryDeals: _grpc.UnaryUnaryMultiCallable[_mt5_bridge_pb2.HistoryRequest, _mt5_bridge_pb2.ListHistoryDealsResponse]
@@ -282,6 +283,7 @@ class TradingAsyncStub(TradingStub):
     ClosePositionBy: _aio.UnaryUnaryMultiCallable[_mt5_bridge_pb2.ClosePositionByRequest, _mt5_bridge_pb2.SubmitOrderResponse]  # type: ignore[assignment]
     """Hedging accounts: closes a position against an opposite one, journaled
     as a CLOSE_BY order and idempotent on client_order_id like SubmitOrder.
+    Allowed in every kill-switch state: it only lowers exposure.
     """
     ListHistoryOrders: _aio.UnaryUnaryMultiCallable[_mt5_bridge_pb2.HistoryRequest, _mt5_bridge_pb2.ListHistoryOrdersResponse]  # type: ignore[assignment]
     ListHistoryDeals: _aio.UnaryUnaryMultiCallable[_mt5_bridge_pb2.HistoryRequest, _mt5_bridge_pb2.ListHistoryDealsResponse]  # type: ignore[assignment]
@@ -359,6 +361,7 @@ class TradingServicer(metaclass=_abc_1.ABCMeta):
     ) -> _typing.Union[_mt5_bridge_pb2.SubmitOrderResponse, _abc.Awaitable[_mt5_bridge_pb2.SubmitOrderResponse]]:
         """Hedging accounts: closes a position against an opposite one, journaled
         as a CLOSE_BY order and idempotent on client_order_id like SubmitOrder.
+        Allowed in every kill-switch state: it only lowers exposure.
         """
 
     @_abc_1.abstractmethod

@@ -697,6 +697,7 @@ class TradingServicer:
     def ClosePositionBy(self, request, context):
         """Hedging accounts: closes a position against an opposite one, journaled
         as a CLOSE_BY order and idempotent on client_order_id like SubmitOrder.
+        Allowed in every kill-switch state: it only lowers exposure.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')

@@ -2030,7 +2030,8 @@ class OrderRequest(_message.Message):
     """MARKET only: the largest distance from the requested price, in points."""
     position_ticket: _builtins.int
     """The position this order closes or reduces: same symbol, opposite side,
-    at most its volume, or the order is REJECTED with the reason.
+    at most its volume, or the order is REJECTED with the reason. A MARKET
+    order that fits passes the kill switch in every state.
     """
     def __init__(
         self,

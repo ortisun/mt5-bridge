@@ -71,6 +71,7 @@ service Trading {
   rpc AmendPosition(AmendPositionRequest) returns (Position);
   // Hedging accounts: closes a position against an opposite one, journaled
   // as a CLOSE_BY order and idempotent on client_order_id like SubmitOrder.
+  // Allowed in every kill-switch state: it only lowers exposure.
   rpc ClosePositionBy(ClosePositionByRequest) returns (SubmitOrderResponse);
   rpc ListHistoryOrders(HistoryRequest) returns (ListHistoryOrdersResponse);
   rpc ListHistoryDeals(HistoryRequest) returns (ListHistoryDealsResponse);
@@ -699,7 +700,8 @@ message OrderRequest {
   // MARKET only: the largest distance from the requested price, in points.
   optional int64 deviation = 12;
   // The position this order closes or reduces: same symbol, opposite side,
-  // at most its volume, or the order is REJECTED with the reason.
+  // at most its volume, or the order is REJECTED with the reason. A MARKET
+  // order that fits passes the kill switch in every state.
   optional int64 position_ticket = 13;
 }
 

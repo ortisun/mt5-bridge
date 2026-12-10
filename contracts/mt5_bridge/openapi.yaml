@@ -633,8 +633,9 @@ paths:
         order (TRADE_ACTION_CLOSE_BY). Journaled as one order of type
         CLOSE_BY and idempotent by client_order_id like POST /v1/orders:
         repeating the request returns the recorded order, also once the
-        positions are gone. It only lowers exposure, so the open-notional and
-        daily-loss limits do not block it; the kill switch does. Audited. A
+        positions are gone. It only lowers exposure, so neither the
+        open-notional and daily-loss limits nor the kill switch, in any
+        state, block it. Audited. A
         netting account has no close-by: the answer is
         unsupported-venue-capability.
       parameters:
@@ -711,6 +712,10 @@ paths:
     post:
       operationId: activateKillSwitch
       summary: "{action: HALT_NEW_ORDERS | CANCEL_ALL | FLATTEN}"
+      description: >
+        Every state but NORMAL refuses new orders, with two exceptions that
+        only lower exposure: a MARKET order that closes a named position
+        (position_ticket) and a close-by. Rearming is DELETE.
       requestBody:
         required: true
         content:
@@ -1381,9 +1386,12 @@ components:
             volume other open orders against the position do not already
             close; otherwise it is journaled as REJECTED with the reason. A
             MARKET order that fits only lowers exposure, so the
-            open-notional, daily-loss and fresh-quote rules do not block it;
-            a resting one keeps every rule. The kill switch blocks both. On a hedging account an order without it opens a new
-            position even when it is opposite to an open one.
+            open-notional, daily-loss and fresh-quote rules do not block it,
+            and neither does the kill switch in any state, so a client whose
+            kill switch latched can still leave its position; a resting one
+            keeps every rule, the kill switch included. On a hedging account
+            an order without it opens a new position even when it is
+            opposite to an open one.
     AmendPositionRequest:
       type: object
       description: >

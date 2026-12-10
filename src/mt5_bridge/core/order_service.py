@@ -508,9 +508,10 @@ class OrderService:
         against it do not already close. A MARKET order that fits only
         lowers exposure, so the exposure, daily-loss, stale-evidence and
         fresh-quote rules do not block it (plan §107's emergency reduction
-        policy); the kill switch still does, unlike FLATTEN's own orders. A
-        resting order that fits gets no such relief: it may fill after the
-        position closed some other way.
+        policy), and neither does the kill switch in any state: a client whose
+        switch latched (a dead-man expiry, an operator's halt) must still be
+        able to leave its position. A resting order that fits gets no such
+        relief: it may fill after the position closed some other way.
         On a hedging account the position travels with the order, which
         would otherwise open a second position.
         """
@@ -564,7 +565,12 @@ class OrderService:
             # on neither account.
             return self._reject(client_order_id, "account switch in progress")
 
-        if not emergency_reduction and self._kill_switch.blocks_new_orders():
+        # Decided by the request alone, before the position is read; the order
+        # must still fit the position below, or it is refused.
+        closes_named_position = position_ticket is not None and order_type is OrderType.MARKET
+        kill_switch_applies = not (emergency_reduction or closes_named_position)
+
+        if kill_switch_applies and self._kill_switch.blocks_new_orders():
             return SubmitResult(
                 entry=self._finalize(
                     client_order_id,
@@ -893,7 +899,7 @@ class OrderService:
             otherwise reverse a netting position with the reduction relief."""
             if self._account_switching:
                 raise _NotSent("account switch in progress")
-            if not emergency_reduction and self._kill_switch.blocks_new_orders():
+            if kill_switch_applies and self._kill_switch.blocks_new_orders():
                 raise _NotSent("kill switch engaged")
             if position_ticket is not None:
                 try:
@@ -1521,8 +1527,8 @@ class OrderService:
 
         if self._account_switching:
             return self._reject(client_order_id, "account switch in progress")
-        if self._kill_switch.blocks_new_orders():
-            return self._reject(client_order_id, "kill switch engaged")
+        # A close-by only lowers exposure: the kill switch does not block it
+        # in any state, as for a market close of a named position.
         if not self._terminal_watchdog_state.connected:
             return self._reject(client_order_id, "terminal disconnected")
         if not self._drift_within_threshold():
@@ -1571,8 +1577,6 @@ class OrderService:
             ``submit_order``: both positions must still be there."""
             if self._account_switching:
                 raise _NotSent("account switch in progress")
-            if self._kill_switch.blocks_new_orders():
-                raise _NotSent("kill switch engaged")
             try:
                 tickets = {p.ticket for p in client.positions(strict=True)}
             except Mt5ConnectionLost as error:
