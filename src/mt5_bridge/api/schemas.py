@@ -278,6 +278,13 @@ class KillSwitchResponse(ApiModel):
     updated_at: str
 
 
+class KillSwitchActivationResponse(KillSwitchResponse):
+    canceled: list[int]
+    cancel_failed: list[int]
+    closing_orders: list[OrderResponse]
+    flat: bool | None
+
+
 class HeartbeatReleaseResponse(ApiModel):
     lease: str
 

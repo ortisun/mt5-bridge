@@ -425,6 +425,24 @@ class TestTrading:
         assert record.outcome == "LEASE_RELEASED"
 
 
+class TestKillSwitchEffects:
+    async def test_flatten_reports_what_it_canceled_and_closed(self) -> None:
+        state, fake = build_test_app_state()
+        quote(fake)
+        async with serve_grpc(state) as channel:
+            stub = pb_grpc.TradingStub(channel)
+            await stub.SubmitOrder(order_request())
+            status = await stub.ActivateKillSwitch(
+                pb.ActivateKillSwitchRequest(action=pb.KILL_SWITCH_ACTION_FLATTEN)
+            )
+            rearmed = await stub.RearmKillSwitch(pb.RearmKillSwitchRequest())
+
+        assert status.state == pb.KILL_SWITCH_STATE_FLATTENED
+        assert [o.state for o in status.closing_orders] == [pb.ORDER_STATE_FILLED]
+        assert (status.HasField("flat"), status.flat) == (True, True)
+        assert (list(rearmed.closing_orders), rearmed.HasField("flat")) == ([], False)
+
+
 class TestAudit:
     """A write call is audited like a REST write: an OCSF API Activity event."""
 

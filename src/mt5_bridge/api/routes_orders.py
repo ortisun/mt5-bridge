@@ -22,6 +22,7 @@ from mt5_bridge.api.schemas import (
     DealResponse,
     HeartbeatReleaseResponse,
     HistoryOrderResponse,
+    KillSwitchActivationResponse,
     KillSwitchRequest,
     KillSwitchResponse,
     OrderCheckResponse,
@@ -34,6 +35,7 @@ from mt5_bridge.api.schemas import (
 from mt5_bridge.core.dead_man_switch import lease_audit_outcome
 from mt5_bridge.core.history_filter import history_filter
 from mt5_bridge.core.kill_switch import KillSwitchAction
+from mt5_bridge.core.kill_switch_effects import apply_kill_switch_action
 from mt5_bridge.core.order_journal import JournalEntry
 from mt5_bridge.core.order_service import ReplaceOrderSpec, select_filling_mode
 from mt5_bridge.core.order_shape import InvalidOrderShape, order_shape_faults
@@ -442,12 +444,12 @@ async def cancel_order(
     return _entry_to_response(entry)
 
 
-@router.post("/kill-switch", response_model=KillSwitchResponse)
+@router.post("/kill-switch", response_model=KillSwitchActivationResponse)
 async def activate_kill_switch(
     body: KillSwitchRequest,
     *,
     request: Request,
-) -> KillSwitchResponse:
+) -> KillSwitchActivationResponse:
     state = get_state(request)
     try:
         action = KillSwitchAction(body.action)
@@ -463,10 +465,7 @@ async def activate_kill_switch(
     # reduction (plan §107 EmergencyReductionPolicy) is a deliberate,
     # separate step so the two effects are independently observable in the
     # audit trail.
-    if action is KillSwitchAction.CANCEL_ALL:
-        await state.order_service.cancel_all()
-    elif action is KillSwitchAction.FLATTEN:
-        await state.order_service.flatten()
+    effects = await apply_kill_switch_action(state.order_service, action)
     state.audit.record(
         now=state.clock.now_utc(),
         account_id=state.expected_account_id,
@@ -476,8 +475,14 @@ async def activate_kill_switch(
         outcome=status.state.value,
         client=request.client,
     )
-    return KillSwitchResponse(
-        state=status.state.value, reason=status.reason, updated_at=status.updated_at.isoformat()
+    return KillSwitchActivationResponse(
+        state=status.state.value,
+        reason=status.reason,
+        updated_at=status.updated_at.isoformat(),
+        canceled=list(effects.canceled),
+        cancel_failed=list(effects.cancel_failed),
+        closing_orders=[_entry_to_response(entry) for entry in effects.closing_orders],
+        flat=effects.flat,
     )
 
 
