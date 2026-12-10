@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: mt5-bridge
-  version: "1.5.0"
+  version: "1.6.0"
   description: >
     REST v1 contract for the MT5 bridge (plan §114). The bridge is a thin,
     idempotent gateway between its clients and a Windows MetaTrader5 terminal:
@@ -750,6 +750,26 @@ paths:
           description: Lease renewed.
         "500": { $ref: "#/components/responses/InternalError" }
         "503": { $ref: "#/components/responses/ServiceUnavailable" }
+    delete:
+      operationId: releaseHeartbeat
+      summary: Release the dead-man lease.
+      description: >
+        For a client that ends its work normally: a released lease never
+        expires, so the client's silence afterwards cancels nothing. The next
+        heartbeat arms a new lease. A lease that has already expired is not
+        released (`lease` is EXPIRED): the bridge cancels the open orders as
+        for any expiry. Releasing changes neither the kill switch nor any
+        order.
+      responses:
+        "200":
+          description: >
+            What the release found: RELEASED (a live lease ended), NONE (there
+            was no lease), EXPIRED (the lease had expired and was kept).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HeartbeatRelease" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
 components:
   parameters:
     Symbol:
@@ -1443,6 +1463,13 @@ components:
           enum: [NORMAL, HALTED, CANCELED_ALL, FLATTENED]
         reason: { type: ["string", "null"] }
         updated_at: { type: string, format: date-time }
+    HeartbeatRelease:
+      type: object
+      required: [lease]
+      properties:
+        lease:
+          type: string
+          enum: [RELEASED, NONE, EXPIRED]
     ReplaceOutcomeBase:
       type: object
       required: [operation_id, outcome, original, new]

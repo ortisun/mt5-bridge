@@ -243,6 +243,10 @@ class TradingStub:
     ListHistoryDeals: _grpc.UnaryUnaryMultiCallable[_mt5_bridge_pb2.HistoryRequest, _mt5_bridge_pb2.ListHistoryDealsResponse]
     Heartbeat: _grpc.UnaryUnaryMultiCallable[_mt5_bridge_pb2.HeartbeatRequest, _mt5_bridge_pb2.HeartbeatResponse]
     """Every heartbeat renews the dead-man lease."""
+    ReleaseHeartbeat: _grpc.UnaryUnaryMultiCallable[_mt5_bridge_pb2.ReleaseHeartbeatRequest, _mt5_bridge_pb2.HeartbeatRelease]
+    """Ends a live lease, so the client's silence afterwards cancels nothing.
+    An expired lease is kept (EXPIRED): the bridge still acts on it.
+    """
     CheckOrder: _grpc.UnaryUnaryMultiCallable[_mt5_bridge_pb2.OrderRequest, _mt5_bridge_pb2.OrderCheck]
     SubmitOrder: _grpc.UnaryUnaryMultiCallable[_mt5_bridge_pb2.OrderRequest, _mt5_bridge_pb2.SubmitOrderResponse]
     """Idempotent on client_order_id: a repeat with the same payload returns the
@@ -283,6 +287,10 @@ class TradingAsyncStub(TradingStub):
     ListHistoryDeals: _aio.UnaryUnaryMultiCallable[_mt5_bridge_pb2.HistoryRequest, _mt5_bridge_pb2.ListHistoryDealsResponse]  # type: ignore[assignment]
     Heartbeat: _aio.UnaryUnaryMultiCallable[_mt5_bridge_pb2.HeartbeatRequest, _mt5_bridge_pb2.HeartbeatResponse]  # type: ignore[assignment]
     """Every heartbeat renews the dead-man lease."""
+    ReleaseHeartbeat: _aio.UnaryUnaryMultiCallable[_mt5_bridge_pb2.ReleaseHeartbeatRequest, _mt5_bridge_pb2.HeartbeatRelease]  # type: ignore[assignment]
+    """Ends a live lease, so the client's silence afterwards cancels nothing.
+    An expired lease is kept (EXPIRED): the bridge still acts on it.
+    """
     CheckOrder: _aio.UnaryUnaryMultiCallable[_mt5_bridge_pb2.OrderRequest, _mt5_bridge_pb2.OrderCheck]  # type: ignore[assignment]
     SubmitOrder: _aio.UnaryUnaryMultiCallable[_mt5_bridge_pb2.OrderRequest, _mt5_bridge_pb2.SubmitOrderResponse]  # type: ignore[assignment]
     """Idempotent on client_order_id: a repeat with the same payload returns the
@@ -374,6 +382,16 @@ class TradingServicer(metaclass=_abc_1.ABCMeta):
         context: _ServicerContext,
     ) -> _typing.Union[_mt5_bridge_pb2.HeartbeatResponse, _abc.Awaitable[_mt5_bridge_pb2.HeartbeatResponse]]:
         """Every heartbeat renews the dead-man lease."""
+
+    @_abc_1.abstractmethod
+    def ReleaseHeartbeat(
+        self,
+        request: _mt5_bridge_pb2.ReleaseHeartbeatRequest,
+        context: _ServicerContext,
+    ) -> _typing.Union[_mt5_bridge_pb2.HeartbeatRelease, _abc.Awaitable[_mt5_bridge_pb2.HeartbeatRelease]]:
+        """Ends a live lease, so the client's silence afterwards cancels nothing.
+        An expired lease is kept (EXPIRED): the bridge still acts on it.
+        """
 
     @_abc_1.abstractmethod
     def CheckOrder(

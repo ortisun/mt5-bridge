@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.5.0",
+  "contract_version": "1.6.0",
   "operations": [
     {
       "name": "get_health",
@@ -4057,6 +4057,41 @@
         "additionalProperties": false
       },
       "output_schema": null,
+      "wraps_result": false,
+      "path_params": [],
+      "query_params": [],
+      "body_params": []
+    },
+    {
+      "name": "release_heartbeat",
+      "title": "Release heartbeat",
+      "operation_id": "releaseHeartbeat",
+      "method": "DELETE",
+      "path": "/v1/heartbeat",
+      "access": "operator",
+      "description": "Release the dead-man lease. For a client that ends its work normally: a released lease never expires, so the client's silence afterwards cancels nothing. The next heartbeat arms a new lease. A lease that has already expired is not released (`lease` is EXPIRED): the bridge cancels the open orders as for any expiry. Releasing changes neither the kill switch nor any order. Ends the dead-man lease, so open orders are no longer canceled when heartbeats stop. An operator's decision: do not call it unless the user asked for exactly this.",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "required": [
+          "lease"
+        ],
+        "properties": {
+          "lease": {
+            "type": "string",
+            "enum": [
+              "RELEASED",
+              "NONE",
+              "EXPIRED"
+            ]
+          }
+        }
+      },
       "wraps_result": false,
       "path_params": [],
       "query_params": [],

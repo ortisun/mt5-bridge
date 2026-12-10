@@ -24,6 +24,7 @@ from datetime import datetime
 
 from mt5_bridge.core import ocsf
 from mt5_bridge.core.database import BridgeDatabase
+from mt5_bridge.core.dead_man_switch import LeaseRelease, lease_audit_outcome
 from mt5_bridge.core.oms_state import BridgeOrderState, ReplaceOutcome
 
 _LOG = logging.getLogger("mt5_bridge.audit")
@@ -40,6 +41,8 @@ _FAILED_OUTCOMES = frozenset(
         ReplaceOutcome.CANCEL_FAILED.value,
         ReplaceOutcome.CANCELED_NEW_REJECTED.value,
         ReplaceOutcome.BOTH_OPEN.value,
+        # The client asked to release the dead-man lease too late: it was kept.
+        lease_audit_outcome(LeaseRelease.EXPIRED),
     }
 )
 _UNDETERMINED_OUTCOMES = frozenset({BridgeOrderState.UNKNOWN.value})

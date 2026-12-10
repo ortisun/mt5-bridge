@@ -150,6 +150,7 @@ fails when this table and the tools differ.
 | `amend_position` | `trade` | sets or removes a position's stop loss and take profit |
 | `close_position_by` | `trade` | closes a position against an opposite one (hedging accounts), once per `client_order_id` |
 | `rearm_kill_switch` | `all` | returns the kill switch to normal |
+| `release_heartbeat` | `all` | ends the dead-man lease, so silence no longer cancels open orders |
 | `reconcile_order` | `all` | settles an order stuck in `UNKNOWN` from the terminal's history |
 | `activate_account` | `all` | logs the terminal in to another account of the operator's catalogue |
 
@@ -198,7 +199,7 @@ the one before:
 | --- | --- |
 | `read` | every GET operation and `check_order`: market data, the account, the journal, the history. Nothing reaches the market. |
 | `trade` | adds `submit_order`, `amend_order`, `cancel_order`, `replace_order`, `amend_position`, `close_position_by`, `activate_kill_switch` and `heartbeat` |
-| `all` (default) | adds the operator's tools, `rearm_kill_switch`, `reconcile_order` and `activate_account` |
+| `all` (default) | adds the operator's tools, `rearm_kill_switch`, `release_heartbeat`, `reconcile_order` and `activate_account` |
 
 A tool outside the set is not listed, and a call to it is answered as an
 unknown tool without reaching the bridge. The server instructions tell the
@@ -296,8 +297,8 @@ it: bind it only to an address on a network you control.
 With the default tool set an agent can trade: the order tools send real
 orders, held back only by the bridge's limits and its kill switch. To let an
 agent look without trading, start its adapter with `MT5_BRIDGE_MCP_TOOLS=read`.
-`trade` keeps rearming the kill switch and reconciling an order out of the
-agent's reach; the operator does those ([runbook.md](runbook.md)).
+`trade` keeps rearming the kill switch, releasing the dead-man lease and
+reconciling an order out of the agent's reach; the operator does those ([runbook.md](runbook.md)).
 
 Start on a demo account. An agent cannot keep a heartbeat going between its
 turns, so do not rely on the dead-man switch to protect orders an agent

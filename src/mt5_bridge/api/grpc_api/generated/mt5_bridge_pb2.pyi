@@ -317,6 +317,26 @@ KILL_SWITCH_STATE_CANCELED_ALL: KillSwitchState.ValueType  # 3
 KILL_SWITCH_STATE_FLATTENED: KillSwitchState.ValueType  # 4
 Global___KillSwitchState: _TypeAlias = KillSwitchState  # noqa: Y015
 
+class _LeaseRelease:
+    ValueType = _typing.NewType("ValueType", _builtins.int)
+    V: _TypeAlias = ValueType  # noqa: Y015
+
+class _LeaseReleaseEnumTypeWrapper(_enum_type_wrapper._EnumTypeWrapper[_LeaseRelease.ValueType], _builtins.type):
+    DESCRIPTOR: _descriptor.EnumDescriptor
+    LEASE_RELEASE_UNSPECIFIED: _LeaseRelease.ValueType  # 0
+    LEASE_RELEASE_RELEASED: _LeaseRelease.ValueType  # 1
+    LEASE_RELEASE_NONE: _LeaseRelease.ValueType  # 2
+    LEASE_RELEASE_EXPIRED: _LeaseRelease.ValueType  # 3
+
+class LeaseRelease(_LeaseRelease, metaclass=_LeaseReleaseEnumTypeWrapper):
+    """What releasing the dead-man lease found."""
+
+LEASE_RELEASE_UNSPECIFIED: LeaseRelease.ValueType  # 0
+LEASE_RELEASE_RELEASED: LeaseRelease.ValueType  # 1
+LEASE_RELEASE_NONE: LeaseRelease.ValueType  # 2
+LEASE_RELEASE_EXPIRED: LeaseRelease.ValueType  # 3
+Global___LeaseRelease: _TypeAlias = LeaseRelease  # noqa: Y015
+
 class _Timeframe:
     ValueType = _typing.NewType("ValueType", _builtins.int)
     V: _TypeAlias = ValueType  # noqa: Y015
@@ -2425,6 +2445,40 @@ class HeartbeatResponse(_message.Message):
     def WhichOneof(self, oneof_group: _Never) -> None: ...
 
 Global___HeartbeatResponse: _TypeAlias = HeartbeatResponse  # noqa: Y015
+
+@_typing.final
+class ReleaseHeartbeatRequest(_message.Message):
+    DESCRIPTOR: _descriptor.Descriptor
+
+    def __init__(
+        self,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___ReleaseHeartbeatRequest: _TypeAlias = ReleaseHeartbeatRequest  # noqa: Y015
+
+@_typing.final
+class HeartbeatRelease(_message.Message):
+    DESCRIPTOR: _descriptor.Descriptor
+
+    LEASE_FIELD_NUMBER: _builtins.int
+    lease: Global___LeaseRelease.ValueType
+    def __init__(
+        self,
+        *,
+        lease: Global___LeaseRelease.ValueType = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["lease", b"lease"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___HeartbeatRelease: _TypeAlias = HeartbeatRelease  # noqa: Y015
 
 @_typing.final
 class StreamRequest(_message.Message):

@@ -411,6 +411,19 @@ class TestTrading:
         # Without a heartbeat there is no lease to expire; with one there is.
         assert (before, state.dead_man_switch.is_expired(later_ms)) == (False, True)
 
+    async def test_a_release_ends_the_lease_and_is_audited(self) -> None:
+        state, _fake = build_test_app_state(dead_man_timeout_seconds=30)
+        later_ms = state.clock.now_ms() + 31_000
+        async with serve_grpc(state) as channel:
+            stub = pb_grpc.TradingStub(channel)
+            await stub.Heartbeat(pb.HeartbeatRequest())
+            released = await stub.ReleaseHeartbeat(pb.ReleaseHeartbeatRequest())
+
+        (record,) = state.audit.list_no_transaction()
+        assert released.lease == pb.LEASE_RELEASE_RELEASED
+        assert state.dead_man_switch.is_expired(later_ms) is False
+        assert record.outcome == "LEASE_RELEASED"
+
 
 class TestAudit:
     """A write call is audited like a REST write: an OCSF API Activity event."""

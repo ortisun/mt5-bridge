@@ -71,6 +71,10 @@ AGENT_NOTES: dict[str, str] = {
         "canceled when heartbeats stop for longer than the bridge's timeout. Do not call "
         "it unless you will keep calling it."
     ),
+    "releaseHeartbeat": (
+        "Ends the dead-man lease, so open orders are no longer canceled when heartbeats "
+        "stop. An operator's decision: do not call it unless the user asked for exactly this."
+    ),
 }
 
 
@@ -100,6 +104,8 @@ TOOL_ACCESS: dict[str, Access] = {
     "closePositionBy": Access.TRADE,
     "heartbeat": Access.TRADE,
     "rearmKillSwitch": Access.OPERATOR,
+    # Ends the protection the dead-man switch gives to the open orders.
+    "releaseHeartbeat": Access.OPERATOR,
     "reconcileOrder": Access.OPERATOR,
     # Every later order goes to the account it activates: the operator's call.
     "activateAccount": Access.OPERATOR,
