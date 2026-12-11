@@ -118,6 +118,7 @@ def compute_limits_state(
     window_seconds: int = _DEFAULT_WINDOW_SECONDS,
     equity_max_age_seconds: float | None = None,
     excluding: str | None = None,
+    account: str | None = None,
 ) -> LimitsState:
     """``excluding`` is the client_order_id of the order LimitsGuard is
     deciding. ``OrderService`` journals it as RECEIVED before the check (so a
@@ -131,11 +132,14 @@ def compute_limits_state(
     tracker that never recorded anything at all (``session_start_equity`` or
     ``current_equity`` still ``None``) is always stale, with or without an
     age bound, because there is then no baseline to trust regardless of age.
+
+    ``account`` is the active login: the orders of the last minute are that
+    account's, so the rate restarts with an account switch.
     """
     now = clock.now_utc()
     since = now - timedelta(seconds=window_seconds)
     orders_in_last_minute = journal.count_created_since_no_transaction(
-        since=since, excluding=excluding
+        since=since, excluding=excluding, account=account
     )
     open_notional = sum(
         (

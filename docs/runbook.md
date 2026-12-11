@@ -75,6 +75,10 @@ terminal or may still: an order the bridge refused before handing it to
 the terminal does not count, so a client looping on refusals does not use
 up the minute. One the terminal or the exchange rejected counts, and so
 does every row written before this rule (the journal could not tell).
+Each order is journaled with the login it was received for, and the rate
+counts only the active account's orders, so it restarts with an account
+switch. A row written before the journal recorded the login counts for
+every account.
 
 Every number must be above zero, and the order rate a whole number, in any
 environment; anything else stops the boot. With `MT5_BRIDGE_ENVIRONMENT=live`

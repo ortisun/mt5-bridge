@@ -63,6 +63,9 @@ class JournalEntry:
     """What one unit of price is worth for one unit of volume at submit
     (``SymbolInfo.point_value``); ``None`` for a row written before it was
     recorded, which counts as 1, as a share's."""
+    account: str | None = None
+    """The login the order was received for; ``None`` for a row written
+    before it was recorded."""
 
     @property
     def unit_value(self) -> Decimal:
@@ -100,6 +103,7 @@ def _row_to_entry(row: sqlite3.Row) -> JournalEntry:
         position_ticket=row["position_ticket"],
         position_by_ticket=row["position_by_ticket"],
         point_value=Decimal(row["point_value"]) if row["point_value"] is not None else None,
+        account=row["account"],
     )
 
 
@@ -126,6 +130,7 @@ class OrderJournal:
         stop_limit_price: Decimal | None = None,
         position_ticket: int | None = None,
         position_by_ticket: int | None = None,
+        account: str | None = None,
     ) -> tuple[ReceiveOutcome, JournalEntry]:
         existing = self.get(conn, client_order_id)
         if existing is not None:
@@ -143,10 +148,10 @@ class OrderJournal:
                 price, notional_price, time_in_force, magic, state, ticket, mt5_retcode,
                 mt5_last_error, reason, operation_id, replaces_client_order_id,
                 replaced_by_client_order_id, created_at, updated_at, stop_limit_price,
-                position_ticket, position_by_ticket, sent_to_terminal
+                position_ticket, position_by_ticket, sent_to_terminal, account
             ) VALUES (
                 ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, NULL, NULL, NULL, NULL, ?, ?, NULL, ?, ?, ?,
-                ?, ?, 0
+                ?, ?, 0, ?
             )
             """,
             (
@@ -167,6 +172,7 @@ class OrderJournal:
                 str(stop_limit_price) if stop_limit_price is not None else None,
                 position_ticket,
                 position_by_ticket,
+                account,
             ),
         )
         entry = self.get(conn, client_order_id)
@@ -328,19 +334,21 @@ class OrderJournal:
         return _row_to_entry(row) if row is not None else None
 
     def count_created_since_no_transaction(
-        self, *, since: datetime, excluding: str | None = None
+        self, *, since: datetime, excluding: str | None = None, account: str | None = None
     ) -> int:
         """The orders that reached the terminal or may yet: an order the
         bridge refused before calling ``order_send`` is left out,
         so a client looping on refusals does not use up the rate of the
         orders that follow. ``excluding`` leaves out one entry: the order
         being decided, whose RECEIVED row is written before LimitsGuard
-        sees it."""
+        sees it. ``account`` counts only that account's orders, and the rows
+        that record none, so the rate restarts with an account switch."""
         row = self.db.fetchone(
             "SELECT COUNT(*) AS n FROM order_journal WHERE created_at >= ? "
             "AND client_order_id IS NOT ? "
-            "AND NOT (state = ? AND sent_to_terminal = 0)",
-            (since.isoformat(), excluding, BridgeOrderState.REJECTED.value),
+            "AND NOT (state = ? AND sent_to_terminal = 0) "
+            "AND (? IS NULL OR account IS NULL OR account = ?)",
+            (since.isoformat(), excluding, BridgeOrderState.REJECTED.value, account, account),
         )
         return int(row["n"]) if row is not None else 0
 
