@@ -99,6 +99,7 @@ def build_test_app_state(
         health=health,
         clock=clock,
     )
+    active_account = ActiveAccount(login=account.login, server=account.server)
     order_service = OrderService(
         db=db,
         journal=journal,
@@ -110,7 +111,11 @@ def build_test_app_state(
         clock=clock,
         magic=555,
         limits_state_provider=lambda client_order_id: compute_limits_state(
-            journal=journal, equity_tracker=equity_tracker, clock=clock, excluding=client_order_id
+            journal=journal,
+            equity_tracker=equity_tracker,
+            clock=clock,
+            excluding=client_order_id,
+            account=active_account.account_id,
         ),
         clock_drift_state=clock_drift_state,
         clock_drift_threshold_seconds=2.0,
@@ -120,6 +125,7 @@ def build_test_app_state(
         position_limits=position_limits,
         trading_day_policy=trading_day_policy,
         required_lease=dead_man_switch if require_lease else None,
+        active_account=active_account,
     )
     settings = BridgeSettings.from_env(
         {
@@ -142,7 +148,7 @@ def build_test_app_state(
         execution_poller=ExecutionPoller(db=db, journal=journal, sequence_log=sequence_log),
         clock_drift_state=clock_drift_state,
         equity_tracker=equity_tracker,
-        active_account=ActiveAccount(login=account.login, server=account.server),
+        active_account=active_account,
         trading_day_policy=trading_day_policy,
         daily_loss_latch=DailyLossLatch(
             baselines=DailyLossBaseline(db),

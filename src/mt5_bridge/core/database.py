@@ -149,6 +149,10 @@ _ADDED_COLUMNS = (
     # refused before sending stays 0 and leaves the order rate. A row from
     # before this column counts as sent.
     ("order_journal", "sent_to_terminal", "INTEGER NOT NULL DEFAULT 1"),
+    # The login the order was sent from, so the order rate restarts with an
+    # account switch. A row from before this column has none and counts for
+    # every account.
+    ("order_journal", "account", "TEXT"),
 )
 
 

@@ -20,6 +20,7 @@ from typing import TypeVar
 
 from opentelemetry import trace
 
+from mt5_bridge.accounts import ActiveAccount
 from mt5_bridge.clock import Clock
 from mt5_bridge.core.clock_drift import ClockDriftState, within_threshold
 from mt5_bridge.core.daily_loss_baseline import TradingDayPolicy
@@ -355,6 +356,7 @@ class OrderService:
         position_accounting: PositionAccounting = PositionAccounting.NETTING,
         trading_day_policy: TradingDayPolicy | None = None,
         required_lease: DeadManSwitch | None = None,
+        active_account: ActiveAccount | None = None,
         position_limits: PositionLimits | None = None,
     ) -> None:
         self._db = db
@@ -382,6 +384,9 @@ class OrderService:
         # MT5_BRIDGE_REQUIRE_LEASE: an order that adds exposure needs a live
         # dead-man lease, so whatever it opens is canceled if its client dies.
         self._required_lease = required_lease
+        # The login each order is journaled for (plan §114): the order rate
+        # restarts with an account switch.
+        self._active_account = active_account
         # None: no position limit is configured (MT5_BRIDGE_POSITION_LIMITS).
         self._position_limits = position_limits
         # Set by core.account_switch while the terminal changes account: no
@@ -508,6 +513,12 @@ class OrderService:
                 f"with this order, exceeds {cap}"
             )
         return None
+
+    @property
+    def account_id(self) -> str | None:
+        """The active login, as the journal records it; ``None`` when the
+        service was built without one."""
+        return None if self._active_account is None else self._active_account.account_id
 
     def _local_now(self) -> datetime:
         return self._trading_day_policy.localize(self._clock.now_utc())
@@ -719,6 +730,7 @@ class OrderService:
         with self._db.transaction() as conn:
             outcome, entry = self._journal.begin_receive(
                 conn,
+                account=self.account_id,
                 client_order_id=client_order_id,
                 payload_hash=payload_hash,
                 symbol=symbol,
@@ -1987,6 +1999,7 @@ class OrderService:
         with self._db.transaction() as conn:
             outcome, entry = self._journal.begin_receive(
                 conn,
+                account=self.account_id,
                 client_order_id=client_order_id,
                 payload_hash=payload_hash,
                 symbol=symbol,

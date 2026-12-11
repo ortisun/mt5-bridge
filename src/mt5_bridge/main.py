@@ -654,6 +654,7 @@ def boot(
             clock=clock,
             equity_max_age_seconds=settings.equity_max_age_seconds,
             excluding=client_order_id,
+            account=active_account.account_id,
         ),
         clock_drift_state=clock_drift_state,
         clock_drift_threshold_seconds=settings.clock_drift_threshold_seconds,
@@ -665,6 +666,7 @@ def boot(
         position_accounting=settings.expected_position_accounting,
         trading_day_policy=trading_day_policy,
         required_lease=dead_man_switch if settings.require_lease else None,
+        active_account=active_account,
     )
     secret_registry.add(
         collect_bridge_secrets(terminal_password=_resolve_terminal_password(env, reader))

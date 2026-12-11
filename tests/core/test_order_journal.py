@@ -23,10 +23,12 @@ def receive(
     *,
     symbol: str = "WINZ25",
     now: datetime = NOW,
+    account: str | None = None,
 ) -> tuple[ReceiveOutcome, JournalEntry]:
     with journal.db.transaction() as conn:
         return journal.begin_receive(
             conn,
+            account=account,
             client_order_id=client_order_id,
             payload_hash=payload_hash,
             symbol=symbol,
@@ -186,6 +188,28 @@ class TestCountCreatedSince:
         count = journal.count_created_since_no_transaction(since=datetime(2023, 1, 1, tzinfo=UTC))
 
         assert count == 3
+
+
+class TestAccount:
+    def test_the_account_is_recorded_with_the_order(self) -> None:
+        journal = make_journal()
+
+        _outcome, entry = receive(journal, account="1001")
+
+        assert entry.account == "1001"
+
+    def test_the_rate_counts_the_account_and_the_rows_that_record_none(self) -> None:
+        """The rate restarts with an account switch; a row from before the
+        column counts for every account."""
+        journal = make_journal()
+        receive(journal, client_order_id="co-old", account="1001")
+        receive(journal, client_order_id="co-new", account="2002")
+        receive(journal, client_order_id="co-legacy", account=None)
+        since = datetime(2023, 1, 1, tzinfo=UTC)
+
+        assert journal.count_created_since_no_transaction(since=since, account="2002") == 2
+        assert journal.count_created_since_no_transaction(since=since, account="1001") == 2
+        assert journal.count_created_since_no_transaction(since=since) == 3
 
 
 class TestNotionalPrice:
