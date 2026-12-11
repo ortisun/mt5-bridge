@@ -61,6 +61,7 @@ def build_test_app_state(
     terminal_watchdog_state: TerminalWatchdogState | None = None,
     position_accounting: PositionAccounting = PositionAccounting.NETTING,
     position_limits: PositionLimits | None = None,
+    require_lease: bool = False,
 ) -> tuple[AppState, FakeMt5Client]:
     """``terminal_wrapper`` lets a test wire a decorator (e.g.
     ``ServerWallClockTerminal``) between the worker and the fake terminal —
@@ -118,6 +119,7 @@ def build_test_app_state(
         position_accounting=position_accounting,
         position_limits=position_limits,
         trading_day_policy=trading_day_policy,
+        required_lease=dead_man_switch if require_lease else None,
     )
     settings = BridgeSettings.from_env(
         {
@@ -171,6 +173,7 @@ def build_test_app(
     terminal_watchdog_state: TerminalWatchdogState | None = None,
     position_accounting: PositionAccounting = PositionAccounting.NETTING,
     position_limits: PositionLimits | None = None,
+    require_lease: bool = False,
 ) -> tuple[FastAPI, FakeMt5Client, AppState]:
     state, client = build_test_app_state(
         clock=clock,
@@ -183,5 +186,6 @@ def build_test_app(
         terminal_watchdog_state=terminal_watchdog_state,
         position_accounting=position_accounting,
         position_limits=position_limits,
+        require_lease=require_lease,
     )
     return create_app(state), client, state

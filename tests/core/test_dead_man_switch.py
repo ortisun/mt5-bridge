@@ -1,8 +1,9 @@
 """DeadManSwitch: every heartbeat (re)establishes the lease."""
 
-from mt5_bridge.core.dead_man_switch import DeadManSwitch, LeaseRelease
+from mt5_bridge.core.database import BridgeDatabase
+from mt5_bridge.core.dead_man_switch import DeadManLeaseStore, DeadManSwitch, LeaseRelease
 
-TIMEOUT_S = 30.0
+TIMEOUT_S = 30
 
 
 def test_fresh_switch_is_not_expired_before_any_heartbeat() -> None:
@@ -97,3 +98,37 @@ def test_a_heartbeat_after_a_release_arms_a_new_lease() -> None:
     switch.heartbeat(now_ms=2_000)
 
     assert switch.is_expired(now_ms=32_000) is True
+
+
+class TestPersistedLease:
+    """The lease outlives a restart of the bridge (plan §107)."""
+
+    def test_a_lease_comes_back_after_a_restart_and_still_expires(self) -> None:
+        db = BridgeDatabase(":memory:")
+        DeadManSwitch(timeout_seconds=TIMEOUT_S, store=DeadManLeaseStore(db)).heartbeat(
+            now_ms=1_000
+        )
+
+        restarted = DeadManSwitch(timeout_seconds=TIMEOUT_S, store=DeadManLeaseStore(db))
+
+        assert restarted.armed
+        assert restarted.is_expired(1_000 + TIMEOUT_S * 1000)
+
+    def test_a_released_or_disarmed_lease_stays_gone(self) -> None:
+        db = BridgeDatabase(":memory:")
+        switch = DeadManSwitch(timeout_seconds=TIMEOUT_S, store=DeadManLeaseStore(db))
+        switch.heartbeat(now_ms=1_000)
+        switch.release(now_ms=1_001)
+        released = DeadManSwitch(timeout_seconds=TIMEOUT_S, store=DeadManLeaseStore(db)).armed
+        switch.heartbeat(now_ms=2_000)
+        switch.disarm()
+        disarmed = DeadManSwitch(timeout_seconds=TIMEOUT_S, store=DeadManLeaseStore(db)).armed
+
+        assert (released, disarmed) == (False, False)
+
+    def test_a_new_database_has_no_lease(self) -> None:
+        switch = DeadManSwitch(
+            timeout_seconds=TIMEOUT_S, store=DeadManLeaseStore(BridgeDatabase(":memory:"))
+        )
+
+        assert switch.armed is False

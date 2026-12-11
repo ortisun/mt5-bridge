@@ -97,6 +97,21 @@ def test_boot_wires_the_daily_loss_latch(tmp_path: Path) -> None:
         result.state.worker.stop()
 
 
+def test_a_dead_man_lease_survives_a_restart(tmp_path: Path) -> None:
+    first = boot(env(tmp_path), NO_SECRETS)
+    try:
+        with TypedTestClient(create_app(first.state)) as http:
+            assert http.post("/v1/heartbeat").status_code == 204
+    finally:
+        first.state.worker.stop()
+
+    second = boot(env(tmp_path), NO_SECRETS)
+    try:
+        assert second.state.dead_man_switch.armed
+    finally:
+        second.state.worker.stop()
+
+
 def test_boot_refuses_malformed_position_limits(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="MT5_BRIDGE_POSITION_LIMITS"):
         boot(env(tmp_path, MT5_BRIDGE_POSITION_LIMITS='{"WIN": 2}'), NO_SECRETS)
