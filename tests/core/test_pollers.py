@@ -1,11 +1,12 @@
 """Pollers: closed-bars-only, tick dedup, book-change dedup, and execution
 history reconciliation."""
 
+from dataclasses import replace
 from decimal import Decimal
 from typing import cast
 
 from mt5_bridge.core.database import BridgeDatabase
-from mt5_bridge.core.oms_state import BridgeOrderState
+from mt5_bridge.core.oms_state import BridgeOrderState, finished
 from mt5_bridge.core.order_journal import OrderJournal
 from mt5_bridge.core.pollers import BarPoller, BookPoller, ExecutionPoller, TickPoller
 from mt5_bridge.core.sequence_log import SequenceLog
@@ -17,6 +18,8 @@ from mt5_bridge.mt5.models import (
     BookSide,
     FillingMode,
     Mt5Credentials,
+    Mt5Order,
+    Mt5OrderState,
     NewOrderIntent,
     OrderSide,
     OrderType,
@@ -422,3 +425,55 @@ class TestExecutionPoller:
 
         assert affected == ("co-3",)
         assert reopened.cursor() >= cursor_after_first_poll
+
+
+class TestFinishedPartialFill:
+    """An order in the terminal's history no longer works: a partly filled
+    one there is over, and its row leaves the open orders."""
+
+    def test_a_partly_filled_order_in_the_history_reads_canceled(self) -> None:
+        clock = FixedClock(NOW_MS)
+        client = connected_client(clock)
+        client.set_tick(
+            WINZ25, bid=Decimal(100), ask=Decimal(101), last=Decimal(100), volume=Decimal(1)
+        )
+        db = BridgeDatabase(":memory:")
+        journal = OrderJournal(db)
+        poller = ExecutionPoller(db=db, journal=journal, sequence_log=SequenceLog(db))
+        ticket = TestExecutionPoller()._open_limit_order(  # pyright: ignore[reportPrivateUsage]
+            journal, client, clock, "co-1"
+        )
+        client.partial_fill(ticket, Decimal("0.5"))
+        poller.poll_once(client, clock)
+        still_open = journal.get_no_transaction("co-1")
+        client.finish_as_reported(ticket)
+
+        poller.poll_once(client, clock)
+
+        entry = journal.get_no_transaction("co-1")
+        assert still_open is not None and still_open.state is BridgeOrderState.ACKNOWLEDGED
+        assert entry is not None and entry.state is BridgeOrderState.CANCELED
+
+
+def test_finished_reads_a_partial_history_order_as_canceled() -> None:
+    order = Mt5Order(
+        ticket=1,
+        symbol=WINZ25,
+        side=OrderSide.BUY,
+        order_type=OrderType.LIMIT,
+        state=Mt5OrderState.PARTIAL,
+        volume_initial=Decimal(2),
+        volume_current=Decimal(1),
+        price_open=Decimal(100),
+        time_setup=0,
+        stop_loss=None,
+        take_profit=None,
+        time_expiration=None,
+        magic=1,
+        comment="t",
+        time_in_force=TimeInForce.DAY,
+        filling_mode=FillingMode.RETURN,
+    )
+
+    assert finished(order).state is Mt5OrderState.CANCELED
+    assert finished(replace(order, state=Mt5OrderState.FILLED)).state is Mt5OrderState.FILLED

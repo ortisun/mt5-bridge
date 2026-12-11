@@ -9,7 +9,7 @@ import pytest
 
 from mt5_bridge.core.limits_state_provider import compute_limits_state
 from mt5_bridge.core.oms_state import BridgeOrderState
-from mt5_bridge.core.order_service import state_after_send
+from mt5_bridge.core.order_service import _close_by_state, state_after_send  # pyright: ignore[reportPrivateUsage]
 from mt5_bridge.mt5.models import NewOrderIntent, OrderSendResult
 from mt5_bridge.mt5.retcodes import Mt5RetCode
 
@@ -92,3 +92,18 @@ def test_a_timeout_is_unknown_and_blocks_the_symbol(monkeypatch: pytest.MonkeyPa
         "REJECTED",
         f"{WINZ25} has an unresolved UNKNOWN order; blocked until reconciled",
     )
+
+
+@pytest.mark.parametrize(
+    ("retcode", "state"),
+    [
+        (Mt5RetCode.DONE, BridgeOrderState.FILLED),
+        (Mt5RetCode.DONE_PARTIAL, BridgeOrderState.FILLED),
+        (Mt5RetCode.TIMEOUT, BridgeOrderState.UNKNOWN),
+        (Mt5RetCode.REJECT, BridgeOrderState.REJECTED),
+    ],
+)
+def test_a_close_by_never_stays_partly_filled(retcode: Mt5RetCode, state: BridgeOrderState) -> None:
+    """A close-by is not in the terminal's order lists, so a row left
+    PARTIALLY_FILLED would never close."""
+    assert _close_by_state(retcode) is state

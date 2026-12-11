@@ -31,6 +31,7 @@ from mt5_bridge.api.schemas import (
     PositionResponse,
     ReplaceOrderRequest,
     ReplaceOrderResponse,
+    ResolveOrderRequest,
     RootPositionLimitResponse,
     SubmitOrderRequest,
 )
@@ -38,6 +39,7 @@ from mt5_bridge.core.dead_man_switch import lease_audit_outcome
 from mt5_bridge.core.history_filter import history_filter
 from mt5_bridge.core.kill_switch import KillSwitchAction
 from mt5_bridge.core.kill_switch_effects import apply_kill_switch_action
+from mt5_bridge.core.oms_state import BridgeOrderState
 from mt5_bridge.core.order_journal import JournalEntry
 from mt5_bridge.core.order_service import ReplaceOrderSpec, select_filling_mode
 from mt5_bridge.core.order_shape import InvalidOrderShape, order_shape_faults
@@ -351,6 +353,28 @@ async def reconcile_order(client_order_id: str, *, request: Request) -> OrderRes
         path=f"/v1/orders/{client_order_id}/reconcile",
         payload_hash=None,
         outcome=entry.state.value,
+        client=request.client,
+    )
+    return _entry_to_response(entry)
+
+
+@router.post("/orders/{client_order_id}/resolve", response_model=OrderResponse)
+async def resolve_order(
+    client_order_id: str, body: ResolveOrderRequest, *, request: Request
+) -> OrderResponse:
+    """The operator settles an UNKNOWN order by hand (plan §56)."""
+    state = get_state(request)
+    entry = state.order_service.resolve_order(
+        client_order_id, state=BridgeOrderState(body.state), reason=body.reason
+    )
+    state.audit.record(
+        now=state.clock.now_utc(),
+        account_id=state.expected_account_id,
+        method="POST",
+        path=f"/v1/orders/{client_order_id}/resolve",
+        payload_hash=None,
+        outcome=entry.state.value,
+        detail=entry.reason,
         client=request.client,
     )
     return _entry_to_response(entry)

@@ -1186,7 +1186,8 @@ class TestReplaceOrder:
         assert first.new is not None
         assert second.new is not None
         assert second.new.ticket == first.new.ticket
-        assert len(client.history_orders(0, 2_000_000_000)) == 2  # not resubmitted a third time
+        sent = (*client.orders(), *client.history_orders(0, 2_000_000_000))
+        assert len(sent) == 2  # not resubmitted a third time
 
     @pytest.mark.asyncio
     async def test_replace_after_a_partial_fill_submits_only_the_remaining_volume(self) -> None:

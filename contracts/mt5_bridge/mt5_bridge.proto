@@ -96,6 +96,9 @@ service Trading {
   rpc RearmKillSwitch(RearmKillSwitchRequest) returns (KillSwitchStatus);
   // Re-examines one order in state UNKNOWN against the terminal.
   rpc ReconcileOrder(ReconcileOrderRequest) returns (Order);
+  // The operator settles an UNKNOWN order by hand, once its outcome is known
+  // outside the bridge: FILLED, CANCELED, REJECTED or EXPIRED, with a reason.
+  rpc ResolveOrder(ResolveOrderRequest) returns (Order);
 
   // The accounts of the operator's catalogue (OpenBao); never a password.
   rpc ListAccounts(ListAccountsRequest) returns (ListAccountsResponse);
@@ -765,6 +768,14 @@ message CancelOrderRequest {
 
 message ReconcileOrderRequest {
   string client_order_id = 1;
+}
+
+message ResolveOrderRequest {
+  string client_order_id = 1;
+  // FILLED, CANCELED, REJECTED or EXPIRED.
+  OrderState state = 2;
+  // How the outcome was established, 1 to 500 characters.
+  string reason = 3;
 }
 
 message ActivateKillSwitchRequest {

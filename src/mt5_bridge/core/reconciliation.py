@@ -23,7 +23,7 @@ from opentelemetry import trace
 from mt5_bridge.clock import Clock
 from mt5_bridge.core.database import BridgeDatabase
 from mt5_bridge.core.execution_events import finalize_and_publish
-from mt5_bridge.core.oms_state import BridgeOrderState, map_terminal_state
+from mt5_bridge.core.oms_state import BridgeOrderState, finished, map_terminal_state
 from mt5_bridge.core.order_journal import JournalEntry, OrderJournal
 from mt5_bridge.core.sequence_log import SequenceLog
 from mt5_bridge.core.tracing import traced_sync
@@ -80,7 +80,10 @@ def reconcile_on_boot(
     now = clock.now_utc()
     window_start = int((now - window).timestamp())
     now_epoch = int(now.timestamp())
-    broker_orders = [*client.orders(), *client.history_orders(window_start, now_epoch)]
+    broker_orders = [
+        *client.orders(),
+        *(finished(order) for order in client.history_orders(window_start, now_epoch)),
+    ]
     by_tag = _index_by_tag(broker_orders)
     close_bys = [entry for entry in pending if entry.order_type is OrderType.CLOSE_BY]
     deals = client.history_deals(window_start, now_epoch) if close_bys else ()

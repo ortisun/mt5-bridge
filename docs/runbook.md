@@ -469,7 +469,15 @@ qualification, not merely enabling the flag.
 
 `DONE_PARTIAL` (10010) to `order_send` journals the order `PARTIALLY_FILLED`.
 It stays open: the limits count its whole volume, beside the position its
-filled part already changed, until the execution poller sees it finish.
+filled part already changed, until the execution poller sees it finish. An
+order the terminal moved to its history is over, so one still reported
+`PARTIAL` there is read as `CANCELED` (its fills stand in the deals). A
+`PARTIALLY_FILLED` order cannot be amended (`409`); cancel and send again. A
+close-by answered `DONE_PARTIAL` is `FILLED`: it is in no order list that
+could close it later, and the positions show what is left. An `ACKNOWLEDGED`
+order that has just filled counts in the orders and the positions until the
+poller sees the fill, so near `max_open_notional` an order can be refused
+for a few seconds.
 
 ## An order is UNKNOWN
 
@@ -497,6 +505,16 @@ positions are still open and no `OUT_BY` deal names either. Boot
 reconciliation decides a crashed close-by the same way. Anything else stays
 `UNKNOWN` and keeps the symbol blocked.
 
+When reconciliation cannot decide it, settle it by hand once the outcome is
+known outside the bridge: `POST /v1/orders/{client_order_id}/resolve` with
+`{"state": "FILLED" | "CANCELED" | "REJECTED" | "EXPIRED", "reason": "..."}`
+(operator; gRPC `ResolveOrder`, MCP `resolve_order`). The bridge records the
+state given, with `resolved by the operator: <reason>`, in the journal and the
+audit log; it checks nothing against the terminal, so read the positions and
+deals first. Only an `UNKNOWN` order can be resolved (`409` otherwise). A
+resolution unblocks the symbol and, once no `UNKNOWN` order is left, the rearm
+of the kill switch.
+
 ## Rearming the kill switch
 
 `POST /v1/kill-switch` only escalates (`HALT_NEW_ORDERS` → `CANCEL_ALL` →
@@ -506,7 +524,7 @@ The reason (1 to 500 characters) is required; it becomes the state's reason
 (`rearmed: <reason>`) and is written to the audit log. The rearm is refused
 (`409 rearm-refused`, the switch unchanged) while any order is `UNKNOWN`:
 the limits would count exposure that is not known. Reconcile those orders
-first ([An order is UNKNOWN](#an-order-is-unknown)).
+first, or resolve them by hand ([An order is UNKNOWN](#an-order-is-unknown)).
 While it is engaged, in any state, two kinds of order still pass because
 they only lower exposure: a `MARKET` order that names the position it
 closes (`position_ticket`, for at most the volume no other open order
@@ -537,9 +555,13 @@ at the end of every session.
 `MT5_BRIDGE_REQUIRE_LEASE=true` (default `false`) makes the lease a
 precondition: an order that adds exposure, and an amend, is refused
 (`no live dead-man lease: send a heartbeat first`) unless a lease is armed
-and not expired. Whatever such an order opens is then canceled if its
-client stops. Closes of a named position, close-by and `FLATTEN` need no
-lease.
+and not expired, checked again in the worker command that sends. Whatever
+such an order opens is then canceled if its client stops. A `MARKET` close
+of a named position, a close-by and `FLATTEN` need no lease; a resting close
+(a `LIMIT` naming the position) does. A replace cancels the working order
+first and then sends the new one, which is refused without a lease or
+outside a trading window (`CANCELED_NEW_REJECTED`); amend instead when only
+the price changes.
 
 A client that ends its work normally (a session that closed, a process that
 stops on purpose) calls `DELETE /v1/heartbeat` before it goes quiet. That

@@ -7,9 +7,10 @@ mandatory here too, for exactly the same reason (§56, §114): a crash or a
 lost response must never be silently resolved into a guess.
 """
 
+from dataclasses import replace
 from enum import StrEnum
 
-from mt5_bridge.mt5.models import Mt5OrderState
+from mt5_bridge.mt5.models import Mt5Order, Mt5OrderState
 
 
 class BridgeOrderState(StrEnum):
@@ -76,3 +77,14 @@ def map_terminal_state(state: Mt5OrderState) -> BridgeOrderState:
     a guess: those states mean the terminal itself has not settled yet.
     """
     return _TERMINAL_STATE_BY_MT5_STATE.get(state, BridgeOrderState.UNKNOWN)
+
+
+def finished(order: Mt5Order) -> Mt5Order:
+    """A history order as the journal reads it. An order in the terminal's
+    history no longer works, so a partly filled one there is over: the rest
+    was canceled or expired. Its fills stand in the deals; the order reads
+    CANCELED, so its row leaves the open orders instead of staying
+    PARTIALLY_FILLED for good."""
+    if order.state is Mt5OrderState.PARTIAL:
+        return replace(order, state=Mt5OrderState.CANCELED)
+    return order

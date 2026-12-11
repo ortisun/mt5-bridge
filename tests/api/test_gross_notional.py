@@ -79,3 +79,37 @@ def test_an_amend_counts_the_positions_held() -> None:
 
     assert refused.status_code == 409
     assert "max_open_notional" in refused.json()["detail"]
+
+
+def test_an_order_that_only_reduces_the_net_position_passes_over_the_cap() -> None:
+    """Plan §107: an order that only reduces exposure is never blocked by the
+    notional, named or not, MARKET or resting."""
+    app, fake, _state = build_test_app(limits_config=capped(30))
+    quote(fake)
+    with TypedTestClient(app) as http:
+        http.post("/v1/orders", json=order("o-1"))
+        (position,) = fake.positions()
+        take_profit = http.post(
+            "/v1/orders",
+            json=order(
+                "tp-1", side="SELL", type="LIMIT", price="120", position_ticket=position.ticket
+            ),
+        ).json()
+        http.delete("/v1/orders/tp-1")
+        unnamed = http.post("/v1/orders", json=order("c-1", side="SELL")).json()
+
+    assert take_profit["state"] == "ACKNOWLEDGED"
+    assert unnamed["state"] == "FILLED"
+
+
+def test_a_reversal_counts_only_the_volume_beyond_the_position() -> None:
+    """Long 1 at 100 (20.00), then SELL 3: the first contract closes it, two
+    go beyond (40.00); 60.00 in all, under a cap of 61. Counting the whole
+    order beside the position would make it 80.00."""
+    app, fake, _state = build_test_app(limits_config=capped(61))
+    quote(fake)
+    with TypedTestClient(app) as http:
+        http.post("/v1/orders", json=order("o-1"))
+        reversal = http.post("/v1/orders", json=order("r-1", side="SELL", volume="3")).json()
+
+    assert reversal["state"] == "FILLED"

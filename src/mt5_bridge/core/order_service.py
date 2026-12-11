@@ -31,7 +31,12 @@ from mt5_bridge.core.execution_events import finalize_and_publish
 from mt5_bridge.core.kill_switch import KillSwitch
 from mt5_bridge.core.limits_guard import LimitsConfig, LimitsDecision, LimitsGuard, LimitsState
 from mt5_bridge.core.metrics_port import Metrics
-from mt5_bridge.core.oms_state import BridgeOrderState, ReplaceOutcome, map_terminal_state
+from mt5_bridge.core.oms_state import (
+    BridgeOrderState,
+    ReplaceOutcome,
+    finished,
+    map_terminal_state,
+)
 from mt5_bridge.core.order_journal import JournalEntry, OrderJournal, ReceiveOutcome
 from mt5_bridge.core.order_shape import (
     InvalidOrderShape,
@@ -173,6 +178,25 @@ def state_after_send(retcode: Mt5RetCode, *, executes_now: bool) -> BridgeOrderS
         return BridgeOrderState.UNKNOWN
     return BridgeOrderState.REJECTED
 
+
+def _close_by_state(retcode: Mt5RetCode) -> BridgeOrderState:
+    """A close-by is never in the terminal's order lists, so nothing would
+    later close a row left PARTIALLY_FILLED. It only lowers exposure: a
+    partial answer is FILLED, and the positions read afterwards show what is
+    left of the larger position."""
+    state = state_after_send(retcode, executes_now=True)
+    return BridgeOrderState.FILLED if state is BridgeOrderState.PARTIALLY_FILLED else state
+
+
+RESOLVED_STATES = frozenset(
+    {
+        BridgeOrderState.FILLED,
+        BridgeOrderState.CANCELED,
+        BridgeOrderState.REJECTED,
+        BridgeOrderState.EXPIRED,
+    }
+)
+"""The final states an operator may settle an UNKNOWN order to."""
 
 _NO_LEASE = "no live dead-man lease: send a heartbeat first (MT5_BRIDGE_REQUIRE_LEASE)"
 
@@ -484,16 +508,37 @@ class OrderService:
         )
 
     def _gross_notional_fault(
-        self, client: Mt5Client, *, client_order_id: str, notional: Decimal
+        self,
+        client: Mt5Client,
+        *,
+        client_order_id: str,
+        symbol: str,
+        side: OrderSide,
+        volume: Decimal,
+        notional: Decimal,
+        position_ticket: int | None,
     ) -> str | None:
         """``max_open_notional`` over orders and positions together (plan
         §107): the journal's working orders, the terminal's positions at
-        their current price, and this order. Runs on the worker; a position
-        whose point value is not known refuses the order."""
+        their current price, and what this order adds if it fills. Runs on
+        the worker; a position whose point value is not known refuses the
+        order.
+
+        Only the volume that would add to a position counts: on a netting
+        account an opposite order first reduces the symbol's net position;
+        on a hedging account an order that names a position first reduces
+        that one. An order that adds nothing passes whatever the total is,
+        since an order that only reduces exposure is never blocked by the
+        notional."""
         try:
             held = client.positions(strict=True)
         except Mt5ConnectionLost as error:
             raise _NotSent("positions unreadable: terminal connection lost") from error
+        added = volume - self._volume_reduced(
+            held, symbol=symbol, side=side, position_ticket=position_ticket
+        )
+        if added <= 0:
+            return None
         in_positions = Decimal(0)
         point_values: dict[str, Decimal | None] = {}
         for position in held:
@@ -505,14 +550,41 @@ class OrderService:
                 return f"the value of a point of {position.symbol}, held, is not known"
             in_positions += position.volume * position.price_current * point_value
         in_orders = self._limits_state_provider(client_order_id).open_notional
+        adds = notional * added / volume
         cap = self._limits_guard.config.max_open_notional
-        if in_orders + in_positions + notional > cap:
+        if in_orders + in_positions + adds > cap:
             return (
                 f"order would exceed max_open_notional: {in_orders} in orders, "
-                f"{in_positions} in positions, {in_orders + in_positions + notional} "
+                f"{in_positions} in positions, {in_orders + in_positions + adds} "
                 f"with this order, exceeds {cap}"
             )
         return None
+
+    def _volume_reduced(
+        self,
+        held: tuple[Mt5Position, ...],
+        *,
+        symbol: str,
+        side: OrderSide,
+        position_ticket: int | None,
+    ) -> Decimal:
+        """How much of an order on ``side`` would close held volume rather
+        than add to it, if it filled."""
+        if self.hedging:
+            named = next((p for p in held if p.ticket == position_ticket), None)
+            if named is None or named.symbol != symbol or named.side is side:
+                return Decimal(0)
+            return named.volume
+        net = sum(
+            (
+                p.volume if p.side is OrderSide.BUY else -p.volume
+                for p in held
+                if p.symbol == symbol
+            ),
+            start=Decimal(0),
+        )
+        opposite = -net if side is OrderSide.BUY else net
+        return max(opposite, Decimal(0))
 
     @property
     def account_id(self) -> str | None:
@@ -561,9 +633,12 @@ class OrderService:
         now_epoch = int(now.timestamp())
 
         def query(client: Mt5Client) -> Mt5Order | None:
-            for order in (*client.orders(), *client.history_orders(window_start, now_epoch)):
+            for order in client.orders():
                 if order.ticket == ticket:
                     return order
+            for order in client.history_orders(window_start, now_epoch):
+                if order.ticket == ticket:
+                    return finished(order)
             return None
 
         return await self._run(CommandPriority.ORDER, query)
@@ -1130,6 +1205,12 @@ class OrderService:
                 raise _NotSent("account switch in progress")
             if kill_switch_applies and self._kill_switch.blocks_new_orders():
                 raise _NotSent("kill switch engaged")
+            if kill_switch_applies and not self._lease_is_live():
+                raise _NotSent(_NO_LEASE)
+            if position_limits is not None:
+                late = window_fault(position_limits, symbol=symbol, local=self._local_now())
+                if late is not None:
+                    raise _NotSent(late)
             if position_ticket is not None:
                 try:
                     current = client.positions(strict=True)
@@ -1186,7 +1267,13 @@ class OrderService:
                         raise _NotSent(turnover_fault)
             if not (emergency_reduction or reduce_only):
                 gross_fault = self._gross_notional_fault(
-                    client, client_order_id=client_order_id, notional=estimated_notional
+                    client,
+                    client_order_id=client_order_id,
+                    symbol=symbol,
+                    side=side,
+                    volume=volume,
+                    notional=estimated_notional,
+                    position_ticket=position_ticket,
                 )
                 if gross_fault is not None:
                     raise _NotSent(gross_fault)
@@ -1250,6 +1337,29 @@ class OrderService:
         )
         return SubmitResult(entry=entry, replayed=False)
 
+    def resolve_order(
+        self, client_order_id: str, *, state: BridgeOrderState, reason: str
+    ) -> JournalEntry:
+        """The operator settles an UNKNOWN order by hand, once its outcome is
+        known outside the bridge (plan §56): reconciliation could not decide
+        it, and until it is settled it blocks its symbol and a rearm of the
+        kill switch. The bridge records what it is told; it never guesses."""
+        if state not in RESOLVED_STATES:
+            raise ValueError(f"{state.value} is not a final state an order can be resolved to")
+        entry = self._journal.get_no_transaction(client_order_id)
+        if entry is None:
+            raise OrderNotFound(client_order_id)
+        if entry.state is not BridgeOrderState.UNKNOWN:
+            raise NotReconcilable(f"{client_order_id!r} is {entry.state.value}, not UNKNOWN")
+        return self._finalize(
+            client_order_id,
+            state=state,
+            ticket=entry.ticket,
+            mt5_retcode=None,
+            mt5_last_error=None,
+            reason=f"resolved by the operator: {reason.strip()}",
+        )
+
     @traced("mt5_bridge.order.reconcile", capture=("client_order_id",), prefix="mt5_bridge.order.")
     async def reconcile_order(self, client_order_id: str) -> JournalEntry:
         """Re-examine one UNKNOWN/RECEIVED entry against the terminal.
@@ -1268,7 +1378,8 @@ class OrderService:
         try:
             open_orders = await self._run(CommandPriority.ORDER, lambda c: c.orders())
             history = await self._run(
-                CommandPriority.ORDER, lambda c: c.history_orders(start_epoch, now_epoch)
+                CommandPriority.ORDER,
+                lambda c: [finished(o) for o in c.history_orders(start_epoch, now_epoch)],
             )
             deals = await self._run(
                 CommandPriority.ORDER, lambda c: c.history_deals(start_epoch, now_epoch)
@@ -1458,7 +1569,13 @@ class OrderService:
                 raise _NotSent("kill switch engaged")
             if moved is not None:
                 gross_fault = self._gross_notional_fault(
-                    client, client_order_id=client_order_id, notional=moved.notional
+                    client,
+                    client_order_id=client_order_id,
+                    symbol=entry.symbol,
+                    side=entry.side,
+                    volume=entry.volume,
+                    notional=moved.notional,
+                    position_ticket=entry.position_ticket,
                 )
                 if gross_fault is not None:
                     raise _NotSent(gross_fault)
@@ -2113,7 +2230,7 @@ class OrderService:
         return SubmitResult(
             entry=self._finalize(
                 client_order_id,
-                state=state_after_send(result.retcode, executes_now=True),
+                state=_close_by_state(result.retcode),
                 ticket=result.order,
                 mt5_retcode=int(result.retcode),
                 mt5_last_error=None,

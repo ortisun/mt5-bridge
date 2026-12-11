@@ -249,7 +249,9 @@ class FakeMt5Client:
                 # As the real terminal client: close-by orders are left out
                 # of the order lists; their OUT_BY deals stay in the history.
                 continue
-            end_time = self._closed_at.get(ticket, order.time_setup)
+            if ticket not in self._closed_at:
+                continue  # as the real terminal: only finished orders are history
+            end_time = self._closed_at[ticket]
             if order.time_setup > date_to_epoch or end_time < date_from_epoch:
                 continue
             result.append(order)
@@ -599,6 +601,13 @@ class FakeMt5Client:
         )
         self._orders[ticket] = updated
         self._fill(updated, fill_price, filled_volume)
+
+    def finish_as_reported(self, ticket: int) -> None:
+        """Move an order to the history keeping the state it has, as a
+        terminal that reports a finished, partly filled IOC order with
+        ``ORDER_STATE_PARTIAL`` would (not yet seen on the Rico demo
+        terminal; the bridge reads such an order as over either way)."""
+        self._closed_at[ticket] = self._clock.now_ms() // 1000
 
     def force_fill(self, ticket: int, price: Decimal | None = None) -> None:
         """Fill a resting order out of band, modeling a concurrent fill that

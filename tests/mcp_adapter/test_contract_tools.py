@@ -189,6 +189,7 @@ class TestAccess:
             "heartbeat",
             "release_heartbeat",
             "reconcile_order",
+            "resolve_order",
             "activate_account",
         }
 
