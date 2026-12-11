@@ -22,6 +22,7 @@ from opentelemetry import trace
 
 from mt5_bridge.clock import Clock
 from mt5_bridge.core.clock_drift import ClockDriftState, within_threshold
+from mt5_bridge.core.daily_loss_baseline import TradingDayPolicy
 from mt5_bridge.core.database import BridgeDatabase
 from mt5_bridge.core.emergency_actions import cancel_all_open_orders, flatten_positions
 from mt5_bridge.core.execution_events import finalize_and_publish
@@ -38,7 +39,9 @@ from mt5_bridge.core.order_shape import (
 )
 from mt5_bridge.core.position_limits import (
     PositionLimits,
+    order_size_fault,
     position_limit_fault,
+    traded_today_fault,
     working_orders,
 )
 from mt5_bridge.core.quote_policy import conservative_notional_price
@@ -60,6 +63,7 @@ from mt5_bridge.mt5.models import (
     FillingMode,
     ModifyOrderRequest,
     ModifyPositionRequest,
+    Mt5Deal,
     Mt5Order,
     Mt5Position,
     Mt5RetCode,
@@ -294,6 +298,7 @@ class OrderService:
         quote_max_age_seconds: float = _DEFAULT_QUOTE_MAX_AGE_SECONDS,
         terminal_watchdog_state: TerminalWatchdogState | None = None,
         position_accounting: PositionAccounting = PositionAccounting.NETTING,
+        trading_day_policy: TradingDayPolicy | None = None,
         position_limits: PositionLimits | None = None,
     ) -> None:
         self._db = db
@@ -315,6 +320,9 @@ class OrderService:
         # Verified at boot (core.supervisor.verify_netting_mode): whether an
         # order names the position it closes, and whether close-by exists.
         self._position_accounting = position_accounting
+        # Where the trading day starts, for max_traded_per_day (B3's own
+        # day unless the composition root says otherwise).
+        self._trading_day_policy = trading_day_policy or TradingDayPolicy("America/Sao_Paulo")
         # None: no position limit is configured (MT5_BRIDGE_POSITION_LIMITS).
         self._position_limits = position_limits
         # Set by core.account_switch while the terminal changes account: no
@@ -410,6 +418,20 @@ class OrderService:
             ),
             replayed=False,
         )
+
+    def _deals_today(self, client: Mt5Client) -> tuple[Mt5Deal, ...]:
+        """The account's deals since the trading day began, read strictly:
+        a failed read refuses the order rather than count nothing."""
+        now = self._clock.now_utc()
+        start = self._trading_day_policy.day_start(now)
+        try:
+            # A minute past now: a deal stamped by a clock slightly ahead
+            # still counts.
+            return client.history_deals(
+                int(start.timestamp()), int(now.timestamp()) + 60, strict=True
+            )
+        except Mt5ConnectionLost as error:
+            raise _NotSent("deals unreadable: terminal connection lost") from error
 
     @property
     def limits_config(self) -> LimitsConfig:
@@ -696,8 +718,10 @@ class OrderService:
         position_limits = (
             None if emergency_reduction or closes_named_position else self._position_limits
         )
-        if position_limits is not None and position_limits.root_of(symbol) is None:
-            return self._reject(client_order_id, f"no position limit covers {symbol}")
+        if position_limits is not None:
+            size_fault = order_size_fault(position_limits, symbol=symbol, volume=volume)
+            if size_fault is not None:
+                return self._reject(client_order_id, size_fault)
 
         reduce_only = emergency_reduction
         claimed = Decimal(0)
@@ -1010,17 +1034,30 @@ class OrderService:
                     raise _NotSent(
                         "orders or positions unreadable: terminal connection lost"
                     ) from error
+                working = working_orders(journaled, resting)
                 limit_fault = position_limit_fault(
                     position_limits,
                     symbol=symbol,
                     side=side,
                     volume=volume,
                     positions=held,
-                    working=working_orders(journaled, resting),
+                    working=working,
                     hedging=self.hedging,
                 )
                 if limit_fault is not None:
                     raise _NotSent(limit_fault)
+                if position_limits.caps_traded_per_day(symbol):
+                    deals = self._deals_today(client)
+                    turnover_fault = traded_today_fault(
+                        position_limits,
+                        symbol=symbol,
+                        volume=volume,
+                        deals_today=deals,
+                        working=working,
+                    )
+                    if turnover_fault is not None:
+                        raise _NotSent(turnover_fault)
+            self._journal.mark_sent(client_order_id, now=self._clock.now_utc())
             return client.order_send(intent)
 
         try:
@@ -1888,6 +1925,7 @@ class OrderService:
             missing = sorted({position_ticket, opposite_ticket} - tickets)
             if missing:
                 raise _NotSent(f"position {missing[0]} is no longer open")
+            self._journal.mark_sent(client_order_id, now=self._clock.now_utc())
             return client.order_send(intent)
 
         try:

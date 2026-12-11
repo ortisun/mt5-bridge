@@ -255,7 +255,10 @@ class FakeMt5Client:
             result.append(order)
         return tuple(result)
 
-    def history_deals(self, date_from_epoch: int, date_to_epoch: int) -> tuple[Mt5Deal, ...]:
+    def history_deals(
+        self, date_from_epoch: int, date_to_epoch: int, *, strict: bool = False
+    ) -> tuple[Mt5Deal, ...]:
+        del strict  # the fake raises whenever it is disconnected
         self._ensure_connected()
         lo, hi = date_from_epoch * 1000, date_to_epoch * 1000
         return tuple(d for d in self._deals.values() if lo <= d.time_msc <= hi)

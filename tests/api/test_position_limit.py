@@ -5,8 +5,11 @@ REJECTED with the reason, and nothing reaches the terminal."""
 import asyncio
 from decimal import Decimal
 
+import pytest
+
 from mt5_bridge.api.background import sweep_dead_man_once
 from mt5_bridge.core.position_limits import PositionLimits, RootLimit
+from mt5_bridge.mt5.errors import Mt5ConnectionLost
 from mt5_bridge.mt5.fake_client import FakeMt5Client
 from mt5_bridge.mt5.models import (
     FillingMode,
@@ -247,3 +250,139 @@ class TestReductionsAreNeverHeldBack:
             http.post("/v1/kill-switch", json={"action": "FLATTEN"})
 
         assert fake.positions() == ()
+
+
+WIN_SIZED = PositionLimits(
+    {
+        "WIN": RootLimit(
+            max_position=Decimal(10), max_order=Decimal(2), max_traded_per_day=Decimal(4)
+        )
+    }
+)
+
+
+class TestOrderSize:
+    def test_an_order_above_max_order_is_refused_and_one_at_it_fills(self) -> None:
+        app, fake, _state = build_test_app(position_limits=WIN_SIZED)
+        quote(fake)
+        with TypedTestClient(app) as http:
+            big = http.post("/v1/orders", json=order("o-1", "BUY", "3")).json()
+            at_cap = http.post("/v1/orders", json=order("o-2", "BUY", "2")).json()
+
+        assert (big["state"], big["reason"]) == (
+            "REJECTED",
+            "order size of WIN: 3 exceeds max_order 2",
+        )
+        assert at_cap["state"] == "FILLED"
+
+    def test_a_close_by_ticket_is_not_held_to_max_order(self) -> None:
+        roomy = PositionLimits({"WIN": RootLimit(max_position=Decimal(10), max_order=Decimal(5))})
+        app, fake, _state = build_test_app(position_limits=roomy)
+        quote(fake)
+        with TypedTestClient(app) as http:
+            http.post("/v1/orders", json=order("o-1", "BUY", "5"))
+            http.post("/v1/orders", json=order("o-2", "BUY", "5"))
+            # Two orders of 5 hold 10; the close of all 10 is above max_order.
+            (position,) = fake.positions()
+            close = http.post(
+                "/v1/orders", json=order("c-1", "SELL", "10", position_ticket=position.ticket)
+            ).json()
+
+        assert close["state"] == "FILLED"
+        assert fake.positions() == ()
+
+
+class TestTradedPerDay:
+    def test_entries_and_exits_count_until_the_day_cap(self) -> None:
+        app, fake, _state = build_test_app(position_limits=WIN_SIZED)
+        quote(fake)
+        with TypedTestClient(app) as http:
+            states = [
+                http.post("/v1/orders", json=order(f"o-{n}", side)).json()
+                for n, side in enumerate(["BUY", "SELL", "BUY", "SELL", "BUY"])
+            ]
+
+        assert [s["state"] for s in states] == ["FILLED"] * 4 + ["REJECTED"]
+        assert states[4]["reason"] == (
+            "traded per day of WIN: 4 traded and 0 working, 5 with this order, "
+            "exceeds max_traded_per_day 4"
+        )
+
+    def test_working_orders_count_as_if_they_filled(self) -> None:
+        app, fake, _state = build_test_app(position_limits=WIN_SIZED)
+        quote(fake)
+        with TypedTestClient(app) as http:
+            http.post("/v1/orders", json=order("r-1", "BUY", "2", type="LIMIT", price="90"))
+            http.post("/v1/orders", json=order("r-2", "SELL", "2", type="LIMIT", price="120"))
+            more = http.post("/v1/orders", json=order("o-1", "BUY")).json()
+
+        assert more["state"] == "REJECTED"
+        assert more["reason"].startswith("traded per day of WIN: 0 traded and 4 working")
+
+    def test_a_new_trading_day_starts_from_zero(self) -> None:
+        clock = FixedClock(NOW_MS)
+        app, fake, _state = build_test_app(position_limits=WIN_SIZED, clock=clock)
+        quote(fake)
+        with TypedTestClient(app) as http:
+            for n, side in enumerate(["BUY", "SELL", "BUY", "SELL"]):
+                http.post("/v1/orders", json=order(f"d1-{n}", side))
+            # NOW_MS is 19:13 in São Paulo; six hours later it is the next day.
+            clock.advance(6 * 3600)
+            quote(fake)
+            next_day = http.post("/v1/orders", json=order("d2-0", "BUY")).json()
+
+        assert next_day["state"] == "FILLED"
+
+    def test_unreadable_deals_refuse_the_order(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        app, fake, _state = build_test_app(position_limits=WIN_SIZED)
+        quote(fake)
+
+        def unreadable(*_args: object, **_kwargs: object) -> tuple[()]:
+            raise Mt5ConnectionLost("history_deals_get failed")
+
+        monkeypatch.setattr(fake, "history_deals", unreadable)
+        with TypedTestClient(app) as http:
+            refused = http.post("/v1/orders", json=order("o-1", "BUY")).json()
+
+        assert (refused["state"], refused["reason"]) == (
+            "REJECTED",
+            "deals unreadable: terminal connection lost",
+        )
+        assert fake.positions() == ()
+
+    def test_a_close_by_ticket_passes_the_day_cap(self) -> None:
+        app, fake, _state = build_test_app(position_limits=WIN_SIZED)
+        quote(fake)
+        with TypedTestClient(app) as http:
+            for n, side in enumerate(["BUY", "SELL", "BUY", "BUY"]):
+                http.post("/v1/orders", json=order(f"o-{n}", side))
+            (position,) = fake.positions()
+            close = http.post(
+                "/v1/orders", json=order("c-1", "SELL", "2", position_ticket=position.ticket)
+            ).json()
+
+        assert close["state"] == "FILLED"
+
+
+def test_refusals_of_the_bridge_leave_the_order_rate_to_the_orders_that_follow() -> None:
+    """A client looping on refused orders must not use up the minute's rate."""
+    from mt5_bridge.core.limits_guard import LimitsConfig
+
+    two_a_minute = LimitsConfig(
+        symbol_allowlist=frozenset({WINZ25}),
+        max_volume_per_order=Decimal(10),
+        max_orders_per_minute=2,
+        max_open_notional=Decimal(10_000_000),
+        max_daily_loss=Decimal(10_000_000),
+    )
+    app, fake, _state = build_test_app(limits_config=two_a_minute)
+    quote(fake)
+    with TypedTestClient(app) as http:
+        refused = [
+            http.post("/v1/orders", json=order(f"x-{n}", "BUY", symbol=PETR4)).json()
+            for n in range(3)
+        ]
+        allowed = [http.post("/v1/orders", json=order(f"o-{n}", "BUY")).json() for n in range(3)]
+
+    assert [r["state"] for r in refused] == ["REJECTED"] * 3
+    assert [a["state"] for a in allowed] == ["FILLED", "FILLED", "REJECTED"]

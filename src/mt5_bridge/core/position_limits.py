@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from mt5_bridge.core.order_journal import JournalEntry
-from mt5_bridge.mt5.models import Mt5Order, Mt5Position, OrderSide, OrderType
+from mt5_bridge.mt5.models import Mt5Deal, Mt5Order, Mt5Position, OrderSide, OrderType
 
 ENV_VAR = "MT5_BRIDGE_POSITION_LIMITS"
 
@@ -44,6 +44,11 @@ def _is_dated(symbol: str, root: str) -> bool:
 class RootLimit:
     max_position: Decimal
     """Contracts on one side, positions and orders in flight together."""
+    max_order: Decimal | None = None
+    """Contracts in one order; ``None`` leaves only the global volume cap."""
+    max_traded_per_day: Decimal | None = None
+    """Contracts traded in a trading day, both sides, entries and exits,
+    with the working orders counted as if they filled; ``None`` is no cap."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,6 +62,10 @@ class PositionLimits:
             if symbol == root or _is_dated(symbol, root):
                 return root
         return None
+
+    def caps_traded_per_day(self, symbol: str) -> bool:
+        root = self.root_of(symbol)
+        return root is not None and self.roots[root].max_traded_per_day is not None
 
 
 @dataclass(frozen=True, slots=True)
@@ -166,9 +175,58 @@ def position_limit_fault(
     return f"position limit of {root}: worst case {word} {after} exceeds max_position {limit}"
 
 
+def order_size_fault(limits: PositionLimits, *, symbol: str, volume: Decimal) -> str | None:
+    """Why one order is larger than its root allows, or ``None``."""
+    root = limits.root_of(symbol)
+    if root is None:
+        return f"no position limit covers {symbol}"
+    cap = limits.roots[root].max_order
+    if cap is None or volume <= cap:
+        return None
+    return f"order size of {root}: {volume} exceeds max_order {cap}"
+
+
+def traded_today_fault(
+    limits: PositionLimits,
+    *,
+    symbol: str,
+    volume: Decimal,
+    deals_today: Iterable[Mt5Deal],
+    working: Iterable[WorkingOrder],
+) -> str | None:
+    """Why a new order would take its root past the contracts it may trade
+    in the trading day, or ``None``. The day's deals count on both sides,
+    entries and exits; every working order of the root counts as if it
+    filled. ``working`` must not include the order being checked."""
+    root = limits.root_of(symbol)
+    if root is None:
+        return f"no position limit covers {symbol}"
+    cap = limits.roots[root].max_traded_per_day
+    if cap is None:
+        return None
+    traded = sum(
+        (deal.volume for deal in deals_today if limits.root_of(deal.symbol) == root), Decimal(0)
+    )
+    pending = sum(
+        (order.volume for order in working if limits.root_of(order.symbol) == root), Decimal(0)
+    )
+    after = traded + pending + volume
+    if after <= cap:
+        return None
+    return (
+        f"traded per day of {root}: {traded} traded and {pending} working, "
+        f"{after} with this order, exceeds max_traded_per_day {cap}"
+    )
+
+
+_LIMIT_KEYS = frozenset({"max_position", "max_order", "max_traded_per_day"})
+
+
 def parse_position_limits(raw: str) -> PositionLimits:
-    """``{"WIN": {"max_position": 2}, ...}``: futures roots in upper case,
-    each a whole number of contracts above zero, no root covering another."""
+    """``{"WIN": {"max_position": 2, "max_order": 1, "max_traded_per_day":
+    20}, ...}``: futures roots in upper case, ``max_position`` required and
+    the other two optional, each a whole number of contracts above zero, no
+    root covering another."""
 
     def refuse(detail: str) -> ValueError:
         return ValueError(f"{ENV_VAR}: {detail}")
@@ -190,12 +248,23 @@ def parse_position_limits(raw: str) -> PositionLimits:
     for root, spec in document.items():  # pyright: ignore[reportUnknownVariableType]
         if not isinstance(root, str) or not _ROOT.fullmatch(root):
             raise refuse(f"{root!r} is not a root in upper case")
-        if not isinstance(spec, dict) or set(spec) != {"max_position"}:  # pyright: ignore[reportUnknownArgumentType]
-            raise refuse(f'{root} must be {{"max_position": <contracts>}}')
-        value = spec["max_position"]  # pyright: ignore[reportUnknownVariableType]
-        if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
-            raise refuse(f"{root}.max_position must be a whole number above zero")
-        roots[root] = RootLimit(max_position=Decimal(value))
+        if (
+            not isinstance(spec, dict) or "max_position" not in spec or not set(spec) <= _LIMIT_KEYS  # pyright: ignore[reportUnknownArgumentType]
+        ):
+            raise refuse(
+                f'{root} must be {{"max_position": <contracts>}}, optionally with '
+                '"max_order" and "max_traded_per_day"'
+            )
+        values: dict[str, Decimal] = {}
+        for key, value in spec.items():  # pyright: ignore[reportUnknownVariableType]
+            if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+                raise refuse(f"{root}.{key} must be a whole number above zero")
+            values[str(key)] = Decimal(value)  # pyright: ignore[reportUnknownArgumentType]
+        roots[root] = RootLimit(
+            max_position=values["max_position"],
+            max_order=values.get("max_order"),
+            max_traded_per_day=values.get("max_traded_per_day"),
+        )
     for root in roots:
         for other in roots:
             if other != root and _is_dated(other, root):

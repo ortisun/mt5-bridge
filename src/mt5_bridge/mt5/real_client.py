@@ -656,9 +656,19 @@ class RealMt5Client:
             return ()
         return tuple(self._convert_order(item) for item in raw if not _is_close_by(item))
 
-    def history_deals(self, date_from_epoch: int, date_to_epoch: int) -> tuple[Mt5Deal, ...]:
+    def history_deals(
+        self, date_from_epoch: int, date_to_epoch: int, *, strict: bool = False
+    ) -> tuple[Mt5Deal, ...]:
         raw = MetaTrader5.history_deals_get(date_from_epoch, date_to_epoch)
         if raw is None:
+            # Not yet checked on the Rico demo terminal whether a range
+            # without deals answers () or None: a None with no error
+            # (RES_S_OK, code 1) is read as no deals, any other as a failure.
+            code, description = MetaTrader5.last_error()
+            if strict and code != 1:
+                raise Mt5ConnectionLost(
+                    f"history_deals_get failed: mt5_error=({code}, {description!r})"
+                )
             return ()
         deals: list[Mt5Deal] = []
         for item in raw:

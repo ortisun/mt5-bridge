@@ -506,6 +506,10 @@ async def rearm_kill_switch(*, request: Request) -> KillSwitchResponse:
     )
 
 
+def _whole(value: Decimal | None) -> int | None:
+    return None if value is None else int(value)
+
+
 @router.get("/limits", response_model=LimitsResponse)
 async def limits(*, request: Request) -> LimitsResponse:
     """The limits loaded at boot, which every new order is checked against
@@ -525,7 +529,12 @@ async def limits(*, request: Request) -> LimitsResponse:
             None
             if roots is None
             else [
-                RootPositionLimitResponse(root=root, max_position=int(limit.max_position))
+                RootPositionLimitResponse(
+                    root=root,
+                    max_position=int(limit.max_position),
+                    max_order=_whole(limit.max_order),
+                    max_traded_per_day=_whole(limit.max_traded_per_day),
+                )
                 for root, limit in sorted(roots.roots.items())
             ]
         ),

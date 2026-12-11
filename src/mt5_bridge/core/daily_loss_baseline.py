@@ -18,7 +18,7 @@ trading day, not UTC's.
 """
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime, time
 from decimal import Decimal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -37,6 +37,12 @@ class TradingDayPolicy:
 
     def trading_day(self, instant: datetime) -> str:
         return instant.astimezone(self._zone).date().isoformat()
+
+    def day_start(self, instant: datetime) -> datetime:
+        """The first instant of ``instant``'s trading day, in UTC."""
+        local = instant.astimezone(self._zone)
+        midnight = datetime.combine(local.date(), time(0), tzinfo=self._zone)
+        return midnight.astimezone(UTC)
 
     def localize(self, instant: datetime) -> datetime:
         """``instant`` expressed in this policy's configured zone -- the

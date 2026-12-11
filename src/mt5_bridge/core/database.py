@@ -139,6 +139,10 @@ _ADDED_COLUMNS = (
     # What one unit of price is worth for one unit of volume, recorded at
     # submit so the open notional of a future counts in money after a restart.
     ("order_journal", "point_value", "TEXT"),
+    # Whether the bridge called order_send for the order: a row the bridge
+    # refused before sending stays 0 and leaves the order rate. A row from
+    # before this column counts as sent.
+    ("order_journal", "sent_to_terminal", "INTEGER NOT NULL DEFAULT 1"),
 )
 
 

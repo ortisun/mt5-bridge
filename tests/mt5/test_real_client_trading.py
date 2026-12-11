@@ -416,3 +416,38 @@ def test_a_strict_read_does_not_take_a_failure_for_nothing_open(
     assert client.positions() == ()
     with pytest.raises(Mt5ConnectionLost, match="positions_get"):
         client.positions(strict=True)
+
+
+@pytest.mark.parametrize(
+    ("error", "strict", "outcome"),
+    [
+        ((1, "Success"), True, "no deals"),
+        ((-1, "Terminal: Call failed"), True, "raises"),
+        ((-1, "Terminal: Call failed"), False, "no deals"),
+    ],
+)
+def test_a_missing_deal_history_fails_only_a_strict_read_and_only_with_an_error(
+    terminal: tuple[ScriptedMt5, Callable[[], Any]],
+    monkeypatch: pytest.MonkeyPatch,
+    error: tuple[int, str],
+    strict: bool,
+    outcome: str,
+) -> None:
+    """history_deals_get answers None on a failure; a None with RES_S_OK is
+    read as an empty range, since the terminal's answer to one is unverified."""
+    from mt5_bridge.mt5.errors import Mt5ConnectionLost
+
+    scripted, make_client = terminal
+
+    def no_answer(_from: int, _to: int) -> None:
+        return None
+
+    monkeypatch.setattr(scripted, "history_deals_get", no_answer)
+    monkeypatch.setattr(scripted, "last_error", lambda: error)
+    client = make_client()
+
+    if outcome == "raises":
+        with pytest.raises(Mt5ConnectionLost, match="history_deals_get failed"):
+            client.history_deals(0, 10, strict=strict)
+    else:
+        assert client.history_deals(0, 10, strict=strict) == ()

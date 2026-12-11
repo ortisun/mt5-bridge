@@ -54,6 +54,12 @@ symbol the terminal exposes; null position limits cap no root.
 | `MT5_BRIDGE_MAX_DAILY_LOSS` | 50000 |
 | `MT5_BRIDGE_POSITION_LIMITS` | unset: no root capped |
 
+The order rate counts the orders of the last minute that reached the
+terminal or may still: an order the bridge refused before handing it to
+the terminal does not count, so a client looping on refusals does not use
+up the minute. One the terminal or the exchange rejected counts, and so
+does every row written before this rule (the journal could not tell).
+
 Every number must be above zero, and the order rate a whole number, in any
 environment; anything else stops the boot. With `MT5_BRIDGE_ENVIRONMENT=live`
 the defaults do not apply: the bridge refuses to start unless all six are
@@ -204,6 +210,26 @@ The count leans to refusing: a partly filled order counts its whole volume
 beside the position it already changed, and a request still being checked
 holds its place, so two orders sent at once near the limit can both be
 refused. A malformed value stops the boot.
+
+Two more caps per root are optional:
+`{"WIN": {"max_position": 2, "max_order": 1, "max_traded_per_day": 20}}`.
+
+- `max_order`: the contracts of one order (`order size of WIN: 3 exceeds
+  max_order 2`). Checked before the terminal is read.
+- `max_traded_per_day`: the contracts of the root traded since midnight of
+  the trading day (`MT5_BRIDGE_TRADING_DAY_TIME_ZONE`), entries and exits on
+  both sides, read from the terminal's deals, so trades made by hand or by
+  another program count too. Every working order of the root counts as if
+  it filled. The order is refused when the total with it would pass the cap
+  (`traded per day of WIN: 18 traded and 2 working, 21 with this order,
+  exceeds max_traded_per_day 20`). Deals the terminal cannot report refuse
+  the order. Not yet checked on the Rico demo terminal: whether a range with
+  no deals answers an empty list or `None` with no error; the bridge reads
+  both as no deals.
+
+The orders that pass the position limit (a `MARKET` close of a named
+position, a close-by, `FLATTEN`) pass these two as well, and their deals
+still count toward the day.
 
 ## Disconnected terminal
 

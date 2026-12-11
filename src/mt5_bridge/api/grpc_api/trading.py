@@ -227,7 +227,16 @@ class TradingService(Service, pb_grpc.TradingServicer):
                 if roots is None
                 else pb.RootPositionLimits(
                     roots=[
-                        pb.RootPositionLimit(root=root, max_position=int(limit.max_position))
+                        pb.RootPositionLimit(
+                            root=root,
+                            max_position=int(limit.max_position),
+                            max_order=None if limit.max_order is None else int(limit.max_order),
+                            max_traded_per_day=(
+                                None
+                                if limit.max_traded_per_day is None
+                                else int(limit.max_traded_per_day)
+                            ),
+                        )
                         for root, limit in sorted(roots.roots.items())
                     ]
                 )
