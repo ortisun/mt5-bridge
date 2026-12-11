@@ -436,12 +436,19 @@ client's own calendar. Flipping this to `true`
 on this deployment is an operator decision that should follow real auction
 qualification, not merely enabling the flag.
 
+## A partly filled order
+
+`DONE_PARTIAL` (10010) to `order_send` journals the order `PARTIALLY_FILLED`.
+It stays open: the limits count its whole volume, beside the position its
+filled part already changed, until the execution poller sees it finish.
+
 ## An order is UNKNOWN
 
 `UNKNOWN` means the bridge could not confirm what the terminal did — a
 crash between sending and journaling, a lost response on `order_send`,
-`cancel_order`, or `modify_order`, or a boot-reconciliation match that was
-not unique. It blocks new orders on the same instrument until resolved.
+`cancel_order`, or `modify_order`, a `TIMEOUT` (10012) answer to
+`order_send`, which does not say whether the request reached the trade
+server, or a boot-reconciliation match that was not unique. It blocks new orders on the same instrument until resolved.
 Do not treat `UNKNOWN` as either "probably filled" or "probably not sent."
 Query the terminal directly: `GET /v1/orders/{client_order_id}` reports the
 last known `ticket`; if one was recorded, check `GET /v1/positions` and
