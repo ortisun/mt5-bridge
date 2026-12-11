@@ -472,7 +472,12 @@ reconciliation decides a crashed close-by the same way. Anything else stays
 
 `POST /v1/kill-switch` only escalates (`HALT_NEW_ORDERS` → `CANCEL_ALL` →
 `FLATTEN`); it never lowers the state. The only way back to `NORMAL` is
-`DELETE /v1/kill-switch` — by design, no automatic rule rearms it.
+`DELETE /v1/kill-switch?reason=...` — by design, no automatic rule rearms it.
+The reason (1 to 500 characters) is required; it becomes the state's reason
+(`rearmed: <reason>`) and is written to the audit log. The rearm is refused
+(`409 rearm-refused`, the switch unchanged) while any order is `UNKNOWN`:
+the limits would count exposure that is not known. Reconcile those orders
+first ([An order is UNKNOWN](#an-order-is-unknown)).
 While it is engaged, in any state, two kinds of order still pass because
 they only lower exposure: a `MARKET` order that names the position it
 closes (`position_ticket`, for at most the volume no other open order

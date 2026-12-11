@@ -17,7 +17,8 @@
 //   NOT_FOUND           symbol-not-found, order-not-found, position-not-found,
 //                       account-not-found
 //   ALREADY_EXISTS      idempotency-conflict
-//   FAILED_PRECONDITION order-state-conflict, amend-refused, position-state-conflict,
+//   FAILED_PRECONDITION order-state-conflict, amend-refused, rearm-refused,
+//                       position-state-conflict,
 //                       trade-request-rejected, accounts-unavailable,
 //                       account-switch-blocked, account-switch-refused,
 //                       unsupported-venue-capability
@@ -770,7 +771,10 @@ message ActivateKillSwitchRequest {
   KillSwitchAction action = 1;
 }
 
-message RearmKillSwitchRequest {}
+message RearmKillSwitchRequest {
+  // Why the operator rearms, 1 to 500 characters; kept as the state's reason.
+  string reason = 1;
+}
 
 message KillSwitchStatus {
   KillSwitchState state = 1;

@@ -344,6 +344,14 @@ class OrderJournal:
         )
         return int(row["n"]) if row is not None else 0
 
+    def unknown_ids_no_transaction(self) -> list[str]:
+        """Every UNKNOWN entry, oldest first."""
+        rows = self.db.fetchall(
+            "SELECT client_order_id FROM order_journal WHERE state = ? ORDER BY created_at",
+            (BridgeOrderState.UNKNOWN.value,),
+        )
+        return [str(row["client_order_id"]) for row in rows]
+
     def has_unknown_for_symbol_no_transaction(self, symbol: str) -> bool:
         """Plan §56: an UNKNOWN order blocks new orders on the same instrument
         until reconciled — checked by ``OrderService.submit_order``."""

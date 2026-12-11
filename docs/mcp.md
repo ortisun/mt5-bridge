@@ -150,7 +150,7 @@ fails when this table and the tools differ.
 | `heartbeat` | `all` | arms and feeds the dead-man switch |
 | `amend_position` | `trade` | sets or removes a position's stop loss and take profit |
 | `close_position_by` | `trade` | closes a position against an opposite one (hedging accounts), once per `client_order_id` |
-| `rearm_kill_switch` | `all` | returns the kill switch to normal |
+| `rearm_kill_switch` | `all` | returns the kill switch to normal, with a reason; refused while an order is UNKNOWN |
 | `release_heartbeat` | `all` | ends the dead-man lease, so silence no longer cancels open orders |
 | `reconcile_order` | `all` | settles an order stuck in `UNKNOWN` from the terminal's history |
 | `activate_account` | `all` | logs the terminal in to another account of the operator's catalogue |

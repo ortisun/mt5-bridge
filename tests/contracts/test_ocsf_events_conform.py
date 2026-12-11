@@ -134,7 +134,7 @@ def test_the_audit_trail_of_real_requests_is_valid_ocsf(
     with TypedTestClient(app) as http, caplog.at_level(logging.INFO, logger="mt5_bridge.audit"):
         http.post("/v1/orders", json=submit_body())
         http.post("/v1/kill-switch", json={"action": "HALT_NEW_ORDERS", "reason": "test"})
-        http.delete("/v1/kill-switch")
+        http.delete("/v1/kill-switch", params={"reason": "test"})
 
     records = state.audit.list_no_transaction()
     assert [record.method for record in records] == ["POST", "POST", "DELETE"]

@@ -756,12 +756,28 @@ paths:
     delete:
       operationId: rearmKillSwitch
       summary: Rearm — return the kill switch to NORMAL.
+      description: >
+        The operator's act: it needs a reason, kept as the state's reason
+        ("rearmed: <reason>") and in the audit log, and it is refused while
+        any order is UNKNOWN, since the exposure the limits would count is
+        then not known. Reconcile those orders first.
+      parameters:
+        - name: reason
+          in: query
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 500 }
       responses:
         "200":
           description: Kill switch returned to NORMAL.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/KillSwitchStatus" }
+        "409":
+          description: An order is UNKNOWN (rearm-refused); the switch is unchanged.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422": { $ref: "#/components/responses/ValidationError" }
         "500": { $ref: "#/components/responses/InternalError" }
         "503": { $ref: "#/components/responses/ServiceUnavailable" }
   /v1/limits:

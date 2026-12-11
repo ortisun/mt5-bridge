@@ -41,6 +41,7 @@ from mt5_bridge.core.kill_switch_effects import apply_kill_switch_action
 from mt5_bridge.core.order_journal import JournalEntry
 from mt5_bridge.core.order_service import ReplaceOrderSpec, select_filling_mode
 from mt5_bridge.core.order_shape import InvalidOrderShape, order_shape_faults
+from mt5_bridge.core.rearm import REASON_MAX_LENGTH, rearm
 from mt5_bridge.core.worker import CommandPriority
 from mt5_bridge.mt5.models import Mt5Position, NewOrderIntent
 
@@ -489,9 +490,18 @@ async def activate_kill_switch(
 
 
 @router.delete("/kill-switch", response_model=KillSwitchResponse)
-async def rearm_kill_switch(*, request: Request) -> KillSwitchResponse:
+async def rearm_kill_switch(*, request: Request, reason: str = "") -> KillSwitchResponse:
+    """The operator's rearm, with a reason; refused while an order is
+    UNKNOWN (plan §107)."""
     state = get_state(request)
-    status = state.kill_switch.rearm(now=state.clock.now_utc())
+    if not reason.strip() or len(reason) > REASON_MAX_LENGTH:
+        detail = f"a reason of 1 to {REASON_MAX_LENGTH} characters is required"
+        raise ProblemError(
+            VALIDATION_ERROR,
+            f"reason: {detail}",
+            errors=[{"in": "query", "parameter": "reason", "detail": detail}],
+        )
+    status = rearm(state.kill_switch, state.journal, reason=reason, now=state.clock.now_utc())
     state.audit.record(
         now=state.clock.now_utc(),
         account_id=state.expected_account_id,
@@ -499,6 +509,7 @@ async def rearm_kill_switch(*, request: Request) -> KillSwitchResponse:
         path="/v1/kill-switch",
         payload_hash=None,
         outcome=status.state.value,
+        detail=status.reason,
         client=request.client,
     )
     return KillSwitchResponse(

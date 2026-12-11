@@ -405,13 +405,26 @@ class TestTrading:
                 pb.ActivateKillSwitchRequest(action=pb.KILL_SWITCH_ACTION_HALT_NEW_ORDERS),
             )
             state_while_halted = state.kill_switch.status().state
-            rearmed = await stub.RearmKillSwitch(pb.RearmKillSwitchRequest())
+            rearmed = await stub.RearmKillSwitch(pb.RearmKillSwitchRequest(reason="test"))
 
         assert halted.state == pb.KILL_SWITCH_STATE_HALTED
         assert state_while_halted is KillSwitchState.HALTED
         assert halted.updated_at.ToDatetime() == state.clock.now_utc().replace(tzinfo=None)
         assert rearmed.state == pb.KILL_SWITCH_STATE_NORMAL
         assert state.kill_switch.status().state is KillSwitchState.NORMAL
+
+    async def test_a_rearm_without_a_reason_is_invalid_and_changes_nothing(self) -> None:
+        state, _fake = build_test_app_state()
+        async with serve_grpc(state) as channel:
+            stub = pb_grpc.TradingStub(channel)
+            await stub.ActivateKillSwitch(
+                pb.ActivateKillSwitchRequest(action=pb.KILL_SWITCH_ACTION_HALT_NEW_ORDERS),
+            )
+            with pytest.raises(grpc.aio.AioRpcError) as failed:
+                await stub.RearmKillSwitch(pb.RearmKillSwitchRequest(reason=" "))
+
+        assert failed.value.code() is grpc.StatusCode.INVALID_ARGUMENT
+        assert state.kill_switch.status().state is KillSwitchState.HALTED
 
     async def test_a_kill_switch_request_without_an_action_changes_nothing(self) -> None:
         state, fake = build_test_app_state()
@@ -459,7 +472,7 @@ class TestKillSwitchEffects:
             status = await stub.ActivateKillSwitch(
                 pb.ActivateKillSwitchRequest(action=pb.KILL_SWITCH_ACTION_FLATTEN)
             )
-            rearmed = await stub.RearmKillSwitch(pb.RearmKillSwitchRequest())
+            rearmed = await stub.RearmKillSwitch(pb.RearmKillSwitchRequest(reason="test"))
 
         assert status.state == pb.KILL_SWITCH_STATE_FLATTENED
         assert [o.state for o in status.closing_orders] == [pb.ORDER_STATE_FILLED]
@@ -506,7 +519,7 @@ class TestAudit:
             await stub.ActivateKillSwitch(
                 pb.ActivateKillSwitchRequest(action=pb.KILL_SWITCH_ACTION_HALT_NEW_ORDERS)
             )
-            await stub.RearmKillSwitch(pb.RearmKillSwitchRequest())
+            await stub.RearmKillSwitch(pb.RearmKillSwitchRequest(reason="test"))
             await stub.GetOrder(pb.GetOrderRequest(client_order_id="co-1"))
 
         records = state.audit.list_no_transaction()
@@ -517,7 +530,7 @@ class TestAudit:
             ("ActivateKillSwitch", ocsf.ApiActivity.CREATE),
             ("RearmKillSwitch", ocsf.ApiActivity.DELETE),
         ]
-        assert records[-1].payload_hash is None
+        assert records[-1].payload_hash is not None  # the reason is part of the request
         assert records[-1].outcome == "NORMAL"
 
     async def test_a_refused_write_is_not_recorded(self) -> None:
