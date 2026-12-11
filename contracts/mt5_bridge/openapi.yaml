@@ -1597,7 +1597,7 @@ components:
     RootPositionLimit:
       type: object
       additionalProperties: false
-      required: [root, max_position, max_order, max_traded_per_day]
+      required: [root, max_position, max_order, max_traded_per_day, window]
       properties:
         root: { type: string }
         max_position: { type: integer, minimum: 1 }
@@ -1611,6 +1611,14 @@ components:
           description: >
             Contracts traded in the trading day, both sides, with the working
             orders counted as if they filled; null is no cap.
+        window:
+          type: ["string", "null"]
+          pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]-([01][0-9]|2[0-3]):[0-5][0-9]$"
+          description: >
+            "HH:MM-HH:MM", local times in the trading-day time zone, Monday
+            to Friday, in which an order may add exposure to the root; outside
+            it such an order and an amend are refused, a close is not. Null
+            is any time.
     HeartbeatRelease:
       type: object
       required: [lease]

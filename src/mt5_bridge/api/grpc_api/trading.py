@@ -240,6 +240,7 @@ class TradingService(Service, pb_grpc.TradingServicer):
                                 if limit.max_traded_per_day is None
                                 else int(limit.max_traded_per_day)
                             ),
+                            window=None if limit.window is None else str(limit.window),
                         )
                         for root, limit in sorted(roots.roots.items())
                     ]

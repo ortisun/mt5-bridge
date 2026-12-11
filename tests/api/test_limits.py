@@ -24,7 +24,8 @@ CONFIGURED = LimitsConfig(
     max_margin_ratio=Decimal("0.4"),
 )
 ROOTS = parse_position_limits(
-    '{"WIN": {"max_position": 4, "max_order": 1, "max_traded_per_day": 20},'
+    '{"WIN": {"max_position": 4, "max_order": 1, "max_traded_per_day": 20,'
+    ' "window": "09:05-17:45"},'
     ' "WDO": {"max_position": 2}}'
 )
 
@@ -45,8 +46,20 @@ class TestRest:
             "max_daily_loss": "3000",
             "max_margin_ratio": "0.4",
             "position_limits": [
-                {"root": "WDO", "max_position": 2, "max_order": None, "max_traded_per_day": None},
-                {"root": "WIN", "max_position": 4, "max_order": 1, "max_traded_per_day": 20},
+                {
+                    "root": "WDO",
+                    "max_position": 2,
+                    "max_order": None,
+                    "max_traded_per_day": None,
+                    "window": None,
+                },
+                {
+                    "root": "WIN",
+                    "max_position": 4,
+                    "max_order": 1,
+                    "max_traded_per_day": 20,
+                    "window": "09:05-17:45",
+                },
             ],
         }
 
@@ -97,6 +110,7 @@ class TestGrpc:
             1,
             20,
         )
+        assert (wdo.HasField("window"), win.window) == (False, "09:05-17:45")
 
     async def test_absent_limits_are_absent_fields_not_empty_ones(self) -> None:
         state, _fake = build_test_app_state()

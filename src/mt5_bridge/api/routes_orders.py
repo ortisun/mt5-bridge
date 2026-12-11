@@ -546,6 +546,7 @@ async def limits(*, request: Request) -> LimitsResponse:
                     max_position=int(limit.max_position),
                     max_order=_whole(limit.max_order),
                     max_traded_per_day=_whole(limit.max_traded_per_day),
+                    window=None if limit.window is None else str(limit.window),
                 )
                 for root, limit in sorted(roots.roots.items())
             ]

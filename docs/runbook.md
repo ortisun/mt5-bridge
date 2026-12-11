@@ -228,8 +228,9 @@ beside the position it already changed, and a request still being checked
 holds its place, so two orders sent at once near the limit can both be
 refused. A malformed value stops the boot.
 
-Two more caps per root are optional:
-`{"WIN": {"max_position": 2, "max_order": 1, "max_traded_per_day": 20}}`.
+Three more caps per root are optional:
+`{"WIN": {"max_position": 2, "max_order": 1, "max_traded_per_day": 20,
+"window": "09:05-17:45"}}`.
 
 - `max_order`: the contracts of one order (`order size of WIN: 3 exceeds
   max_order 2`). Checked before the terminal is read.
@@ -243,9 +244,17 @@ Two more caps per root are optional:
   the order. Not yet checked on the Rico demo terminal: whether a range with
   no deals answers an empty list or `None` with no error; the bridge reads
   both as no deals.
+- `window`: the local times, in the trading-day zone, Monday to Friday, in
+  which an order may add exposure to the root; the end is excluded. Outside
+  it the order is refused (`outside the trading window of WIN: 09:05-17:45
+  Monday to Friday, it is Tue 19:13 -03`), and so is an amend of a working
+  order of the root. The bridge knows no holidays: on a B3 holiday the
+  window is open and the terminal refuses the order instead. The real
+  terminal reports every trading phase `UNKNOWN`, so this window is the only
+  session rule the bridge applies.
 
 The orders that pass the position limit (a `MARKET` close of a named
-position, a close-by, `FLATTEN`) pass these two as well, and their deals
+position, a close-by, `FLATTEN`) pass these three as well, and their deals
 still count toward the day.
 
 ## Disconnected terminal

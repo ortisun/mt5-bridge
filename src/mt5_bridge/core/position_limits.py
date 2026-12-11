@@ -23,6 +23,7 @@ import json
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from datetime import datetime, time
 from decimal import Decimal
 
 from mt5_bridge.core.order_journal import JournalEntry
@@ -40,6 +41,26 @@ def _is_dated(symbol: str, root: str) -> bool:
     return symbol.startswith(root) and bool(_DATED_SUFFIX.fullmatch(symbol[len(root) :]))
 
 
+_WINDOW = re.compile(r"([01][0-9]|2[0-3]):([0-5][0-9])-([01][0-9]|2[0-3]):([0-5][0-9])")
+
+
+@dataclass(frozen=True, slots=True)
+class TradingWindow:
+    """The local times, Monday to Friday, in which an order may add
+    exposure to a root. The bridge has no session evidence of its own (the
+    real terminal reports every phase UNKNOWN), and no holiday calendar: a
+    holiday is the client's to skip."""
+
+    start: time
+    end: time
+
+    def __str__(self) -> str:
+        return f"{self.start:%H:%M}-{self.end:%H:%M}"
+
+    def contains(self, local: datetime) -> bool:
+        return local.weekday() < 5 and self.start <= local.time() < self.end
+
+
 @dataclass(frozen=True, slots=True)
 class RootLimit:
     max_position: Decimal
@@ -49,6 +70,8 @@ class RootLimit:
     max_traded_per_day: Decimal | None = None
     """Contracts traded in a trading day, both sides, entries and exits,
     with the working orders counted as if they filled; ``None`` is no cap."""
+    window: TradingWindow | None = None
+    """When an order may add exposure; ``None`` is any time."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -186,6 +209,19 @@ def order_size_fault(limits: PositionLimits, *, symbol: str, volume: Decimal) ->
     return f"order size of {root}: {volume} exceeds max_order {cap}"
 
 
+def window_fault(limits: PositionLimits, *, symbol: str, local: datetime) -> str | None:
+    """Why an order that adds exposure may not go now; ``local`` is the
+    instant in the trading-day zone."""
+    root = limits.root_of(symbol)
+    window = None if root is None else limits.roots[root].window
+    if root is None or window is None or window.contains(local):
+        return None
+    return (
+        f"outside the trading window of {root}: {window} Monday to Friday, "
+        f"it is {local:%a %H:%M} {local.tzname()}"
+    )
+
+
 def traded_today_fault(
     limits: PositionLimits,
     *,
@@ -219,14 +255,26 @@ def traded_today_fault(
     )
 
 
-_LIMIT_KEYS = frozenset({"max_position", "max_order", "max_traded_per_day"})
+_LIMIT_KEYS = frozenset({"max_position", "max_order", "max_traded_per_day", "window"})
+
+
+def _parse_window(root: str, value: object) -> TradingWindow:
+    match = _WINDOW.fullmatch(value) if isinstance(value, str) else None
+    if match is None:
+        raise ValueError(f'{ENV_VAR}: {root}.window must be "HH:MM-HH:MM"')
+    start_h, start_m, end_h, end_m = (int(group) for group in match.groups())
+    window = TradingWindow(start=time(start_h, start_m), end=time(end_h, end_m))
+    if window.start >= window.end:
+        raise ValueError(f"{ENV_VAR}: {root}.window must end after it starts")
+    return window
 
 
 def parse_position_limits(raw: str) -> PositionLimits:
     """``{"WIN": {"max_position": 2, "max_order": 1, "max_traded_per_day":
-    20}, ...}``: futures roots in upper case, ``max_position`` required and
-    the other two optional, each a whole number of contracts above zero, no
-    root covering another."""
+    20, "window": "09:05-17:45"}, ...}``: futures roots in upper case,
+    ``max_position`` required and the others optional, each count a whole
+    number of contracts above zero, the window local times in the trading-day
+    zone, no root covering another."""
 
     def refuse(detail: str) -> ValueError:
         return ValueError(f"{ENV_VAR}: {detail}")
@@ -253,10 +301,14 @@ def parse_position_limits(raw: str) -> PositionLimits:
         ):
             raise refuse(
                 f'{root} must be {{"max_position": <contracts>}}, optionally with '
-                '"max_order" and "max_traded_per_day"'
+                '"max_order", "max_traded_per_day" and "window"'
             )
         values: dict[str, Decimal] = {}
+        window = None
         for key, value in spec.items():  # pyright: ignore[reportUnknownVariableType]
+            if key == "window":
+                window = _parse_window(root, value)  # pyright: ignore[reportUnknownArgumentType]
+                continue
             if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
                 raise refuse(f"{root}.{key} must be a whole number above zero")
             values[str(key)] = Decimal(value)  # pyright: ignore[reportUnknownArgumentType]
@@ -264,6 +316,7 @@ def parse_position_limits(raw: str) -> PositionLimits:
             max_position=values["max_position"],
             max_order=values.get("max_order"),
             max_traded_per_day=values.get("max_traded_per_day"),
+            window=window,
         )
     for root in roots:
         for other in roots:

@@ -17,6 +17,7 @@ from mt5_bridge.core.position_limits import (
     parse_position_limits,
     position_limit_fault,
     traded_today_fault,
+    window_fault,
     working_orders,
 )
 from mt5_bridge.mt5.models import (
@@ -375,3 +376,57 @@ def test_the_trading_day_starts_at_midnight_in_sao_paulo() -> None:
     late_evening = datetime(2026, 12, 10, 2, 0, tzinfo=UTC)  # 23:00 on the 9th, local
 
     assert policy.day_start(late_evening) == datetime(2026, 12, 9, 3, 0, tzinfo=UTC)
+
+
+class TestTradingWindow:
+    WINDOW = '{"WIN": {"max_position": 2, "window": "09:05-17:45"}}'
+
+    def test_a_window_is_read_as_local_times(self) -> None:
+        window = parse_position_limits(self.WINDOW).roots["WIN"].window
+
+        assert str(window) == "09:05-17:45"
+
+    @pytest.mark.parametrize(
+        "value",
+        ['"9:05-17:45"', '"09:05"', '"17:45-09:05"', '"10:00-10:00"', "905", '"24:00-25:00"'],
+    )
+    def test_a_malformed_window_is_refused(self, value: str) -> None:
+        with pytest.raises(ValueError, match="WIN.window"):
+            parse_position_limits('{"WIN": {"max_position": 2, "window": ' + value + "}}")
+
+    @pytest.mark.parametrize(
+        ("local", "inside"),
+        [
+            ("2026-12-09T09:05:00", True),  # a Wednesday, at the start
+            ("2026-12-09T17:44:59", True),
+            ("2026-12-09T17:45:00", False),  # the end is excluded
+            ("2026-12-09T09:04:59", False),
+            ("2026-12-12T10:00:00", False),  # a Saturday
+            ("2026-12-13T10:00:00", False),  # a Sunday
+        ],
+    )
+    def test_the_window_holds_monday_to_friday(self, local: str, inside: bool) -> None:
+        limits = parse_position_limits(self.WINDOW)
+        zone = TradingDayPolicy("America/Sao_Paulo")
+        instant = zone.localize(datetime.fromisoformat(local + "-03:00"))
+
+        fault = window_fault(limits, symbol="WINZ26", local=instant)
+
+        assert (fault is None) is inside
+
+    def test_the_fault_names_the_root_and_the_local_time(self) -> None:
+        limits = parse_position_limits(self.WINDOW)
+        local = TradingDayPolicy("America/Sao_Paulo").localize(
+            datetime(2026, 12, 9, 21, 30, tzinfo=UTC)
+        )
+
+        assert window_fault(limits, symbol="WINZ26", local=local) == (
+            "outside the trading window of WIN: 09:05-17:45 Monday to Friday, it is Wed 18:30 -03"
+        )
+
+    def test_a_root_without_a_window_and_an_uncapped_symbol_pass(self) -> None:
+        limits = parse_position_limits('{"WIN": {"max_position": 2}}')
+        saturday = datetime(2026, 12, 12, 13, 0, tzinfo=UTC)
+
+        assert window_fault(limits, symbol="WINZ26", local=saturday) is None
+        assert window_fault(limits, symbol="PETR4", local=saturday) is None
