@@ -483,6 +483,10 @@ class FakeMt5Client:
     # Test-control surface
     # ------------------------------------------------------------------
 
+    def set_equity(self, equity: Decimal) -> None:
+        """Move the account's equity, as profit and loss would."""
+        self._account = dataclasses.replace(self._account, equity=equity)
+
     def simulate_disconnect(self) -> None:
         """Model the terminal dropping out from under the bridge."""
         self._connected = False

@@ -52,6 +52,37 @@ clear the row deliberately (an intentional, recorded action, not an automatic
 fallback). A daily-loss figure the bridge has not refreshed within
 `MT5_BRIDGE_EQUITY_MAX_AGE_SECONDS` (default 30s) fails closed the same way.
 
+The baseline also rolls over while the bridge runs: the first equity reading
+of a new trading day stores that day's baseline (the equity read then) and
+the loss counts from it; a restart is no longer needed for that. The day only
+moves forward, and not while the measured clock drift exceeds
+`MT5_BRIDGE_CLOCK_DRIFT_THRESHOLD_SECONDS`: a guest clock stepped back across
+midnight, or far off after a Mac sleep, would otherwise store a baseline in
+the middle of a day and forgive the loss already taken. A stored baseline is
+never replaced by an earlier day's. A baseline of another account stays
+unavailable across the rollover; only a restart re-reads it.
+
+Not yet checked on the Rico demo terminal: whether the broker posts B3's
+daily settlement (ajuste) or fees to equity after midnight. If it does, that
+movement counts toward the new day's loss, from the baseline taken at the
+first reading after midnight.
+
+A loss at `MT5_BRIDGE_MAX_DAILY_LOSS` is a latch, not a threshold. The equity
+reading that shows it (every `MT5_BRIDGE_EQUITY_SNAPSHOT_INTERVAL_SECONDS`)
+escalates the kill switch to `HALTED`, with the reason `daily loss <loss>
+reached max_daily_loss <limit> on trading day <day>`. The switch is
+persisted, so the halt holds when equity recovers, across a restart and
+across the day's end; the closing orders that pass any kill-switch state
+still pass (see "Rearming the kill switch"). A higher state already in force
+(`CANCELED_ALL`, `FLATTENED`) is kept. A reading the bridge cannot trust (a
+baseline of another account) never latches; `LimitsGuard` refuses every new
+order on it instead. Rearm only once the loss is understood: a rearm on the
+same day with the loss still at the limit latches again at the next reading;
+after the day rolled over, the loss counts from the new day's baseline. An
+account switch is refused while the switch is engaged, so on the day of a
+latch the account can only be switched within one snapshot interval of a
+rearm; switch the next day instead.
+
 The open notional is money in the account currency: an order counts
 `volume * price * point value`, the point value being the symbol's
 `tick_value / tick_size` as the terminal reports it, recorded with the order so
@@ -349,8 +380,9 @@ closes (`position_ticket`, for at most the volume no other open order
 already closes) and a close-by. A client whose switch latched can therefore
 leave its position without a rearm; a resting close, an order without a
 ticket and any order that opens exposure stay refused.
-Before rearming: confirm what triggered it (dead-man switch expiry, a
-manual `HALT`/`CANCEL_ALL`/`FLATTEN`, or an automatic rule upstream),
+Before rearming: confirm what triggered it (dead-man switch expiry, the
+daily-loss latch, a manual `HALT`/`CANCEL_ALL`/`FLATTEN`, or an automatic
+rule upstream),
 confirm `GET /v1/orders` and `GET /v1/positions` reflect a reconciled,
 understood state (a `FLATTEN` is a best-effort reduction attempt, not a
 confirmed flat position — check it landed), and confirm the condition that

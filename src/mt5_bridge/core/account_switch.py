@@ -318,6 +318,7 @@ class AccountSwitcher:
             current_equity=account.equity,
             now=now,
             unavailable_reason=baseline.reason if baseline.stale else None,
+            trading_day=self._trading_day_policy.trading_day(now),
         )
 
 
