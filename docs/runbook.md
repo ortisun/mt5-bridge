@@ -165,6 +165,19 @@ a restart counts the same figure. It is 1 for a share and 0.20 for WINZ26 and
 bridge counted 177,635 and 5,400. A symbol whose tick value the terminal does
 not report yet refuses the order.
 
+The cap covers what is held too. In the worker command that sends, the
+bridge adds the positions the terminal reports, each at
+`volume * current price * point value`, to the working orders and the new
+order (`order would exceed max_open_notional: 0 in orders, 42.00 in
+positions, 63.00 with this order, exceeds 50`). An amend that moves a price
+is checked the same way. A position whose point value the terminal does not
+report refuses the order. A `MARKET` close of a named position, a close-by
+and `FLATTEN` are not held to it. Before this rule a filled order left the
+count, so the cap bounded only resting orders. Size the cap for the gross
+exposure the account may carry. Not yet read on the guest: the tick value
+of DI1, whose price is a rate, so do not rely on this cap for DI1 until
+then.
+
 A MARKET order now needs a fresh quote (`MT5_BRIDGE_QUOTE_MAX_AGE_SECONDS`,
 default 5s) to bound its notional for the max-open-notional check; a missing
 or stale quote for the requested symbol rejects the order before it ever

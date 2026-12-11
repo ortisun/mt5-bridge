@@ -149,6 +149,8 @@ class _MovedExposure:
     """The bound a STOP_LIMIT order records (the higher of its two prices);
     ``None`` for an order whose own price is its exposure."""
     notional_price: Decimal
+    notional: Decimal
+    """The order's exposure at the new bound, in the account currency."""
     """The price its exposure is counted at."""
 
 
@@ -475,6 +477,37 @@ class OrderService:
             ),
             replayed=False,
         )
+
+    def _gross_notional_fault(
+        self, client: Mt5Client, *, client_order_id: str, notional: Decimal
+    ) -> str | None:
+        """``max_open_notional`` over orders and positions together (plan
+        §107): the journal's working orders, the terminal's positions at
+        their current price, and this order. Runs on the worker; a position
+        whose point value is not known refuses the order."""
+        try:
+            held = client.positions(strict=True)
+        except Mt5ConnectionLost as error:
+            raise _NotSent("positions unreadable: terminal connection lost") from error
+        in_positions = Decimal(0)
+        point_values: dict[str, Decimal | None] = {}
+        for position in held:
+            if position.symbol not in point_values:
+                info = client.symbol_info(position.symbol)
+                point_values[position.symbol] = None if info is None else info.point_value
+            point_value = point_values[position.symbol]
+            if point_value is None:
+                return f"the value of a point of {position.symbol}, held, is not known"
+            in_positions += position.volume * position.price_current * point_value
+        in_orders = self._limits_state_provider(client_order_id).open_notional
+        cap = self._limits_guard.config.max_open_notional
+        if in_orders + in_positions + notional > cap:
+            return (
+                f"order would exceed max_open_notional: {in_orders} in orders, "
+                f"{in_positions} in positions, {in_orders + in_positions + notional} "
+                f"with this order, exceeds {cap}"
+            )
+        return None
 
     def _local_now(self) -> datetime:
         return self._trading_day_policy.localize(self._clock.now_utc())
@@ -1139,6 +1172,12 @@ class OrderService:
                     )
                     if turnover_fault is not None:
                         raise _NotSent(turnover_fault)
+            if not (emergency_reduction or reduce_only):
+                gross_fault = self._gross_notional_fault(
+                    client, client_order_id=client_order_id, notional=estimated_notional
+                )
+                if gross_fault is not None:
+                    raise _NotSent(gross_fault)
             if max_margin_ratio is not None:
                 margin_fault = _margin_fault(
                     client,
@@ -1405,6 +1444,12 @@ class OrderService:
                 raise _NotSent("account switch in progress")
             if self._kill_switch.blocks_new_orders():
                 raise _NotSent("kill switch engaged")
+            if moved is not None:
+                gross_fault = self._gross_notional_fault(
+                    client, client_order_id=client_order_id, notional=moved.notional
+                )
+                if gross_fault is not None:
+                    raise _NotSent(gross_fault)
             return client.modify_order(
                 ModifyOrderRequest(
                     ticket=ticket,
@@ -1578,6 +1623,7 @@ class OrderService:
             stop_limit_price=new_stop_limit,
             recorded_bound=recorded_bound,
             notional_price=bound,
+            notional=entry.volume * bound * point_value,
         )
 
     def _restore_amended_prices(self, entry: JournalEntry) -> None:
