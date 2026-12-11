@@ -80,6 +80,8 @@ service Trading {
   // Ends a live lease, so the client's silence afterwards cancels nothing.
   // An expired lease is kept (EXPIRED): the bridge still acts on it.
   rpc ReleaseHeartbeat(ReleaseHeartbeatRequest) returns (HeartbeatRelease);
+  // The limits loaded at boot; they change only with a restart.
+  rpc GetLimits(GetLimitsRequest) returns (Limits);
 
   rpc CheckOrder(OrderRequest) returns (OrderCheck);
   // Idempotent on client_order_id: a repeat with the same payload returns the
@@ -793,6 +795,35 @@ message ReleaseHeartbeatRequest {}
 
 message HeartbeatRelease {
   LeaseRelease lease = 1;
+}
+
+message GetLimitsRequest {}
+
+message SymbolAllowlist {
+  repeated string symbols = 1;
+}
+
+message RootPositionLimit {
+  string root = 1;
+  int64 max_position = 2;
+}
+
+message RootPositionLimits {
+  repeated RootPositionLimit roots = 1;
+}
+
+message Limits {
+  // demo, paper or live.
+  string environment = 1;
+  // Absent: every symbol the terminal exposes is permitted.
+  optional SymbolAllowlist symbol_allowlist = 2;
+  string max_volume_per_order = 3;
+  int64 max_orders_per_minute = 4;
+  string max_open_notional = 5;
+  // A loss at this amount latches the kill switch.
+  string max_daily_loss = 6;
+  // Absent: no root is capped.
+  optional RootPositionLimits position_limits = 7;
 }
 
 // --------------------------------------------------------------- streaming

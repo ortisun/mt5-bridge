@@ -26,7 +26,7 @@ from mt5_bridge.core.database import BridgeDatabase
 from mt5_bridge.core.emergency_actions import cancel_all_open_orders, flatten_positions
 from mt5_bridge.core.execution_events import finalize_and_publish
 from mt5_bridge.core.kill_switch import KillSwitch
-from mt5_bridge.core.limits_guard import LimitsDecision, LimitsGuard, LimitsState
+from mt5_bridge.core.limits_guard import LimitsConfig, LimitsDecision, LimitsGuard, LimitsState
 from mt5_bridge.core.metrics_port import Metrics
 from mt5_bridge.core.oms_state import BridgeOrderState, ReplaceOutcome, map_terminal_state
 from mt5_bridge.core.order_journal import JournalEntry, OrderJournal, ReceiveOutcome
@@ -376,6 +376,11 @@ class OrderService:
             ),
             replayed=False,
         )
+
+    @property
+    def limits_config(self) -> LimitsConfig:
+        """The limits every new order is checked against (plan §107)."""
+        return self._limits_guard.config
 
     @property
     def position_limits(self) -> PositionLimits | None:

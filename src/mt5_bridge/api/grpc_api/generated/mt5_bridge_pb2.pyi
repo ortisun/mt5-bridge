@@ -2511,6 +2511,135 @@ class HeartbeatRelease(_message.Message):
 Global___HeartbeatRelease: _TypeAlias = HeartbeatRelease  # noqa: Y015
 
 @_typing.final
+class GetLimitsRequest(_message.Message):
+    DESCRIPTOR: _descriptor.Descriptor
+
+    def __init__(
+        self,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___GetLimitsRequest: _TypeAlias = GetLimitsRequest  # noqa: Y015
+
+@_typing.final
+class SymbolAllowlist(_message.Message):
+    DESCRIPTOR: _descriptor.Descriptor
+
+    SYMBOLS_FIELD_NUMBER: _builtins.int
+    @_builtins.property
+    def symbols(self) -> _containers.RepeatedScalarFieldContainer[_builtins.str]: ...
+    def __init__(
+        self,
+        *,
+        symbols: _abc.Iterable[_builtins.str] | None = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["symbols", b"symbols"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___SymbolAllowlist: _TypeAlias = SymbolAllowlist  # noqa: Y015
+
+@_typing.final
+class RootPositionLimit(_message.Message):
+    DESCRIPTOR: _descriptor.Descriptor
+
+    ROOT_FIELD_NUMBER: _builtins.int
+    MAX_POSITION_FIELD_NUMBER: _builtins.int
+    root: _builtins.str
+    max_position: _builtins.int
+    def __init__(
+        self,
+        *,
+        root: _builtins.str = ...,
+        max_position: _builtins.int = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["max_position", b"max_position", "root", b"root"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___RootPositionLimit: _TypeAlias = RootPositionLimit  # noqa: Y015
+
+@_typing.final
+class RootPositionLimits(_message.Message):
+    DESCRIPTOR: _descriptor.Descriptor
+
+    ROOTS_FIELD_NUMBER: _builtins.int
+    @_builtins.property
+    def roots(self) -> _containers.RepeatedCompositeFieldContainer[Global___RootPositionLimit]: ...
+    def __init__(
+        self,
+        *,
+        roots: _abc.Iterable[Global___RootPositionLimit] | None = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["roots", b"roots"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___RootPositionLimits: _TypeAlias = RootPositionLimits  # noqa: Y015
+
+@_typing.final
+class Limits(_message.Message):
+    DESCRIPTOR: _descriptor.Descriptor
+
+    ENVIRONMENT_FIELD_NUMBER: _builtins.int
+    SYMBOL_ALLOWLIST_FIELD_NUMBER: _builtins.int
+    MAX_VOLUME_PER_ORDER_FIELD_NUMBER: _builtins.int
+    MAX_ORDERS_PER_MINUTE_FIELD_NUMBER: _builtins.int
+    MAX_OPEN_NOTIONAL_FIELD_NUMBER: _builtins.int
+    MAX_DAILY_LOSS_FIELD_NUMBER: _builtins.int
+    POSITION_LIMITS_FIELD_NUMBER: _builtins.int
+    environment: _builtins.str
+    """demo, paper or live."""
+    max_volume_per_order: _builtins.str
+    max_orders_per_minute: _builtins.int
+    max_open_notional: _builtins.str
+    max_daily_loss: _builtins.str
+    """A loss at this amount latches the kill switch."""
+    @_builtins.property
+    def symbol_allowlist(self) -> Global___SymbolAllowlist:
+        """Absent: every symbol the terminal exposes is permitted."""
+
+    @_builtins.property
+    def position_limits(self) -> Global___RootPositionLimits:
+        """Absent: no root is capped."""
+
+    def __init__(
+        self,
+        *,
+        environment: _builtins.str = ...,
+        symbol_allowlist: Global___SymbolAllowlist | None = ...,
+        max_volume_per_order: _builtins.str = ...,
+        max_orders_per_minute: _builtins.int = ...,
+        max_open_notional: _builtins.str = ...,
+        max_daily_loss: _builtins.str = ...,
+        position_limits: Global___RootPositionLimits | None = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _typing.Literal["_position_limits", b"_position_limits", "_symbol_allowlist", b"_symbol_allowlist", "position_limits", b"position_limits", "symbol_allowlist", b"symbol_allowlist"]  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["_position_limits", b"_position_limits", "_symbol_allowlist", b"_symbol_allowlist", "environment", b"environment", "max_daily_loss", b"max_daily_loss", "max_open_notional", b"max_open_notional", "max_orders_per_minute", b"max_orders_per_minute", "max_volume_per_order", b"max_volume_per_order", "position_limits", b"position_limits", "symbol_allowlist", b"symbol_allowlist"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    _WhichOneofReturnType__position_limits: _TypeAlias = _typing.Literal["position_limits"]  # noqa: Y015
+    _WhichOneofArgType__position_limits: _TypeAlias = _typing.Literal["_position_limits", b"_position_limits"]  # noqa: Y015
+    _WhichOneofReturnType__symbol_allowlist: _TypeAlias = _typing.Literal["symbol_allowlist"]  # noqa: Y015
+    _WhichOneofArgType__symbol_allowlist: _TypeAlias = _typing.Literal["_symbol_allowlist", b"_symbol_allowlist"]  # noqa: Y015
+    @_typing.overload
+    def WhichOneof(self, oneof_group: _WhichOneofArgType__position_limits) -> _WhichOneofReturnType__position_limits | None: ...
+    @_typing.overload
+    def WhichOneof(self, oneof_group: _WhichOneofArgType__symbol_allowlist) -> _WhichOneofReturnType__symbol_allowlist | None: ...
+
+Global___Limits: _TypeAlias = Limits  # noqa: Y015
+
+@_typing.final
 class StreamRequest(_message.Message):
     """--------------------------------------------------------------- streaming"""
 

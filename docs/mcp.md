@@ -125,6 +125,7 @@ fails when this table and the tools differ.
 | `get_health` | `read` | state of the bridge, the terminal and the broker connection; call it first |
 | `get_terminal` | `read` | terminal build, broker, server, whether algo trading is enabled |
 | `get_account` | `read` | balance, equity, margin, currency, position accounting, and which catalogue account is active |
+| `get_limits` | `read` | the limits every new order is checked against: allowlist, volume per order, rate, open notional, daily loss, position per root |
 | `list_accounts` | `read` | the accounts of the operator's catalogue (OpenBao), never a password |
 | `list_symbols` | `read` | the symbols the terminal offers |
 | `get_symbol` | `read` | one symbol's rules: tick size, volume step and limits, filling modes, trading phase |

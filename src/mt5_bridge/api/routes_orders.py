@@ -25,11 +25,13 @@ from mt5_bridge.api.schemas import (
     KillSwitchActivationResponse,
     KillSwitchRequest,
     KillSwitchResponse,
+    LimitsResponse,
     OrderCheckResponse,
     OrderResponse,
     PositionResponse,
     ReplaceOrderRequest,
     ReplaceOrderResponse,
+    RootPositionLimitResponse,
     SubmitOrderRequest,
 )
 from mt5_bridge.core.dead_man_switch import lease_audit_outcome
@@ -501,6 +503,32 @@ async def rearm_kill_switch(*, request: Request) -> KillSwitchResponse:
     )
     return KillSwitchResponse(
         state=status.state.value, reason=status.reason, updated_at=status.updated_at.isoformat()
+    )
+
+
+@router.get("/limits", response_model=LimitsResponse)
+async def limits(*, request: Request) -> LimitsResponse:
+    """The limits loaded at boot, which every new order is checked against
+    (plan §107); they change only with a restart."""
+    state = get_state(request)
+    config = state.order_service.limits_config
+    roots = state.order_service.position_limits
+    allowlist = config.symbol_allowlist
+    return LimitsResponse(
+        environment=state.settings.environment,
+        symbol_allowlist=None if allowlist is None else sorted(allowlist),
+        max_volume_per_order=config.max_volume_per_order,
+        max_orders_per_minute=config.max_orders_per_minute,
+        max_open_notional=config.max_open_notional,
+        max_daily_loss=config.max_daily_loss,
+        position_limits=(
+            None
+            if roots is None
+            else [
+                RootPositionLimitResponse(root=root, max_position=int(limit.max_position))
+                for root, limit in sorted(roots.roots.items())
+            ]
+        ),
     )
 
 

@@ -289,6 +289,21 @@ class HeartbeatReleaseResponse(ApiModel):
     lease: str
 
 
+class RootPositionLimitResponse(ApiModel):
+    root: str
+    max_position: int
+
+
+class LimitsResponse(ApiModel):
+    environment: str
+    symbol_allowlist: list[str] | None
+    max_volume_per_order: DecimalStr
+    max_orders_per_minute: int
+    max_open_notional: DecimalStr
+    max_daily_loss: DecimalStr
+    position_limits: list[RootPositionLimitResponse] | None
+
+
 class OrderCheckResponse(ApiModel):
     retcode: int
     comment: str
