@@ -278,6 +278,10 @@ class KillSwitchResponse(ApiModel):
     updated_at: str
 
 
+class HeartbeatReleaseResponse(ApiModel):
+    lease: str
+
+
 class OrderCheckResponse(ApiModel):
     retcode: int
     comment: str

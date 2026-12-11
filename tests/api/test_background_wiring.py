@@ -199,6 +199,50 @@ class TestDeadManSweepIsWired:
             assert health.json()["kill_switch_state"] == "NORMAL"
 
 
+class TestDeadManReleaseIsWired:
+    def test_a_released_lease_lets_the_client_go_quiet_without_a_latch(self) -> None:
+        """The routine of a client stops heartbeating when its session ends;
+        without a release the bridge latched CANCEL_ALL and the next session
+        started halted."""
+        clock = FixedClock(NOW_MS)
+        app, _fake_client, state = build_test_app(dead_man_timeout_seconds=1, clock=clock)
+        with TypedTestClient(app) as http:
+            http.post("/v1/heartbeat")
+            http.post("/v1/orders", json=limit_order_body("co-rel-1"))
+
+            released = http.delete("/v1/heartbeat")
+            clock.advance(3600)
+
+            assert released.json() == {"lease": "RELEASED"}
+            assert asyncio.run(sweep_dead_man_once(state)) is False
+            assert http.get("/v1/health").json()["kill_switch_state"] == "NORMAL"
+            assert http.get("/v1/orders/co-rel-1").json()["state"] == "ACKNOWLEDGED"
+
+    def test_a_release_after_the_timeout_still_cancels(self) -> None:
+        clock = FixedClock(NOW_MS)
+        app, _fake_client, state = build_test_app(dead_man_timeout_seconds=1, clock=clock)
+        with TypedTestClient(app) as http:
+            http.post("/v1/heartbeat")
+            http.post("/v1/orders", json=limit_order_body("co-rel-2"))
+            clock.advance(5)
+
+            released = http.delete("/v1/heartbeat")
+
+            assert released.json() == {"lease": "EXPIRED"}
+            (audit,) = state.audit.list_no_transaction()[-1:]
+            assert audit.to_ocsf()["status_id"] == 2  # Failure: the lease was kept
+            assert asyncio.run(sweep_dead_man_once(state)) is True
+            assert http.get("/v1/health").json()["kill_switch_state"] == "CANCELED_ALL"
+            assert http.get("/v1/orders/co-rel-2").json()["state"] == "CANCELED"
+
+    def test_a_release_without_a_lease_reports_none(self) -> None:
+        app, _fake_client, _state = build_test_app()
+        with TypedTestClient(app) as http:
+            released = http.delete("/v1/heartbeat")
+
+        assert released.json() == {"lease": "NONE"}
+
+
 _WATCHDOG_BACKOFF = WatchdogBackoffPolicy(base_seconds=1.0, max_seconds=8.0)
 
 

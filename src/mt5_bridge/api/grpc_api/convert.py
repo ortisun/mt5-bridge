@@ -15,6 +15,7 @@ from google.protobuf.timestamp_pb2 import Timestamp
 
 from mt5_bridge.api.grpc_api.calls import invalid_value
 from mt5_bridge.api.grpc_api.generated import mt5_bridge_pb2 as pb
+from mt5_bridge.core.dead_man_switch import LeaseRelease
 from mt5_bridge.core.envelope import EXECUTIONS_CHANNEL, STATUS_CHANNEL
 from mt5_bridge.core.kill_switch import KillSwitchAction, KillSwitchState, KillSwitchStatus
 from mt5_bridge.core.oms_state import BridgeOrderState, ReplaceOutcome
@@ -57,6 +58,7 @@ ORDER_STATE = EnumCodec(BridgeOrderState, pb.OrderState, "ORDER_STATE_")
 REPLACE_OUTCOME = EnumCodec(ReplaceOutcome, pb.ReplaceOutcome, "REPLACE_OUTCOME_")
 KILL_SWITCH_ACTION = EnumCodec(KillSwitchAction, pb.KillSwitchAction, "KILL_SWITCH_ACTION_")
 KILL_SWITCH_STATE = EnumCodec(KillSwitchState, pb.KillSwitchState, "KILL_SWITCH_STATE_")
+LEASE_RELEASE = EnumCodec(LeaseRelease, pb.LeaseRelease, "LEASE_RELEASE_")
 TIMEFRAME = EnumCodec(models.Timeframe, pb.Timeframe, "TIMEFRAME_")
 BOOK_SIDE = EnumCodec(models.BookSide, pb.BookSide, "BOOK_SIDE_")
 DEAL_ENTRY = EnumCodec(models.DealEntry, pb.DealEntry, "DEAL_ENTRY_")

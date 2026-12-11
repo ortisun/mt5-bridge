@@ -300,6 +300,12 @@ reconciliation decides a crashed close-by the same way. Anything else stays
 `POST /v1/kill-switch` only escalates (`HALT_NEW_ORDERS` → `CANCEL_ALL` →
 `FLATTEN`); it never lowers the state. The only way back to `NORMAL` is
 `DELETE /v1/kill-switch` — by design, no automatic rule rearms it.
+While it is engaged, in any state, two kinds of order still pass because
+they only lower exposure: a `MARKET` order that names the position it
+closes (`position_ticket`, for at most the volume no other open order
+already closes) and a close-by. A client whose switch latched can therefore
+leave its position without a rearm; a resting close, an order without a
+ticket and any order that opens exposure stay refused.
 Before rearming: confirm what triggered it (dead-man switch expiry, a
 manual `HALT`/`CANCEL_ALL`/`FLATTEN`, or an automatic rule upstream),
 confirm `GET /v1/orders` and `GET /v1/positions` reflect a reconciled,
@@ -307,7 +313,16 @@ understood state (a `FLATTEN` is a best-effort reduction attempt, not a
 confirmed flat position — check it landed), and confirm the condition that
 triggered the halt no longer holds. A dead-man expiry fires once per lease:
 after its CANCEL_ALL the switch stays disarmed until the next heartbeat,
-so the rearm holds. Rearming does not restart pollers or
+so the rearm holds.
+
+A client that ends its work normally (a session that closed, a process that
+stops on purpose) calls `DELETE /v1/heartbeat` before it goes quiet. That
+releases the lease, so its silence afterwards does not engage `CANCEL_ALL`
+and the next session does not start with the kill switch latched. The answer
+says what the release found: `RELEASED`, `NONE` (no lease was armed) or
+`EXPIRED` (the client was already silent past the timeout; the lease is
+kept and the sweep cancels the open orders as for any expiry). Releasing
+leaves the kill switch and every order as they are. Rearming does not restart pollers or
 clear `UNKNOWN` orders; it only allows new submissions again.
 
 ## AI agents (MCP)

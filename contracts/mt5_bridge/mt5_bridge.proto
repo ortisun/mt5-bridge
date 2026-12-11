@@ -71,11 +71,15 @@ service Trading {
   rpc AmendPosition(AmendPositionRequest) returns (Position);
   // Hedging accounts: closes a position against an opposite one, journaled
   // as a CLOSE_BY order and idempotent on client_order_id like SubmitOrder.
+  // Allowed in every kill-switch state: it only lowers exposure.
   rpc ClosePositionBy(ClosePositionByRequest) returns (SubmitOrderResponse);
   rpc ListHistoryOrders(HistoryRequest) returns (ListHistoryOrdersResponse);
   rpc ListHistoryDeals(HistoryRequest) returns (ListHistoryDealsResponse);
   // Every heartbeat renews the dead-man lease.
   rpc Heartbeat(HeartbeatRequest) returns (HeartbeatResponse);
+  // Ends a live lease, so the client's silence afterwards cancels nothing.
+  // An expired lease is kept (EXPIRED): the bridge still acts on it.
+  rpc ReleaseHeartbeat(ReleaseHeartbeatRequest) returns (HeartbeatRelease);
 
   rpc CheckOrder(OrderRequest) returns (OrderCheck);
   // Idempotent on client_order_id: a repeat with the same payload returns the
@@ -213,6 +217,14 @@ enum KillSwitchState {
   KILL_SWITCH_STATE_HALTED = 2;
   KILL_SWITCH_STATE_CANCELED_ALL = 3;
   KILL_SWITCH_STATE_FLATTENED = 4;
+}
+
+// What releasing the dead-man lease found.
+enum LeaseRelease {
+  LEASE_RELEASE_UNSPECIFIED = 0;
+  LEASE_RELEASE_RELEASED = 1;
+  LEASE_RELEASE_NONE = 2;
+  LEASE_RELEASE_EXPIRED = 3;
 }
 
 enum Timeframe {
@@ -688,7 +700,8 @@ message OrderRequest {
   // MARKET only: the largest distance from the requested price, in points.
   optional int64 deviation = 12;
   // The position this order closes or reduces: same symbol, opposite side,
-  // at most its volume, or the order is REJECTED with the reason.
+  // at most its volume, or the order is REJECTED with the reason. A MARKET
+  // order that fits passes the kill switch in every state.
   optional int64 position_ticket = 13;
 }
 
@@ -766,6 +779,12 @@ message KillSwitchStatus {
 message HeartbeatRequest {}
 
 message HeartbeatResponse {}
+
+message ReleaseHeartbeatRequest {}
+
+message HeartbeatRelease {
+  LeaseRelease lease = 1;
+}
 
 // --------------------------------------------------------------- streaming
 

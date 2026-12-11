@@ -601,6 +601,11 @@ class TradingStub:
                 request_serializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.HeartbeatRequest.SerializeToString,
                 response_deserializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.HeartbeatResponse.FromString,
                 _registered_method=True)
+        self.ReleaseHeartbeat = channel.unary_unary(
+                '/mt5_bridge.v1.Trading/ReleaseHeartbeat',
+                request_serializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.ReleaseHeartbeatRequest.SerializeToString,
+                response_deserializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.HeartbeatRelease.FromString,
+                _registered_method=True)
         self.CheckOrder = channel.unary_unary(
                 '/mt5_bridge.v1.Trading/CheckOrder',
                 request_serializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.OrderRequest.SerializeToString,
@@ -692,6 +697,7 @@ class TradingServicer:
     def ClosePositionBy(self, request, context):
         """Hedging accounts: closes a position against an opposite one, journaled
         as a CLOSE_BY order and idempotent on client_order_id like SubmitOrder.
+        Allowed in every kill-switch state: it only lowers exposure.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -711,6 +717,14 @@ class TradingServicer:
 
     def Heartbeat(self, request, context):
         """Every heartbeat renews the dead-man lease.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ReleaseHeartbeat(self, request, context):
+        """Ends a live lease, so the client's silence afterwards cancels nothing.
+        An expired lease is kept (EXPIRED): the bridge still acts on it.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -829,6 +843,11 @@ def add_TradingServicer_to_server(servicer, server):
                     servicer.Heartbeat,
                     request_deserializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.HeartbeatRequest.FromString,
                     response_serializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.HeartbeatResponse.SerializeToString,
+            ),
+            'ReleaseHeartbeat': grpc.unary_unary_rpc_method_handler(
+                    servicer.ReleaseHeartbeat,
+                    request_deserializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.ReleaseHeartbeatRequest.FromString,
+                    response_serializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.HeartbeatRelease.SerializeToString,
             ),
             'CheckOrder': grpc.unary_unary_rpc_method_handler(
                     servicer.CheckOrder,
@@ -1125,6 +1144,33 @@ class Trading:
             '/mt5_bridge.v1.Trading/Heartbeat',
             mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.HeartbeatRequest.SerializeToString,
             mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.HeartbeatResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ReleaseHeartbeat(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/mt5_bridge.v1.Trading/ReleaseHeartbeat',
+            mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.ReleaseHeartbeatRequest.SerializeToString,
+            mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.HeartbeatRelease.FromString,
             options,
             channel_credentials,
             insecure,

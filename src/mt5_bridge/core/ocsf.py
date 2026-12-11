@@ -425,6 +425,7 @@ _ACTIVITY_BY_RPC_VERB: Mapping[str, ApiActivity] = {
     "Close": ApiActivity.CREATE,
     "Cancel": ApiActivity.DELETE,
     "Rearm": ApiActivity.DELETE,
+    "Release": ApiActivity.DELETE,
 }
 _RPC_VERB = re.compile(r"[A-Z][a-z0-9]*")
 

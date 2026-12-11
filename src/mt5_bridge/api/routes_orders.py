@@ -20,6 +20,7 @@ from mt5_bridge.api.schemas import (
     AmendPositionRequest,
     ClosePositionByRequest,
     DealResponse,
+    HeartbeatReleaseResponse,
     HistoryOrderResponse,
     KillSwitchRequest,
     KillSwitchResponse,
@@ -30,6 +31,7 @@ from mt5_bridge.api.schemas import (
     ReplaceOrderResponse,
     SubmitOrderRequest,
 )
+from mt5_bridge.core.dead_man_switch import lease_audit_outcome
 from mt5_bridge.core.history_filter import history_filter
 from mt5_bridge.core.kill_switch import KillSwitchAction
 from mt5_bridge.core.order_journal import JournalEntry
@@ -503,3 +505,22 @@ async def heartbeat(*, request: Request) -> None:
     state = get_state(request)
     state.dead_man_switch.heartbeat(now_ms=state.clock.now_ms())
     return None
+
+
+@router.delete("/heartbeat", response_model=HeartbeatReleaseResponse)
+async def release_heartbeat(*, request: Request) -> HeartbeatReleaseResponse:
+    """A client that ends its work releases the dead-man lease, so its
+    silence afterwards cancels nothing (plan §107). An expired lease is kept
+    for the sweep."""
+    state = get_state(request)
+    outcome = state.dead_man_switch.release(now_ms=state.clock.now_ms())
+    state.audit.record(
+        now=state.clock.now_utc(),
+        account_id=state.expected_account_id,
+        method="DELETE",
+        path="/v1/heartbeat",
+        payload_hash=None,
+        outcome=lease_audit_outcome(outcome),
+        client=request.client,
+    )
+    return HeartbeatReleaseResponse(lease=outcome.value)

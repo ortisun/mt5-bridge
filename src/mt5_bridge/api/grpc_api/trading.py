@@ -20,6 +20,7 @@ from mt5_bridge.api.grpc_api.generated import mt5_bridge_pb2_grpc as pb_grpc
 from mt5_bridge.api.grpc_api.telemetry import Context
 from mt5_bridge.api.routes_accounts import switcher_of
 from mt5_bridge.api.run_on_worker import run_on_worker
+from mt5_bridge.core.dead_man_switch import lease_audit_outcome
 from mt5_bridge.core.history_filter import history_filter
 from mt5_bridge.core.kill_switch import KillSwitchAction
 from mt5_bridge.core.order_service import ReplaceOrderSpec, select_filling_mode
@@ -194,6 +195,16 @@ class TradingService(Service, pb_grpc.TradingServicer):
         state = self.state
         state.dead_man_switch.heartbeat(now_ms=state.clock.now_ms())
         return pb.HeartbeatResponse()
+
+    @rpc
+    async def ReleaseHeartbeat(
+        self, request: pb.ReleaseHeartbeatRequest, context: Context
+    ) -> pb.HeartbeatRelease:
+        """Ends a live dead-man lease; an expired one is kept for the sweep."""
+        state = self.state
+        outcome = state.dead_man_switch.release(now_ms=state.clock.now_ms())
+        self._audit(context, "ReleaseHeartbeat", None, lease_audit_outcome(outcome))
+        return pb.HeartbeatRelease(lease=convert.LEASE_RELEASE.to_pb(outcome))
 
     @rpc
     async def CheckOrder(self, request: pb.OrderRequest, context: Context) -> pb.OrderCheck:

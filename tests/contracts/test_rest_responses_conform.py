@@ -240,3 +240,15 @@ class TestKillSwitchConforms:
             response = http.delete("/v1/kill-switch")
 
         assert_conforms(validator, response.json())
+
+
+class TestHeartbeatReleaseConforms:
+    def test_a_release_matches_its_schema(self) -> None:
+        app, _fake_client, _state = build_test_app()
+        validator = openapi_schema_validator(OPENAPI, "HeartbeatRelease")
+        with TypedTestClient(app) as http:
+            http.post("/v1/heartbeat")
+            response = http.delete("/v1/heartbeat")
+
+        assert response.status_code == 200
+        assert_conforms(validator, response.json())
