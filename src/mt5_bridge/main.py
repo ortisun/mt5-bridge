@@ -381,6 +381,18 @@ def load_limits(env: Mapping[str, str], *, environment: str) -> LoadedLimits:
     return loaded
 
 
+def refuse_live_hedging(environment: str, accounting: PositionAccounting) -> None:
+    """A ``live`` bridge runs only on a NETTING account. The per-side
+    position cap and the close rules have been tested only on the fake's
+    hedging mode, never on a real hedging account (plan §107, fail closed);
+    the boot check of the terminal's mode then keeps the account NETTING."""
+    if environment == "live" and accounting is PositionAccounting.HEDGING:
+        raise RuntimeError(
+            "the live environment runs only on a NETTING account; "
+            "MT5_BRIDGE_POSITION_ACCOUNTING is HEDGING"
+        )
+
+
 @dataclass(frozen=True, slots=True)
 class CatalogueSource:
     """The account catalogue and the literal secrets reaching it needs."""
@@ -479,6 +491,7 @@ def boot(
     settings = BridgeSettings.from_env(env)
     # Before anything starts: a malformed limit stops the boot, never a later order.
     limits = load_limits(env, environment=settings.environment)
+    refuse_live_hedging(settings.environment, settings.expected_position_accounting)
     position_limits = limits.position_limits
     trading_day_policy = TradingDayPolicy(settings.trading_day_time_zone)
     reader = secrets if secrets is not None else EnvironmentSecretReader(env)

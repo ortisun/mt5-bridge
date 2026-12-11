@@ -80,7 +80,8 @@ Every number must be above zero, and the order rate a whole number, in any
 environment; anything else stops the boot. With `MT5_BRIDGE_ENVIRONMENT=live`
 the defaults do not apply: the bridge refuses to start unless all seven are
 set, and unless every allowlisted symbol belongs to a root of
-`MT5_BRIDGE_POSITION_LIMITS`. The defaults were sized for a demo account and
+`MT5_BRIDGE_POSITION_LIMITS`, and it refuses `MT5_BRIDGE_POSITION_ACCOUNTING=HEDGING`
+([Hedging accounts](#hedging-accounts)). The defaults were sized for a demo account and
 would guard a real one by accident. These checks run before the bridge
 reaches the terminal; the error names each missing variable or uncapped
 symbol.
@@ -376,7 +377,9 @@ symbol, B3 exchange accounts included) or `HEDGING` (one position per
 opening order, so a symbol can hold several, long and short at once). Boot
 refuses an account whose mode differs from the declared one. Hedging was
 added on 2026-11-28 by owner decision; it has run only against the fake
-terminal, not against a real hedging account.
+terminal, not against a real hedging account. A `live` bridge therefore
+refuses to start with `HEDGING`, until the per-side cap and the close
+rules have run on a real hedging account.
 
 On a hedging account an order opposite to an open position opens a second
 position unless it names the one it closes:
