@@ -143,10 +143,10 @@ class OrderJournal:
                 price, notional_price, time_in_force, magic, state, ticket, mt5_retcode,
                 mt5_last_error, reason, operation_id, replaces_client_order_id,
                 replaced_by_client_order_id, created_at, updated_at, stop_limit_price,
-                position_ticket, position_by_ticket
+                position_ticket, position_by_ticket, sent_to_terminal
             ) VALUES (
                 ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, NULL, NULL, NULL, NULL, ?, ?, NULL, ?, ?, ?,
-                ?, ?
+                ?, ?, 0
             )
             """,
             (
@@ -249,6 +249,16 @@ class OrderJournal:
             ),
         )
 
+    def mark_sent(self, client_order_id: str, *, now: datetime) -> None:
+        """Called right before ``order_send``: from here on the order may
+        have reached the terminal, whatever state it ends in."""
+        with self.db.transaction() as conn:
+            conn.execute(
+                "UPDATE order_journal SET sent_to_terminal = 1, updated_at = ? "
+                "WHERE client_order_id = ?",
+                (now.isoformat(), client_order_id),
+            )
+
     def set_point_value(
         self,
         conn: sqlite3.Connection,
@@ -320,12 +330,17 @@ class OrderJournal:
     def count_created_since_no_transaction(
         self, *, since: datetime, excluding: str | None = None
     ) -> int:
-        """``excluding`` leaves out one entry: the order being decided, whose
-        RECEIVED row is written before LimitsGuard sees it."""
+        """The orders that reached the terminal or may yet: an order the
+        bridge refused before calling ``order_send`` is left out,
+        so a client looping on refusals does not use up the rate of the
+        orders that follow. ``excluding`` leaves out one entry: the order
+        being decided, whose RECEIVED row is written before LimitsGuard
+        sees it."""
         row = self.db.fetchone(
             "SELECT COUNT(*) AS n FROM order_journal WHERE created_at >= ? "
-            "AND client_order_id IS NOT ?",
-            (since.isoformat(), excluding),
+            "AND client_order_id IS NOT ? "
+            "AND NOT (state = ? AND sent_to_terminal = 0)",
+            (since.isoformat(), excluding, BridgeOrderState.REJECTED.value),
         )
         return int(row["n"]) if row is not None else 0
 

@@ -626,6 +626,7 @@ def boot(
         terminal_watchdog_state=terminal_watchdog_state,
         position_limits=position_limits,
         position_accounting=settings.expected_position_accounting,
+        trading_day_policy=trading_day_policy,
     )
     secret_registry.add(
         collect_bridge_secrets(terminal_password=_resolve_terminal_password(env, reader))

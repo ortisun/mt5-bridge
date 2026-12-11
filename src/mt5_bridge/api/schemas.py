@@ -292,6 +292,8 @@ class HeartbeatReleaseResponse(ApiModel):
 class RootPositionLimitResponse(ApiModel):
     root: str
     max_position: int
+    max_order: int | None
+    max_traded_per_day: int | None
 
 
 class LimitsResponse(ApiModel):

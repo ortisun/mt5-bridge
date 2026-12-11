@@ -154,6 +154,39 @@ class TestCountCreatedSince:
 
         assert count == 2
 
+    def test_an_order_the_bridge_refused_before_sending_does_not_count(self) -> None:
+        """Only a row never handed to order_send leaves the rate. One the
+        terminal or the exchange rejected later counts, even when the writer
+        of its REJECTED state (the execution poller, a reconcile) has no
+        terminal code to record."""
+        journal = make_journal()
+        ids = ("co-refused", "co-terminal-rejected", "co-exchange-rejected", "co-filled")
+        for client_order_id in ids:
+            receive(journal, client_order_id=client_order_id, now=NOW)
+        for client_order_id in ids[1:]:
+            journal.mark_sent(client_order_id, now=NOW)
+        with journal.db.transaction() as conn:
+            for client_order_id, state, retcode in (
+                ("co-refused", BridgeOrderState.REJECTED, None),
+                ("co-terminal-rejected", BridgeOrderState.REJECTED, 10015),
+                ("co-exchange-rejected", BridgeOrderState.REJECTED, None),
+                ("co-filled", BridgeOrderState.FILLED, 10009),
+            ):
+                journal.record_result(
+                    conn,
+                    client_order_id=client_order_id,
+                    state=state,
+                    ticket=None,
+                    mt5_retcode=retcode,
+                    mt5_last_error=None,
+                    reason=None,
+                    now=NOW,
+                )
+
+        count = journal.count_created_since_no_transaction(since=datetime(2023, 1, 1, tzinfo=UTC))
+
+        assert count == 3
+
 
 class TestNotionalPrice:
     def test_a_fresh_entry_has_no_notional_price(self) -> None:

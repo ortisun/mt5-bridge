@@ -117,6 +117,7 @@ def build_test_app_state(
         terminal_watchdog_state=watchdog_state,
         position_accounting=position_accounting,
         position_limits=position_limits,
+        trading_day_policy=trading_day_policy,
     )
     settings = BridgeSettings.from_env(
         {

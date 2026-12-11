@@ -4321,7 +4321,9 @@
             "additionalProperties": false,
             "required": [
               "root",
-              "max_position"
+              "max_position",
+              "max_order",
+              "max_traded_per_day"
             ],
             "properties": {
               "root": {
@@ -4330,6 +4332,22 @@
               "max_position": {
                 "type": "integer",
                 "minimum": 1
+              },
+              "max_order": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1,
+                "description": "Contracts in one order; null caps only by max_volume_per_order."
+              },
+              "max_traded_per_day": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1,
+                "description": "Contracts traded in the trading day, both sides, with the working orders counted as if they filled; null is no cap."
               }
             }
           }

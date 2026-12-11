@@ -806,6 +806,10 @@ message SymbolAllowlist {
 message RootPositionLimit {
   string root = 1;
   int64 max_position = 2;
+  // Contracts in one order; absent caps only by max_volume_per_order.
+  optional int64 max_order = 3;
+  // Contracts traded in the trading day, both sides; absent is no cap.
+  optional int64 max_traded_per_day = 4;
 }
 
 message RootPositionLimits {

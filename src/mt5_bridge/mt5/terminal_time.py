@@ -200,9 +200,13 @@ class ServerWallClockTerminal:
         )
         return tuple(self._order(order) for order in orders)
 
-    def history_deals(self, date_from_epoch: int, date_to_epoch: int) -> tuple[Mt5Deal, ...]:
+    def history_deals(
+        self, date_from_epoch: int, date_to_epoch: int, *, strict: bool = False
+    ) -> tuple[Mt5Deal, ...]:
         deals = self._inner.history_deals(
-            self._clock.to_wall_seconds(date_from_epoch), self._clock.to_wall_seconds(date_to_epoch)
+            self._clock.to_wall_seconds(date_from_epoch),
+            self._clock.to_wall_seconds(date_to_epoch),
+            strict=strict,
         )
         return tuple(
             dataclasses.replace(deal, time_msc=self._clock.to_utc_msc(deal.time_msc))

@@ -6,18 +6,23 @@ from decimal import Decimal
 
 import pytest
 
+from mt5_bridge.core.daily_loss_baseline import TradingDayPolicy
 from mt5_bridge.core.oms_state import BridgeOrderState
 from mt5_bridge.core.order_journal import JournalEntry
 from mt5_bridge.core.position_limits import (
     PositionLimits,
     RootLimit,
     WorkingOrder,
+    order_size_fault,
     parse_position_limits,
     position_limit_fault,
+    traded_today_fault,
     working_orders,
 )
 from mt5_bridge.mt5.models import (
+    DealEntry,
     FillingMode,
+    Mt5Deal,
     Mt5Order,
     Mt5OrderState,
     Mt5Position,
@@ -212,7 +217,7 @@ class TestParsing:
             '{"WIN": {"max_position": -1}}',
             '{"WIN": {"max_position": "2"}}',
             '{"WIN": {"max_position": true}}',
-            '{"WIN": {"max_position": 2, "max_order": 1}}',
+            '{"WIN": {"max_position": 2, "max_lots": 1}}',
             '{"win": {"max_position": 2}}',
             '{"": {"max_position": 2}}',
             '{"WIN": {"max_position": 2}, "WIN": {"max_position": 1}}',
@@ -276,3 +281,97 @@ def _order(*, ticket: int, volume_current: int) -> Mt5Order:
         time_in_force=TimeInForce.DAY,
         filling_mode=FillingMode.RETURN,
     )
+
+
+class TestOrderSizeAndTurnover:
+    LIMITS = parse_position_limits(
+        '{"WIN": {"max_position": 4, "max_order": 2, "max_traded_per_day": 6},'
+        ' "WDO": {"max_position": 1}}'
+    )
+
+    def test_the_optional_caps_are_read(self) -> None:
+        win, wdo = self.LIMITS.roots["WIN"], self.LIMITS.roots["WDO"]
+
+        assert (win.max_order, win.max_traded_per_day) == (Decimal(2), Decimal(6))
+        assert (wdo.max_order, wdo.max_traded_per_day) == (None, None)
+
+    @pytest.mark.parametrize(
+        "raw",
+        [
+            '{"WIN": {"max_order": 1}}',
+            '{"WIN": {"max_position": 2, "max_order": 0}}',
+            '{"WIN": {"max_position": 2, "max_traded_per_day": true}}',
+            '{"WIN": {"max_position": 2, "max_traded_per_day": 1.5}}',
+        ],
+    )
+    def test_a_malformed_cap_is_refused(self, raw: str) -> None:
+        with pytest.raises(ValueError, match="MT5_BRIDGE_POSITION_LIMITS"):
+            parse_position_limits(raw)
+
+    def test_order_size(self) -> None:
+        assert order_size_fault(self.LIMITS, symbol="WINZ26", volume=Decimal(2)) is None
+        assert order_size_fault(self.LIMITS, symbol="WINZ26", volume=Decimal(3)) == (
+            "order size of WIN: 3 exceeds max_order 2"
+        )
+        assert order_size_fault(self.LIMITS, symbol="WDOF27", volume=Decimal(9)) is None
+
+    def test_turnover_counts_the_root_s_deals_on_both_sides_and_its_working_orders(
+        self,
+    ) -> None:
+        deals = [
+            deal("WINZ26", OrderSide.BUY, "2"),
+            deal("WING27", OrderSide.SELL, "1"),
+            deal("WDOF27", OrderSide.BUY, "9"),
+        ]
+        working = [
+            WorkingOrder(symbol="WINZ26", side=OrderSide.SELL, volume=Decimal(1)),
+            WorkingOrder(symbol="WDOF27", side=OrderSide.SELL, volume=Decimal(5)),
+        ]
+
+        # 3 traded + 1 working + 2 new = 6: at the cap.
+        assert (
+            traded_today_fault(
+                self.LIMITS,
+                symbol="WINZ26",
+                volume=Decimal(2),
+                deals_today=deals,
+                working=working,
+            )
+            is None
+        )
+        assert traded_today_fault(
+            self.LIMITS,
+            symbol="WINZ26",
+            volume=Decimal(3),
+            deals_today=deals,
+            working=working,
+        ) == (
+            "traded per day of WIN: 3 traded and 1 working, 7 with this order, "
+            "exceeds max_traded_per_day 6"
+        )
+        assert not self.LIMITS.caps_traded_per_day("WDOF27")
+
+
+def deal(symbol: str, side: OrderSide, volume: str) -> Mt5Deal:
+    return Mt5Deal(
+        ticket=1,
+        order_ticket=1,
+        symbol=symbol,
+        side=side,
+        entry=DealEntry.IN,
+        volume=Decimal(volume),
+        price=Decimal(100),
+        commission=Decimal(0),
+        swap=Decimal(0),
+        profit=Decimal(0),
+        time_msc=0,
+        magic=0,
+        comment="",
+    )
+
+
+def test_the_trading_day_starts_at_midnight_in_sao_paulo() -> None:
+    policy = TradingDayPolicy("America/Sao_Paulo")
+    late_evening = datetime(2026, 12, 10, 2, 0, tzinfo=UTC)  # 23:00 on the 9th, local
+
+    assert policy.day_start(late_evening) == datetime(2026, 12, 9, 3, 0, tzinfo=UTC)
