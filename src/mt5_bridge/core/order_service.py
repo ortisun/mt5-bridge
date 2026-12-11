@@ -24,6 +24,7 @@ from mt5_bridge.clock import Clock
 from mt5_bridge.core.clock_drift import ClockDriftState, within_threshold
 from mt5_bridge.core.daily_loss_baseline import TradingDayPolicy
 from mt5_bridge.core.database import BridgeDatabase
+from mt5_bridge.core.dead_man_switch import DeadManSwitch
 from mt5_bridge.core.emergency_actions import cancel_all_open_orders, flatten_positions
 from mt5_bridge.core.execution_events import finalize_and_publish
 from mt5_bridge.core.kill_switch import KillSwitch
@@ -149,6 +150,8 @@ class _MovedExposure:
     notional_price: Decimal
     """The price its exposure is counted at."""
 
+
+_NO_LEASE = "no live dead-man lease: send a heartbeat first (MT5_BRIDGE_REQUIRE_LEASE)"
 
 _AMEND_PENDING = frozenset({Mt5RetCode.PLACED, Mt5RetCode.DONE_PARTIAL})
 """Answers to a modify that accept it without saying it is applied yet."""
@@ -329,6 +332,7 @@ class OrderService:
         terminal_watchdog_state: TerminalWatchdogState | None = None,
         position_accounting: PositionAccounting = PositionAccounting.NETTING,
         trading_day_policy: TradingDayPolicy | None = None,
+        required_lease: DeadManSwitch | None = None,
         position_limits: PositionLimits | None = None,
     ) -> None:
         self._db = db
@@ -353,6 +357,9 @@ class OrderService:
         # Where the trading day starts, for max_traded_per_day (B3's own
         # day unless the composition root says otherwise).
         self._trading_day_policy = trading_day_policy or TradingDayPolicy("America/Sao_Paulo")
+        # MT5_BRIDGE_REQUIRE_LEASE: an order that adds exposure needs a live
+        # dead-man lease, so whatever it opens is canceled if its client dies.
+        self._required_lease = required_lease
         # None: no position limit is configured (MT5_BRIDGE_POSITION_LIMITS).
         self._position_limits = position_limits
         # Set by core.account_switch while the terminal changes account: no
@@ -448,6 +455,10 @@ class OrderService:
             ),
             replayed=False,
         )
+
+    def _lease_is_live(self) -> bool:
+        lease = self._required_lease
+        return lease is None or (lease.armed and not lease.is_expired(self._clock.now_ms()))
 
     def _deals_today(self, client: Mt5Client) -> tuple[Mt5Deal, ...]:
         """The account's deals since the trading day began, read strictly:
@@ -692,6 +703,9 @@ class OrderService:
                 ),
                 replayed=False,
             )
+
+        if kill_switch_applies and not self._lease_is_live():
+            return self._reject(client_order_id, _NO_LEASE)
 
         if not self._terminal_watchdog_state.connected:
             # Never sends while the watchdog has detected a dropped terminal
@@ -1469,6 +1483,8 @@ class OrderService:
             raise AmendRefused(entry.client_order_id, "account switch in progress")
         if self._kill_switch.blocks_new_orders():
             raise AmendRefused(entry.client_order_id, "kill switch engaged")
+        if not self._lease_is_live():
+            raise AmendRefused(entry.client_order_id, _NO_LEASE)
         if not self._terminal_watchdog_state.connected:
             raise Mt5ConnectionLost("terminal disconnected")
         if not self._drift_within_threshold():

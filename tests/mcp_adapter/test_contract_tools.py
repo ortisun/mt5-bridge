@@ -175,15 +175,18 @@ class TestAccess:
 
         assert read == {o.name for o in operations if o.method == "GET"} | {"check_order"}
 
-    def test_the_operator_tools_undo_safety_controls_settle_orders_and_switch_accounts(
+    def test_the_operator_tools_hold_the_lease_undo_safety_controls_settle_and_switch(
         self,
     ) -> None:
+        """``heartbeat`` too: an agent cannot keep a lease going between its
+        turns, so arming one would cancel its own orders."""
         _version, operations = load_operations()
 
         operator = {o.name for o in operations if o.access is Access.OPERATOR}
 
         assert operator == {
             "rearm_kill_switch",
+            "heartbeat",
             "release_heartbeat",
             "reconcile_order",
             "activate_account",

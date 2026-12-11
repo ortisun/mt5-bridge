@@ -4376,7 +4376,7 @@
       "operation_id": "heartbeat",
       "method": "POST",
       "path": "/v1/heartbeat",
-      "access": "trade",
+      "access": "operator",
       "description": "Feed the dead-man switch. Every call (re)establishes the lease. Once a lease exists and no heartbeat arrives within the timeout, the bridge cancels all open orders. The first heartbeat arms the dead-man switch: from then on, open orders are canceled when heartbeats stop for longer than the bridge's timeout. Do not call it unless you will keep calling it.",
       "input_schema": {
         "type": "object",

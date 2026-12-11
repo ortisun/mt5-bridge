@@ -493,6 +493,13 @@ without `DELETE /v1/heartbeat` and was followed by a restart (a VM restart
 overnight, say) latches `CANCEL_ALL` at the first sweep. Release the lease
 at the end of every session.
 
+`MT5_BRIDGE_REQUIRE_LEASE=true` (default `false`) makes the lease a
+precondition: an order that adds exposure, and an amend, is refused
+(`no live dead-man lease: send a heartbeat first`) unless a lease is armed
+and not expired. Whatever such an order opens is then canceled if its
+client stops. Closes of a named position, close-by and `FLATTEN` need no
+lease.
+
 A client that ends its work normally (a session that closed, a process that
 stops on purpose) calls `DELETE /v1/heartbeat` before it goes quiet. That
 releases the lease, so its silence afterwards does not engage `CANCEL_ALL`
@@ -527,8 +534,8 @@ adapter runs on; the bridge does not tell one client from another.
   ([An order is UNKNOWN](#an-order-is-unknown)); the agent is told not to
   resubmit it under a new id.
 - **The dead-man switch** does not protect orders an agent leaves open: an
-  agent cannot send heartbeats between its turns. Once an agent calls
-  `heartbeat`, its open orders are canceled when its calls stop.
+  agent cannot send heartbeats between its turns, so `heartbeat` is in the
+  operator's set (`all`), not in `trade`.
 
 ## Traces, metrics and logs
 

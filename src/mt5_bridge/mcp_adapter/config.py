@@ -20,9 +20,10 @@ class ToolSet(StrEnum):
     """Market data, the account, the journal and ``check_order``: nothing that
     reaches the market."""
     TRADE = "trade"
-    """Adds the order tools, the kill switch and the heartbeat."""
+    """Adds the order tools and the kill switch."""
     ALL = "all"
-    """Adds the operator's tools: rearming the kill switch and reconciling an order."""
+    """Adds the operator's tools: the dead-man lease, rearming the kill switch,
+    reconciling an order and switching accounts."""
 
     def offers(self, access: Access) -> bool:
         return access in _OFFERED[self]

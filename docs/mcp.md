@@ -147,7 +147,7 @@ fails when this table and the tools differ.
 | `cancel_order` | `trade` | cancels an open order |
 | `replace_order` | `trade` | cancels an order and sends its replacement, once per `operation_id` |
 | `activate_kill_switch` | `trade` | stops trading: halt new orders, cancel all, or flatten |
-| `heartbeat` | `trade` | arms and feeds the dead-man switch |
+| `heartbeat` | `all` | arms and feeds the dead-man switch |
 | `amend_position` | `trade` | sets or removes a position's stop loss and take profit |
 | `close_position_by` | `trade` | closes a position against an opposite one (hedging accounts), once per `client_order_id` |
 | `rearm_kill_switch` | `all` | returns the kill switch to normal |
@@ -199,8 +199,8 @@ the one before:
 | Value | Tools |
 | --- | --- |
 | `read` (default) | every GET operation and `check_order`: market data, the account, the journal, the history. Nothing reaches the market. |
-| `trade` | adds `submit_order`, `amend_order`, `cancel_order`, `replace_order`, `amend_position`, `close_position_by`, `activate_kill_switch` and `heartbeat` |
-| `all` | adds the operator's tools, `rearm_kill_switch`, `release_heartbeat`, `reconcile_order` and `activate_account` |
+| `trade` | adds `submit_order`, `amend_order`, `cancel_order`, `replace_order`, `amend_position`, `close_position_by` and `activate_kill_switch` |
+| `all` | adds the operator's tools, `rearm_kill_switch`, `heartbeat`, `release_heartbeat`, `reconcile_order` and `activate_account` |
 
 A tool outside the set is not listed, and a call to it is answered as an
 unknown tool without reaching the bridge. The server instructions tell the
@@ -299,13 +299,15 @@ The default tool set is `read`: an agent can look but not trade. To let it
 trade, start its adapter with `MT5_BRIDGE_MCP_TOOLS=trade`; the order tools
 then send real orders, held back only by the bridge's limits and its kill
 switch.
-`trade` keeps rearming the kill switch, releasing the dead-man lease and
+`trade` keeps rearming the kill switch, the dead-man lease and
 reconciling an order out of the agent's reach; the operator does those ([runbook.md](runbook.md)).
 
 Start on a demo account. An agent cannot keep a heartbeat going between its
-turns, so do not rely on the dead-man switch to protect orders an agent
-leaves open: once an agent calls `heartbeat`, its open orders are canceled
-when the calls stop.
+turns, so `heartbeat` is an operator's tool: an agent with `trade` cannot arm
+a lease that would cancel its own orders between turns, and the dead-man
+switch does not protect the orders it leaves open. A bridge started with
+`MT5_BRIDGE_REQUIRE_LEASE=true` refuses every order that adds exposure
+without a live lease, so an agent with `trade` can then only reduce.
 
 ## When something fails
 
