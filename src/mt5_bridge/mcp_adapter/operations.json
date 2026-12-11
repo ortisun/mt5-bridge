@@ -4243,6 +4243,104 @@
       "body_params": []
     },
     {
+      "name": "get_limits",
+      "title": "Get limits",
+      "operation_id": "getLimits",
+      "method": "GET",
+      "path": "/v1/limits",
+      "access": "read",
+      "description": "The limits every new order is checked against. The limits loaded at boot from the environment; they change only with a restart. A null symbol_allowlist permits every symbol the terminal exposes; a null position_limits caps no root. A live bridge refuses to start unless every limit is set and every allowlisted symbol belongs to a capped root. A loss at max_daily_loss latches the kill switch.",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "environment",
+          "symbol_allowlist",
+          "max_volume_per_order",
+          "max_orders_per_minute",
+          "max_open_notional",
+          "max_daily_loss",
+          "position_limits"
+        ],
+        "properties": {
+          "environment": {
+            "type": "string",
+            "enum": [
+              "demo",
+              "paper",
+              "live"
+            ]
+          },
+          "symbol_allowlist": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "max_volume_per_order": {
+            "$ref": "#/$defs/Decimal"
+          },
+          "max_orders_per_minute": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "max_open_notional": {
+            "$ref": "#/$defs/Decimal"
+          },
+          "max_daily_loss": {
+            "$ref": "#/$defs/Decimal"
+          },
+          "position_limits": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "description": "The most contracts of each futures root an account may hold or be working on one side, across every expiry of the root.",
+            "items": {
+              "$ref": "#/$defs/RootPositionLimit"
+            }
+          }
+        },
+        "$defs": {
+          "Decimal": {
+            "type": "string",
+            "description": "A base-10 decimal amount, always transmitted as a string (never a bare JSON number) so a client's JSON parser cannot round a price or quantity through float.",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+          },
+          "RootPositionLimit": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "root",
+              "max_position"
+            ],
+            "properties": {
+              "root": {
+                "type": "string"
+              },
+              "max_position": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        }
+      },
+      "wraps_result": false,
+      "path_params": [],
+      "query_params": [],
+      "body_params": []
+    },
+    {
       "name": "heartbeat",
       "title": "Heartbeat",
       "operation_id": "heartbeat",

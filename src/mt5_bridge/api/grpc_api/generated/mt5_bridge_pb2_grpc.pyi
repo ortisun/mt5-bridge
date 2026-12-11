@@ -248,6 +248,8 @@ class TradingStub:
     """Ends a live lease, so the client's silence afterwards cancels nothing.
     An expired lease is kept (EXPIRED): the bridge still acts on it.
     """
+    GetLimits: _grpc.UnaryUnaryMultiCallable[_mt5_bridge_pb2.GetLimitsRequest, _mt5_bridge_pb2.Limits]
+    """The limits loaded at boot; they change only with a restart."""
     CheckOrder: _grpc.UnaryUnaryMultiCallable[_mt5_bridge_pb2.OrderRequest, _mt5_bridge_pb2.OrderCheck]
     SubmitOrder: _grpc.UnaryUnaryMultiCallable[_mt5_bridge_pb2.OrderRequest, _mt5_bridge_pb2.SubmitOrderResponse]
     """Idempotent on client_order_id: a repeat with the same payload returns the
@@ -293,6 +295,8 @@ class TradingAsyncStub(TradingStub):
     """Ends a live lease, so the client's silence afterwards cancels nothing.
     An expired lease is kept (EXPIRED): the bridge still acts on it.
     """
+    GetLimits: _aio.UnaryUnaryMultiCallable[_mt5_bridge_pb2.GetLimitsRequest, _mt5_bridge_pb2.Limits]  # type: ignore[assignment]
+    """The limits loaded at boot; they change only with a restart."""
     CheckOrder: _aio.UnaryUnaryMultiCallable[_mt5_bridge_pb2.OrderRequest, _mt5_bridge_pb2.OrderCheck]  # type: ignore[assignment]
     SubmitOrder: _aio.UnaryUnaryMultiCallable[_mt5_bridge_pb2.OrderRequest, _mt5_bridge_pb2.SubmitOrderResponse]  # type: ignore[assignment]
     """Idempotent on client_order_id: a repeat with the same payload returns the
@@ -395,6 +399,14 @@ class TradingServicer(metaclass=_abc_1.ABCMeta):
         """Ends a live lease, so the client's silence afterwards cancels nothing.
         An expired lease is kept (EXPIRED): the bridge still acts on it.
         """
+
+    @_abc_1.abstractmethod
+    def GetLimits(
+        self,
+        request: _mt5_bridge_pb2.GetLimitsRequest,
+        context: _ServicerContext,
+    ) -> _typing.Union[_mt5_bridge_pb2.Limits, _abc.Awaitable[_mt5_bridge_pb2.Limits]]:
+        """The limits loaded at boot; they change only with a restart."""
 
     @_abc_1.abstractmethod
     def CheckOrder(

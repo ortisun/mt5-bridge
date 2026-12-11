@@ -751,6 +751,24 @@ paths:
               schema: { $ref: "#/components/schemas/KillSwitchStatus" }
         "500": { $ref: "#/components/responses/InternalError" }
         "503": { $ref: "#/components/responses/ServiceUnavailable" }
+  /v1/limits:
+    get:
+      operationId: getLimits
+      summary: The limits every new order is checked against.
+      description: >
+        The limits loaded at boot from the environment; they change only with
+        a restart. A null symbol_allowlist permits every symbol the terminal
+        exposes; a null position_limits caps no root. A live bridge refuses to
+        start unless every limit is set and every allowlisted symbol belongs
+        to a capped root. A loss at max_daily_loss latches the kill switch.
+      responses:
+        "200":
+          description: The loaded limits.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Limits" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
   /v1/heartbeat:
     post:
       operationId: heartbeat
@@ -1509,6 +1527,41 @@ components:
                 FLATTEN: true when the terminal reports no open position
                 afterwards, false when one is still open, null when it could
                 not tell, and for the other actions.
+    Limits:
+      type: object
+      additionalProperties: false
+      required:
+        - environment
+        - symbol_allowlist
+        - max_volume_per_order
+        - max_orders_per_minute
+        - max_open_notional
+        - max_daily_loss
+        - position_limits
+      properties:
+        environment:
+          type: string
+          enum: [demo, paper, live]
+        symbol_allowlist:
+          type: ["array", "null"]
+          items: { type: string }
+        max_volume_per_order: { $ref: "#/components/schemas/Decimal" }
+        max_orders_per_minute: { type: integer, minimum: 1 }
+        max_open_notional: { $ref: "#/components/schemas/Decimal" }
+        max_daily_loss: { $ref: "#/components/schemas/Decimal" }
+        position_limits:
+          type: ["array", "null"]
+          description: >
+            The most contracts of each futures root an account may hold or be
+            working on one side, across every expiry of the root.
+          items: { $ref: "#/components/schemas/RootPositionLimit" }
+    RootPositionLimit:
+      type: object
+      additionalProperties: false
+      required: [root, max_position]
+      properties:
+        root: { type: string }
+        max_position: { type: integer, minimum: 1 }
     HeartbeatRelease:
       type: object
       required: [lease]

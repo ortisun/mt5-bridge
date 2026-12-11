@@ -16,7 +16,7 @@ import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import time, timedelta
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
 from mt5_bridge.accounts import (
     AccountCatalogue,
@@ -284,6 +284,34 @@ def grpc_serve_options(env: Mapping[str, str], http: ServeOptions) -> GrpcServeO
     )
 
 
+LIMIT_ENV_VARS = (
+    "MT5_BRIDGE_SYMBOL_ALLOWLIST",
+    "MT5_BRIDGE_MAX_VOLUME_PER_ORDER",
+    "MT5_BRIDGE_MAX_ORDERS_PER_MINUTE",
+    "MT5_BRIDGE_MAX_OPEN_NOTIONAL",
+    "MT5_BRIDGE_MAX_DAILY_LOSS",
+    POSITION_LIMITS_ENV_VAR,
+)
+"""The limits a ``live`` bridge refuses to start without (plan §107)."""
+
+
+@dataclass(frozen=True, slots=True)
+class LoadedLimits:
+    config: LimitsConfig
+    position_limits: PositionLimits | None
+
+
+def _above_zero(env: Mapping[str, str], name: str, default: str) -> Decimal:
+    raw = env.get(name, "").strip() or default
+    try:
+        value = Decimal(raw)
+    except InvalidOperation as error:
+        raise ValueError(f"{name} must be a number above zero, not {raw!r}") from error
+    if not value.is_finite() or value <= 0:
+        raise ValueError(f"{name} must be a number above zero, not {raw!r}")
+    return value
+
+
 def _load_limits_config(env: Mapping[str, str]) -> LimitsConfig:
     allowlist_raw = env.get("MT5_BRIDGE_SYMBOL_ALLOWLIST")
     allowlist = (
@@ -291,12 +319,17 @@ def _load_limits_config(env: Mapping[str, str]) -> LimitsConfig:
         if allowlist_raw
         else None
     )
+    orders_per_minute = _above_zero(env, "MT5_BRIDGE_MAX_ORDERS_PER_MINUTE", "20")
+    if orders_per_minute != orders_per_minute.to_integral_value():
+        raise ValueError(
+            f"MT5_BRIDGE_MAX_ORDERS_PER_MINUTE must be a whole number, not {orders_per_minute}"
+        )
     return LimitsConfig(
         symbol_allowlist=allowlist,
-        max_volume_per_order=Decimal(env.get("MT5_BRIDGE_MAX_VOLUME_PER_ORDER", "10")),
-        max_orders_per_minute=int(env.get("MT5_BRIDGE_MAX_ORDERS_PER_MINUTE", "20")),
-        max_open_notional=Decimal(env.get("MT5_BRIDGE_MAX_OPEN_NOTIONAL", "1000000")),
-        max_daily_loss=Decimal(env.get("MT5_BRIDGE_MAX_DAILY_LOSS", "50000")),
+        max_volume_per_order=_above_zero(env, "MT5_BRIDGE_MAX_VOLUME_PER_ORDER", "10"),
+        max_orders_per_minute=int(orders_per_minute),
+        max_open_notional=_above_zero(env, "MT5_BRIDGE_MAX_OPEN_NOTIONAL", "1000000"),
+        max_daily_loss=_above_zero(env, "MT5_BRIDGE_MAX_DAILY_LOSS", "50000"),
     )
 
 
@@ -304,6 +337,33 @@ def _load_position_limits(env: Mapping[str, str]) -> PositionLimits | None:
     """``MT5_BRIDGE_POSITION_LIMITS``; unset leaves positions unlimited."""
     raw = env.get(POSITION_LIMITS_ENV_VAR, "").strip()
     return parse_position_limits(raw) if raw else None
+
+
+def load_limits(env: Mapping[str, str], *, environment: str) -> LoadedLimits:
+    """The limits, refused at boot when malformed. A ``live`` bridge also
+    refuses a limit left to its default, sized for a demo account, and an
+    allowlisted symbol whose root has no position limit: every symbol it may
+    trade is capped (plan §107, fail closed)."""
+    if environment == "live":
+        missing = [name for name in LIMIT_ENV_VARS if not env.get(name, "").strip()]
+        if missing:
+            raise RuntimeError(
+                "the live environment needs every limit set explicitly; missing: "
+                + ", ".join(missing)
+            )
+    loaded = LoadedLimits(
+        config=_load_limits_config(env), position_limits=_load_position_limits(env)
+    )
+    if environment == "live":
+        allowlist = loaded.config.symbol_allowlist or frozenset()
+        roots = loaded.position_limits
+        uncapped = sorted(s for s in allowlist if roots is None or roots.root_of(s) is None)
+        if uncapped:
+            raise RuntimeError(
+                "the live environment caps every allowlisted symbol; no root of "
+                f"{POSITION_LIMITS_ENV_VAR} covers {', '.join(uncapped)}"
+            )
+    return loaded
 
 
 @dataclass(frozen=True, slots=True)
@@ -403,7 +463,8 @@ def boot(
     """
     settings = BridgeSettings.from_env(env)
     # Before anything starts: a malformed limit stops the boot, never a later order.
-    position_limits = _load_position_limits(env)
+    limits = load_limits(env, environment=settings.environment)
+    position_limits = limits.position_limits
     trading_day_policy = TradingDayPolicy(settings.trading_day_time_zone)
     reader = secrets if secrets is not None else EnvironmentSecretReader(env)
     clock: Clock = SystemClock()
@@ -532,7 +593,7 @@ def boot(
         equity_tracker.record(baseline.baseline_equity, now=boot_time)
     equity_tracker.record(account.equity, now=boot_time)  # current reading either way
     equity_tracker.trading_day = trading_day_policy.trading_day(boot_time)
-    limits_config = _load_limits_config(env)
+    limits_config = limits.config
 
     terminal_watchdog_state = TerminalWatchdogState(connected=True)
     terminal_reconnect = (

@@ -207,6 +207,34 @@ class TradingService(Service, pb_grpc.TradingServicer):
         return pb.HeartbeatRelease(lease=convert.LEASE_RELEASE.to_pb(outcome))
 
     @rpc
+    async def GetLimits(self, request: pb.GetLimitsRequest, context: Context) -> pb.Limits:
+        """The limits loaded at boot (plan §107)."""
+        state = self.state
+        config = state.order_service.limits_config
+        roots = state.order_service.position_limits
+        allowlist = config.symbol_allowlist
+        return pb.Limits(
+            environment=state.settings.environment,
+            symbol_allowlist=(
+                None if allowlist is None else pb.SymbolAllowlist(symbols=sorted(allowlist))
+            ),
+            max_volume_per_order=str(config.max_volume_per_order),
+            max_orders_per_minute=config.max_orders_per_minute,
+            max_open_notional=str(config.max_open_notional),
+            max_daily_loss=str(config.max_daily_loss),
+            position_limits=(
+                None
+                if roots is None
+                else pb.RootPositionLimits(
+                    roots=[
+                        pb.RootPositionLimit(root=root, max_position=int(limit.max_position))
+                        for root, limit in sorted(roots.roots.items())
+                    ]
+                )
+            ),
+        )
+
+    @rpc
     async def CheckOrder(self, request: pb.OrderRequest, context: Context) -> pb.OrderCheck:
         state = self.state
         symbol = request.symbol

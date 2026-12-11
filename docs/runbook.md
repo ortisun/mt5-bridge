@@ -37,6 +37,32 @@ net stop w32time; net start w32time; w32tm /resync /force
 After a pause, run `w32tm /resync /force` and wait for
 `clock_drift_within_threshold` to be true.
 
+## Limits and the live environment
+
+The limits come from the environment at boot and change only with a restart.
+`GET /v1/limits` (gRPC `GetLimits`, MCP `get_limits`) returns them as loaded:
+the allowlist, the volume per order, the order rate, the open notional, the
+daily loss and the position limit per root. A null allowlist permits every
+symbol the terminal exposes; null position limits cap no root.
+
+| Variable | Default (demo and paper only) |
+| --- | --- |
+| `MT5_BRIDGE_SYMBOL_ALLOWLIST` | unset: every symbol |
+| `MT5_BRIDGE_MAX_VOLUME_PER_ORDER` | 10 |
+| `MT5_BRIDGE_MAX_ORDERS_PER_MINUTE` | 20 |
+| `MT5_BRIDGE_MAX_OPEN_NOTIONAL` | 1000000 |
+| `MT5_BRIDGE_MAX_DAILY_LOSS` | 50000 |
+| `MT5_BRIDGE_POSITION_LIMITS` | unset: no root capped |
+
+Every number must be above zero, and the order rate a whole number, in any
+environment; anything else stops the boot. With `MT5_BRIDGE_ENVIRONMENT=live`
+the defaults do not apply: the bridge refuses to start unless all six are
+set, and unless every allowlisted symbol belongs to a root of
+`MT5_BRIDGE_POSITION_LIMITS`. The defaults were sized for a demo account and
+would guard a real one by accident. These checks run before the bridge
+reaches the terminal; the error names each missing variable or uncapped
+symbol.
+
 ## Daily-loss baseline and unpriced MARKET orders (audit F1/F2)
 
 `LimitsGuard`'s daily-loss baseline is now a persisted, account-bound,
