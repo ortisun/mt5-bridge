@@ -169,6 +169,11 @@ class TestLiveLimits:
         with pytest.raises(RuntimeError, match="covers DI1F28$"):
             boot(env(tmp_path, **overrides), NO_SECRETS)
 
+    def test_a_hedging_account_refuses_to_boot(self, tmp_path: Path) -> None:
+        overrides = {**LIVE_LIMITS, "MT5_BRIDGE_POSITION_ACCOUNTING": "HEDGING"}
+        with pytest.raises(RuntimeError, match="only on a NETTING account"):
+            boot(env(tmp_path, **overrides), NO_SECRETS)
+
     def test_demo_keeps_its_defaults(self, tmp_path: Path) -> None:
         loaded = load_limits(env(tmp_path), environment="demo")
 
