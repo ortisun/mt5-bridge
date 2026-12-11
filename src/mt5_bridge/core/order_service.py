@@ -99,6 +99,15 @@ class OrderNotAmendable(ValueError):
     """Only an ACKNOWLEDGED entry with a ticket can be amended."""
 
 
+class AmendRefused(Exception):
+    """A pre-trade control refused an amend (plan §107); the order is
+    unchanged and nothing reached the terminal."""
+
+    def __init__(self, client_order_id: str, reason: str) -> None:
+        super().__init__(f"amend of {client_order_id!r} refused: {reason}")
+        self.reason = reason
+
+
 class PositionNotFound(Exception):
     def __init__(self, ticket: int) -> None:
         super().__init__(f"no open position with ticket {ticket}")
@@ -122,6 +131,30 @@ class TradeRequestRejected(Exception):
     def __init__(self, retcode: int, comment: str) -> None:
         super().__init__(f"the trade server refused the request: {comment} (retcode {retcode})")
         self.mt5_retcode = retcode
+
+
+@dataclass(frozen=True, slots=True)
+class _MovedExposure:
+    """An amended order's prices, once LimitsGuard approved them."""
+
+    price: Decimal
+    stop_limit_price: Decimal | None
+    recorded_bound: Decimal | None
+    """The bound a STOP_LIMIT order records (the higher of its two prices);
+    ``None`` for an order whose own price is its exposure."""
+    notional_price: Decimal
+    """The price its exposure is counted at."""
+
+
+_AMEND_PENDING = frozenset({Mt5RetCode.PLACED, Mt5RetCode.DONE_PARTIAL})
+"""Answers to a modify that accept it without saying it is applied yet."""
+
+
+def _exposure_bound(entry: JournalEntry) -> Decimal:
+    """The price the journal counts the order's exposure at now."""
+    if entry.notional_price is not None:
+        return entry.notional_price
+    return entry.price if entry.price is not None else Decimal(0)
 
 
 class _NotSent(Exception):
@@ -287,6 +320,7 @@ class OrderService:
         # Set by core.account_switch while the terminal changes account: no
         # new order may reach a terminal whose account is in flux.
         self._account_switching = False
+        self._amending: set[str] = set()
 
     def begin_account_switch(self) -> None:
         self._account_switching = True
@@ -1179,6 +1213,33 @@ class OrderService:
         expiration: int | None = None,
         stop_limit_price: Decimal | None = None,
     ) -> JournalEntry:
+        # One amend of an order at a time: each one restores the prices it
+        # read if the terminal refuses, which must not undo another's.
+        if client_order_id in self._amending:
+            raise OrderNotAmendable(f"an amend of {client_order_id!r} is already in progress")
+        self._amending.add(client_order_id)
+        try:
+            return await self._amend_order(
+                client_order_id,
+                price=price,
+                stop_loss=stop_loss,
+                take_profit=take_profit,
+                expiration=expiration,
+                stop_limit_price=stop_limit_price,
+            )
+        finally:
+            self._amending.discard(client_order_id)
+
+    async def _amend_order(
+        self,
+        client_order_id: str,
+        *,
+        price: Decimal | None,
+        stop_loss: Decimal | None,
+        take_profit: Decimal | None,
+        expiration: int | None,
+        stop_limit_price: Decimal | None,
+    ) -> JournalEntry:
         faults = amend_shape_faults(stop_limit_price=stop_limit_price)
         if faults:
             raise InvalidOrderShape(faults)
@@ -1193,53 +1254,213 @@ class OrderService:
             raise OrderNotAmendable(
                 f"{client_order_id!r} is not in an amendable state ({entry.state})"
             )
+        ticket = entry.ticket
+
+        # The controls of a new order (plan §107): an amend that moves the
+        # price is a new order at another price, and nothing changes a
+        # working order while the kill switch is engaged; cancel stays open.
+        self._refuse_amend_unless_clear(entry)
+        moved = (
+            await self._moved_exposure(entry, price=price, stop_limit_price=stop_limit_price)
+            if price is not None or stop_limit_price is not None
+            else None
+        )
+        if moved is not None:
+            # Counted at the higher of the old and the new bound until the
+            # terminal answers: a lost answer leaves the order UNKNOWN, and
+            # then it is counted twice rather than missed (plan rule 43).
+            with self._db.transaction() as conn:
+                self._journal.set_notional_price(
+                    conn,
+                    client_order_id=client_order_id,
+                    notional_price=max(moved.notional_price, _exposure_bound(entry)),
+                    now=self._clock.now_utc(),
+                )
+
+        def modify(client: Mt5Client) -> OrderSendResult:
+            """The last checks and the modify, in one worker command."""
+            if self._account_switching:
+                raise _NotSent("account switch in progress")
+            if self._kill_switch.blocks_new_orders():
+                raise _NotSent("kill switch engaged")
+            return client.modify_order(
+                ModifyOrderRequest(
+                    ticket=ticket,
+                    price=price,
+                    stop_loss=stop_loss,
+                    take_profit=take_profit,
+                    expiration=expiration,
+                    stop_limit_price=stop_limit_price,
+                )
+            )
 
         try:
-            result = await self._run(
-                CommandPriority.ORDER,
-                lambda c: c.modify_order(
-                    ModifyOrderRequest(
-                        ticket=entry.ticket,  # type: ignore[arg-type]
-                        price=price,
-                        stop_loss=stop_loss,
-                        take_profit=take_profit,
-                        expiration=expiration,
-                        stop_limit_price=stop_limit_price,
-                    )
-                ),
-            )
+            result = await self._run(CommandPriority.ORDER, modify)
+        except _NotSent as refusal:
+            self._restore_amended_prices(entry)
+            raise AmendRefused(client_order_id, refusal.reason) from refusal
         except UnrecognizedRetcode as error:
-            return self._finalize(
+            return self._finalize_amend(
                 client_order_id,
                 state=BridgeOrderState.UNKNOWN,
-                ticket=entry.ticket,
+                ticket=ticket,
                 mt5_retcode=error.raw,
                 mt5_last_error=None,
                 reason=str(error),
             )
         except Mt5ConnectionLost:
-            return self._finalize(
+            return self._finalize_amend(
                 client_order_id,
                 state=BridgeOrderState.UNKNOWN,
-                ticket=entry.ticket,
+                ticket=ticket,
                 mt5_retcode=None,
                 mt5_last_error="lost response calling modify_order",
                 reason="lost response calling modify_order",
             )
         except _WORKER_UNAVAILABLE as error:
+            self._restore_amended_prices(entry)
             raise WorkerUnavailable(error) from error
 
-        new_state = (
-            entry.state if result.retcode is Mt5RetCode.DONE else BridgeOrderState.ACKNOWLEDGED
-        )
-        return self._finalize(
+        if moved is not None:
+            if result.retcode in _AMEND_PENDING:
+                # Accepted, and the exchange may apply it later: the order
+                # stays counted at the higher of the two prices.
+                pass
+            elif result.retcode is Mt5RetCode.DONE:
+                with self._db.transaction() as conn:
+                    self._journal.set_prices(
+                        conn,
+                        client_order_id=client_order_id,
+                        price=moved.price,
+                        stop_limit_price=moved.stop_limit_price,
+                        notional_price=moved.recorded_bound,
+                        now=self._clock.now_utc(),
+                    )
+            else:
+                self._restore_amended_prices(entry)
+
+        return self._finalize_amend(
             client_order_id,
-            state=new_state,
-            ticket=entry.ticket,
+            state=BridgeOrderState.ACKNOWLEDGED,
+            ticket=ticket,
             mt5_retcode=int(result.retcode),
             mt5_last_error=None,
             reason=result.comment,
         )
+
+    def _finalize_amend(
+        self,
+        client_order_id: str,
+        *,
+        state: BridgeOrderState,
+        ticket: int,
+        mt5_retcode: int | None,
+        mt5_last_error: str | None,
+        reason: str | None,
+    ) -> JournalEntry:
+        """The amend's outcome, unless the order left ACKNOWLEDGED while the
+        modify was in flight (a fill or a cancel the poller recorded): an
+        amend never reopens a finished order."""
+        current = self._journal.get_no_transaction(client_order_id)
+        if current is not None and current.state is not BridgeOrderState.ACKNOWLEDGED:
+            return current
+        return self._finalize(
+            client_order_id,
+            state=state,
+            ticket=ticket,
+            mt5_retcode=mt5_retcode,
+            mt5_last_error=mt5_last_error,
+            reason=reason,
+        )
+
+    def _refuse_amend_unless_clear(self, entry: JournalEntry) -> None:
+        """The gates of ``send`` that do not depend on the price."""
+        if self._account_switching:
+            raise AmendRefused(entry.client_order_id, "account switch in progress")
+        if self._kill_switch.blocks_new_orders():
+            raise AmendRefused(entry.client_order_id, "kill switch engaged")
+        if not self._terminal_watchdog_state.connected:
+            raise Mt5ConnectionLost("terminal disconnected")
+        if not self._drift_within_threshold():
+            raise ClockDriftExceeded(
+                self._clock_drift_state.drift_seconds, self._clock_drift_threshold_seconds
+            )
+        if self._journal.has_unknown_for_symbol_no_transaction(entry.symbol):
+            raise AmendRefused(
+                entry.client_order_id,
+                f"{entry.symbol} has an unresolved UNKNOWN order; blocked until reconciled",
+            )
+
+    async def _moved_exposure(
+        self,
+        entry: JournalEntry,
+        *,
+        price: Decimal | None,
+        stop_limit_price: Decimal | None,
+    ) -> _MovedExposure:
+        """The order at its new price, checked by LimitsGuard as a new order
+        of the same volume; its old exposure is left out of the state."""
+        new_price = price if price is not None else entry.price
+        new_stop_limit = (
+            stop_limit_price if stop_limit_price is not None else entry.stop_limit_price
+        )
+        if new_price is None:
+            raise AmendRefused(entry.client_order_id, "the order has no price to move")
+        recorded_bound = (
+            max(new_price, new_stop_limit)
+            if entry.order_type is OrderType.STOP_LIMIT and new_stop_limit is not None
+            else None
+        )
+        bound = recorded_bound if recorded_bound is not None else new_price
+        point_value = entry.point_value
+        if point_value is None:
+            try:
+                symbol_info = await self._run(
+                    CommandPriority.ORDER, lambda c: c.symbol_info(entry.symbol)
+                )
+            except _WORKER_UNAVAILABLE as error:
+                raise WorkerUnavailable(error) from error
+            point_value = None if symbol_info is None else symbol_info.point_value
+            if point_value is not None:
+                with self._db.transaction() as conn:
+                    self._journal.set_point_value(
+                        conn,
+                        client_order_id=entry.client_order_id,
+                        point_value=point_value,
+                        now=self._clock.now_utc(),
+                    )
+        if point_value is None:
+            raise AmendRefused(
+                entry.client_order_id,
+                f"the value of a point of {entry.symbol} is not known yet",
+            )
+        decision = self._limits_guard.check(
+            symbol=entry.symbol,
+            volume=entry.volume,
+            estimated_notional=entry.volume * bound * point_value,
+            state=self._limits_state_provider(entry.client_order_id),
+            reduce_only=False,
+        )
+        if not decision.approved:
+            raise AmendRefused(entry.client_order_id, "; ".join(decision.reasons))
+        return _MovedExposure(
+            price=new_price,
+            stop_limit_price=new_stop_limit,
+            recorded_bound=recorded_bound,
+            notional_price=bound,
+        )
+
+    def _restore_amended_prices(self, entry: JournalEntry) -> None:
+        """The order kept its old prices: so does its row."""
+        with self._db.transaction() as conn:
+            self._journal.set_prices(
+                conn,
+                client_order_id=entry.client_order_id,
+                price=entry.price,
+                stop_limit_price=entry.stop_limit_price,
+                notional_price=entry.notional_price,
+                now=self._clock.now_utc(),
+            )
 
     @traced(
         "mt5_bridge.order.replace",
