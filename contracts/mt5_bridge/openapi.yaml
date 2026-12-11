@@ -456,6 +456,16 @@ paths:
     patch:
       operationId: amendOrder
       summary: Amend supported price/protections/expiry; does not change volume/type.
+      description: >
+        An amend passes the controls of a new order. It is refused (409
+        amend-refused) while the kill switch is engaged or an account switch
+        runs, and while the symbol has an UNKNOWN order; a drifting clock is
+        503 clock-drift-exceeded and a disconnected terminal 503
+        terminal-unavailable. An amend that moves price or stop_limit_price
+        is checked by the limits as a new order of the same volume at the
+        new price, without the order's old exposure; once the terminal
+        accepts it, the order's exposure is counted at the new price. To
+        leave a working order under the kill switch, cancel it.
       parameters:
         - { $ref: "#/components/parameters/ClientOrderId" }
       requestBody:
@@ -471,7 +481,10 @@ paths:
               schema: { $ref: "#/components/schemas/Order" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
-          description: The order is not in an amendable state.
+          description: >
+            The order is not in an amendable state or another amend of it is
+            in flight (order-state-conflict), or a pre-trade control refused
+            the amend (amend-refused).
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }

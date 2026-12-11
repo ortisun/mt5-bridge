@@ -31,6 +31,7 @@ from mt5_bridge.core.account_switch import (
     AccountSwitchRefused,
 )
 from mt5_bridge.core.order_service import (
+    AmendRefused,
     ClockDriftExceeded,
     CloseByUnsupported,
     IdempotencyConflict,
@@ -121,6 +122,13 @@ ORDER_STATE_CONFLICT = ProblemType(
     "OrderStateConflict",
     "FAILED_PRECONDITION",
 )
+AMEND_REFUSED = ProblemType(
+    "amend-refused",
+    "A pre-trade control refused the amend",
+    409,
+    "AmendRefused",
+    "FAILED_PRECONDITION",
+)
 POSITION_STATE_CONFLICT = ProblemType(
     "position-state-conflict",
     "Positions do not allow this",
@@ -184,6 +192,7 @@ CATALOGUE: tuple[ProblemType, ...] = (
     ACCOUNT_NOT_FOUND,
     IDEMPOTENCY_CONFLICT,
     ORDER_STATE_CONFLICT,
+    AMEND_REFUSED,
     POSITION_STATE_CONFLICT,
     TRADE_REQUEST_REJECTED,
     ACCOUNTS_UNAVAILABLE,
@@ -207,6 +216,7 @@ _EXCEPTION_PROBLEMS: tuple[tuple[type[Exception], ProblemType], ...] = (
     (OrderNotFound, ORDER_NOT_FOUND),
     (NotReconcilable, ORDER_STATE_CONFLICT),
     (OrderNotAmendable, ORDER_STATE_CONFLICT),
+    (AmendRefused, AMEND_REFUSED),
     (PositionNotFound, POSITION_NOT_FOUND),
     (PositionsNotOpposite, POSITION_STATE_CONFLICT),
     (CloseByUnsupported, UNSUPPORTED_VENUE_CAPABILITY),

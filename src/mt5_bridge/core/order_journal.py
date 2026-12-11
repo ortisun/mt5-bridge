@@ -222,6 +222,33 @@ class OrderJournal:
             (str(notional_price), now.isoformat(), client_order_id),
         )
 
+    def set_prices(
+        self,
+        conn: sqlite3.Connection,
+        *,
+        client_order_id: str,
+        price: Decimal | None,
+        stop_limit_price: Decimal | None,
+        notional_price: Decimal | None,
+        now: datetime,
+    ) -> None:
+        """An amend moved the order's prices: its exposure is counted at
+        the new ones."""
+        conn.execute(
+            """
+            UPDATE order_journal
+            SET price = ?, stop_limit_price = ?, notional_price = ?, updated_at = ?
+            WHERE client_order_id = ?
+            """,
+            (
+                None if price is None else str(price),
+                None if stop_limit_price is None else str(stop_limit_price),
+                None if notional_price is None else str(notional_price),
+                now.isoformat(),
+                client_order_id,
+            ),
+        )
+
     def set_point_value(
         self,
         conn: sqlite3.Connection,

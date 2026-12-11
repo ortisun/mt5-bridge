@@ -11,7 +11,7 @@ from mt5_bridge.api.grpc_api.generated import mt5_bridge_pb2 as pb
 from mt5_bridge.api.grpc_api.generated import mt5_bridge_pb2_grpc as pb_grpc
 from mt5_bridge.api.grpc_api.telemetry import Context
 from mt5_bridge.core import ocsf
-from mt5_bridge.core.kill_switch import KillSwitchState
+from mt5_bridge.core.kill_switch import KillSwitchAction, KillSwitchState
 from mt5_bridge.mt5.fake_client import FakeMt5Client
 from mt5_bridge.mt5.models import BookLevel, BookSide
 
@@ -97,6 +97,30 @@ class TestProblems:
 
         assert failed.value.code() is grpc.StatusCode.FAILED_PRECONDITION
         assert problem_of(failed.value).code == "OrderStateConflict"
+
+    async def test_an_amend_under_the_kill_switch_is_refused(self) -> None:
+        state, _fake = build_test_app_state()
+        async with serve_grpc(state) as channel:
+            stub = pb_grpc.TradingStub(channel)
+            await stub.SubmitOrder(
+                pb.OrderRequest(
+                    client_order_id="lim-1",
+                    symbol=WINZ25,
+                    side=pb.ORDER_SIDE_BUY,
+                    type=pb.ORDER_TYPE_LIMIT,
+                    price="100",
+                    volume="1",
+                    time_in_force=pb.TIME_IN_FORCE_DAY,
+                )
+            )
+            state.kill_switch.activate(
+                KillSwitchAction.HALT_NEW_ORDERS, reason="test", now=state.clock.now_utc()
+            )
+            with pytest.raises(grpc.aio.AioRpcError) as failed:
+                await stub.AmendOrder(pb.AmendOrderRequest(client_order_id="lim-1", price="95"))
+
+        assert failed.value.code() is grpc.StatusCode.FAILED_PRECONDITION
+        assert problem_of(failed.value).code == "AmendRefused"
 
     async def test_an_unhandled_exception_is_internal_and_quotes_nothing(
         self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture

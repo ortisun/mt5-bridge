@@ -63,6 +63,30 @@ would guard a real one by accident. These checks run before the bridge
 reaches the terminal; the error names each missing variable or uncapped
 symbol.
 
+## Amending a working order
+
+`PATCH /v1/orders/{client_order_id}` passes the controls of a new order.
+The kill switch in any state but `NORMAL`, an account switch in progress and
+an `UNKNOWN` order of the same symbol refuse it with `409 amend-refused`; a
+clock drift over its threshold is `503 clock-drift-exceeded` and a dropped
+terminal `503 terminal-unavailable`. Nothing reaches the terminal then, and
+the order is unchanged.
+
+An amend that moves `price` or `stop_limit_price` is also checked by the
+limits as a new order of the same volume at the new price; the order's old
+exposure is left out, so moving an order does not count it twice. A
+`STOP_LIMIT` order counts at the higher of its two prices. Once the terminal
+accepts the amend, the journal counts the order at the new price. While the
+answer is awaited it counts the higher of the old and new prices, and keeps
+that figure if the answer is lost (the order turns `UNKNOWN`) or is
+`PLACED` (accepted, not yet applied); a refusal from the terminal puts the
+old prices back. One amend of an order runs at a time: a second one sent
+before the first is answered is `409 order-state-conflict`. An order that
+fills or is canceled while its amend is in flight keeps that state. Not yet
+checked on the Rico demo terminal: which answer a B3 amend gets, `DONE` or
+`PLACED`. An amend of only the stop loss,
+the take profit or the expiry changes no exposure and skips the limits.
+
 ## Daily-loss baseline and unpriced MARKET orders (audit F1/F2)
 
 `LimitsGuard`'s daily-loss baseline is now a persisted, account-bound,
@@ -406,6 +430,9 @@ closes (`position_ticket`, for at most the volume no other open order
 already closes) and a close-by. A client whose switch latched can therefore
 leave its position without a rearm; a resting close, an order without a
 ticket and any order that opens exposure stay refused.
+No working order can be amended while the switch is engaged, not even its
+stop loss or take profit (`409 amend-refused`); cancel it instead, which
+every state allows.
 Before rearming: confirm what triggered it (dead-man switch expiry, the
 daily-loss latch, a manual `HALT`/`CANCEL_ALL`/`FLATTEN`, or an automatic
 rule upstream),
