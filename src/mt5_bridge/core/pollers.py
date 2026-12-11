@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from mt5_bridge.clock import Clock
 from mt5_bridge.core.database import BridgeDatabase
 from mt5_bridge.core.execution_events import finalize_and_publish
-from mt5_bridge.core.oms_state import map_terminal_state
+from mt5_bridge.core.oms_state import finished, map_terminal_state
 from mt5_bridge.core.order_journal import OrderJournal
 from mt5_bridge.core.sequence_log import SequenceLog
 from mt5_bridge.mt5.client import Mt5Client
@@ -196,7 +196,7 @@ class ExecutionPoller:
             return ()
 
         window_start = max(0, self.cursor() - self.overlap_seconds)
-        history = client.history_orders(window_start, now_epoch)
+        history = [finished(order) for order in client.history_orders(window_start, now_epoch)]
 
         affected: list[str] = []
         for order in history:

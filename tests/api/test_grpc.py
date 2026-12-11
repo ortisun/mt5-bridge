@@ -426,6 +426,26 @@ class TestTrading:
         assert failed.value.code() is grpc.StatusCode.INVALID_ARGUMENT
         assert state.kill_switch.status().state is KillSwitchState.HALTED
 
+    async def test_resolve_order_takes_only_a_final_state_and_a_known_order(self) -> None:
+        state, _fake = build_test_app_state()
+        async with serve_grpc(state) as channel:
+            stub = pb_grpc.TradingStub(channel)
+            with pytest.raises(grpc.aio.AioRpcError) as not_final:
+                await stub.ResolveOrder(
+                    pb.ResolveOrderRequest(
+                        client_order_id="x", state=pb.ORDER_STATE_UNKNOWN, reason="r"
+                    )
+                )
+            with pytest.raises(grpc.aio.AioRpcError) as missing:
+                await stub.ResolveOrder(
+                    pb.ResolveOrderRequest(
+                        client_order_id="x", state=pb.ORDER_STATE_REJECTED, reason="r"
+                    )
+                )
+
+        assert not_final.value.code() is grpc.StatusCode.INVALID_ARGUMENT
+        assert missing.value.code() is grpc.StatusCode.NOT_FOUND
+
     async def test_a_kill_switch_request_without_an_action_changes_nothing(self) -> None:
         state, fake = build_test_app_state()
         quote(fake)

@@ -23,7 +23,7 @@ from mt5_bridge.api.run_on_worker import run_on_worker
 from mt5_bridge.core.dead_man_switch import lease_audit_outcome
 from mt5_bridge.core.history_filter import history_filter
 from mt5_bridge.core.kill_switch_effects import apply_kill_switch_action
-from mt5_bridge.core.order_service import ReplaceOrderSpec, select_filling_mode
+from mt5_bridge.core.order_service import RESOLVED_STATES, ReplaceOrderSpec, select_filling_mode
 from mt5_bridge.core.order_shape import InvalidOrderShape, order_shape_faults
 from mt5_bridge.core.rearm import REASON_MAX_LENGTH, rearm
 from mt5_bridge.core.worker import CommandPriority
@@ -459,6 +459,22 @@ class TradingService(Service, pb_grpc.TradingServicer):
             ),
             switched=result.switched,
         )
+
+    @rpc
+    async def ResolveOrder(self, request: pb.ResolveOrderRequest, context: Context) -> pb.Order:
+        """The operator settles an UNKNOWN order by hand (plan §56)."""
+        target = convert.ORDER_STATE.from_pb(request.state, field="state")
+        if target not in RESOLVED_STATES:
+            raise invalid_value("state", "must be FILLED, CANCELED, REJECTED or EXPIRED")
+        if not request.reason.strip() or len(request.reason) > REASON_MAX_LENGTH:
+            raise invalid_value(
+                "reason", f"a reason of 1 to {REASON_MAX_LENGTH} characters is required"
+            )
+        entry = self.state.order_service.resolve_order(
+            request.client_order_id, state=target, reason=request.reason
+        )
+        self._audit(context, "ResolveOrder", request, entry.state.value)
+        return convert.order(entry)
 
     @rpc
     async def ReconcileOrder(self, request: pb.ReconcileOrderRequest, context: Context) -> pb.Order:

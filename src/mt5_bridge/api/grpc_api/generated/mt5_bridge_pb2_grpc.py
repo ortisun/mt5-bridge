@@ -651,6 +651,11 @@ class TradingStub:
                 request_serializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.ReconcileOrderRequest.SerializeToString,
                 response_deserializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.Order.FromString,
                 _registered_method=True)
+        self.ResolveOrder = channel.unary_unary(
+                '/mt5_bridge.v1.Trading/ResolveOrder',
+                request_serializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.ResolveOrderRequest.SerializeToString,
+                response_deserializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.Order.FromString,
+                _registered_method=True)
         self.ListAccounts = channel.unary_unary(
                 '/mt5_bridge.v1.Trading/ListAccounts',
                 request_serializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.ListAccountsRequest.SerializeToString,
@@ -793,6 +798,14 @@ class TradingServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def ResolveOrder(self, request, context):
+        """The operator settles an UNKNOWN order by hand, once its outcome is known
+        outside the bridge: FILLED, CANCELED, REJECTED or EXPIRED, with a reason.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
     def ListAccounts(self, request, context):
         """The accounts of the operator's catalogue (OpenBao); never a password.
         """
@@ -904,6 +917,11 @@ def add_TradingServicer_to_server(servicer, server):
             'ReconcileOrder': grpc.unary_unary_rpc_method_handler(
                     servicer.ReconcileOrder,
                     request_deserializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.ReconcileOrderRequest.FromString,
+                    response_serializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.Order.SerializeToString,
+            ),
+            'ResolveOrder': grpc.unary_unary_rpc_method_handler(
+                    servicer.ResolveOrder,
+                    request_deserializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.ResolveOrderRequest.FromString,
                     response_serializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.Order.SerializeToString,
             ),
             'ListAccounts': grpc.unary_unary_rpc_method_handler(
@@ -1430,6 +1448,33 @@ class Trading:
             target,
             '/mt5_bridge.v1.Trading/ReconcileOrder',
             mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.ReconcileOrderRequest.SerializeToString,
+            mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.Order.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ResolveOrder(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/mt5_bridge.v1.Trading/ResolveOrder',
+            mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.ResolveOrderRequest.SerializeToString,
             mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.Order.FromString,
             options,
             channel_credentials,

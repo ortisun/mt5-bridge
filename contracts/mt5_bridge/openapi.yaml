@@ -567,6 +567,38 @@ paths:
               schema: { $ref: "#/components/schemas/Problem" }
         "500": { $ref: "#/components/responses/InternalError" }
         "503": { $ref: "#/components/responses/ServiceUnavailable" }
+  /v1/orders/{client_order_id}/resolve:
+    post:
+      operationId: resolveOrder
+      summary: Settle one UNKNOWN order by hand (plan §56).
+      description: >
+        The operator's act, audited, for an order that reconciliation could
+        not decide once its outcome is known outside the bridge (the
+        terminal's positions and deals, the broker). The order takes the
+        state given; the bridge records it and never guesses. Until then an
+        UNKNOWN order blocks its symbol and a rearm of the kill switch.
+      parameters:
+        - { $ref: "#/components/parameters/ClientOrderId" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ResolveOrderRequest" }
+      responses:
+        "200":
+          description: The entry in the state given.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Order" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: The entry is not UNKNOWN.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
   /v1/positions:
     get:
       operationId: listPositions
@@ -1465,6 +1497,20 @@ components:
         opposite_ticket:
           type: integer
           description: An open position of the same symbol on the other side.
+    ResolveOrderRequest:
+      type: object
+      additionalProperties: false
+      required: [state, reason]
+      properties:
+        state:
+          type: string
+          enum: [FILLED, CANCELED, REJECTED, EXPIRED]
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          pattern: "\\S"
+          description: How the outcome was established; kept in the order's reason and the audit log.
     AmendOrderRequest:
       type: object
       properties:

@@ -2357,6 +2357,33 @@ class ReconcileOrderRequest(_message.Message):
 Global___ReconcileOrderRequest: _TypeAlias = ReconcileOrderRequest  # noqa: Y015
 
 @_typing.final
+class ResolveOrderRequest(_message.Message):
+    DESCRIPTOR: _descriptor.Descriptor
+
+    CLIENT_ORDER_ID_FIELD_NUMBER: _builtins.int
+    STATE_FIELD_NUMBER: _builtins.int
+    REASON_FIELD_NUMBER: _builtins.int
+    client_order_id: _builtins.str
+    state: Global___OrderState.ValueType
+    """FILLED, CANCELED, REJECTED or EXPIRED."""
+    reason: _builtins.str
+    """How the outcome was established, 1 to 500 characters."""
+    def __init__(
+        self,
+        *,
+        client_order_id: _builtins.str = ...,
+        state: Global___OrderState.ValueType = ...,
+        reason: _builtins.str = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["client_order_id", b"client_order_id", "reason", b"reason", "state", b"state"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___ResolveOrderRequest: _TypeAlias = ResolveOrderRequest  # noqa: Y015
+
+@_typing.final
 class ActivateKillSwitchRequest(_message.Message):
     DESCRIPTOR: _descriptor.Descriptor
 

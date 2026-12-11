@@ -152,6 +152,7 @@ fails when this table and the tools differ.
 | `close_position_by` | `trade` | closes a position against an opposite one (hedging accounts), once per `client_order_id` |
 | `rearm_kill_switch` | `all` | returns the kill switch to normal, with a reason; refused while an order is UNKNOWN |
 | `release_heartbeat` | `all` | ends the dead-man lease, so silence no longer cancels open orders |
+| `resolve_order` | `all` | settles an `UNKNOWN` order by hand once its outcome is known, with a reason |
 | `reconcile_order` | `all` | settles an order stuck in `UNKNOWN` from the terminal's history |
 | `activate_account` | `all` | logs the terminal in to another account of the operator's catalogue |
 
@@ -200,7 +201,7 @@ the one before:
 | --- | --- |
 | `read` (default) | every GET operation and `check_order`: market data, the account, the journal, the history. Nothing reaches the market. |
 | `trade` | adds `submit_order`, `amend_order`, `cancel_order`, `replace_order`, `amend_position`, `close_position_by` and `activate_kill_switch` |
-| `all` | adds the operator's tools, `rearm_kill_switch`, `heartbeat`, `release_heartbeat`, `reconcile_order` and `activate_account` |
+| `all` | adds the operator's tools, `rearm_kill_switch`, `heartbeat`, `release_heartbeat`, `reconcile_order`, `resolve_order` and `activate_account` |
 
 A tool outside the set is not listed, and a call to it is answered as an
 unknown tool without reaching the bridge. The server instructions tell the

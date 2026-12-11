@@ -179,5 +179,5 @@ def test_an_rpc_has_the_audit_activity_of_the_rest_operation_it_mirrors() -> Non
         != ocsf.api_activity_for_method(method)
     }
 
-    assert len(rest) == 11
+    assert len(rest) == 12
     assert differing == {}

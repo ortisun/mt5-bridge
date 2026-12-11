@@ -263,6 +263,10 @@ class TradingStub:
     RearmKillSwitch: _grpc.UnaryUnaryMultiCallable[_mt5_bridge_pb2.RearmKillSwitchRequest, _mt5_bridge_pb2.KillSwitchStatus]
     ReconcileOrder: _grpc.UnaryUnaryMultiCallable[_mt5_bridge_pb2.ReconcileOrderRequest, _mt5_bridge_pb2.Order]
     """Re-examines one order in state UNKNOWN against the terminal."""
+    ResolveOrder: _grpc.UnaryUnaryMultiCallable[_mt5_bridge_pb2.ResolveOrderRequest, _mt5_bridge_pb2.Order]
+    """The operator settles an UNKNOWN order by hand, once its outcome is known
+    outside the bridge: FILLED, CANCELED, REJECTED or EXPIRED, with a reason.
+    """
     ListAccounts: _grpc.UnaryUnaryMultiCallable[_mt5_bridge_pb2.ListAccountsRequest, _mt5_bridge_pb2.ListAccountsResponse]
     """The accounts of the operator's catalogue (OpenBao); never a password."""
     ActivateAccount: _grpc.UnaryUnaryMultiCallable[_mt5_bridge_pb2.ActivateAccountRequest, _mt5_bridge_pb2.AccountActivation]
@@ -310,6 +314,10 @@ class TradingAsyncStub(TradingStub):
     RearmKillSwitch: _aio.UnaryUnaryMultiCallable[_mt5_bridge_pb2.RearmKillSwitchRequest, _mt5_bridge_pb2.KillSwitchStatus]  # type: ignore[assignment]
     ReconcileOrder: _aio.UnaryUnaryMultiCallable[_mt5_bridge_pb2.ReconcileOrderRequest, _mt5_bridge_pb2.Order]  # type: ignore[assignment]
     """Re-examines one order in state UNKNOWN against the terminal."""
+    ResolveOrder: _aio.UnaryUnaryMultiCallable[_mt5_bridge_pb2.ResolveOrderRequest, _mt5_bridge_pb2.Order]  # type: ignore[assignment]
+    """The operator settles an UNKNOWN order by hand, once its outcome is known
+    outside the bridge: FILLED, CANCELED, REJECTED or EXPIRED, with a reason.
+    """
     ListAccounts: _aio.UnaryUnaryMultiCallable[_mt5_bridge_pb2.ListAccountsRequest, _mt5_bridge_pb2.ListAccountsResponse]  # type: ignore[assignment]
     """The accounts of the operator's catalogue (OpenBao); never a password."""
     ActivateAccount: _aio.UnaryUnaryMultiCallable[_mt5_bridge_pb2.ActivateAccountRequest, _mt5_bridge_pb2.AccountActivation]  # type: ignore[assignment]
@@ -468,6 +476,16 @@ class TradingServicer(metaclass=_abc_1.ABCMeta):
         context: _ServicerContext,
     ) -> _typing.Union[_mt5_bridge_pb2.Order, _abc.Awaitable[_mt5_bridge_pb2.Order]]:
         """Re-examines one order in state UNKNOWN against the terminal."""
+
+    @_abc_1.abstractmethod
+    def ResolveOrder(
+        self,
+        request: _mt5_bridge_pb2.ResolveOrderRequest,
+        context: _ServicerContext,
+    ) -> _typing.Union[_mt5_bridge_pb2.Order, _abc.Awaitable[_mt5_bridge_pb2.Order]]:
+        """The operator settles an UNKNOWN order by hand, once its outcome is known
+        outside the bridge: FILLED, CANCELED, REJECTED or EXPIRED, with a reason.
+        """
 
     @_abc_1.abstractmethod
     def ListAccounts(

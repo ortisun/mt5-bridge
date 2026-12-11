@@ -55,6 +55,9 @@ AGENT_NOTES: dict[str, str] = {
         "the stored outcome. Read the outcome field: both orders can end open, or neither."
     ),
     "reconcileOrder": "For an operator resolving an order stuck in UNKNOWN.",
+    "resolveOrder": (
+        "For an operator, once the outcome of an UNKNOWN order is known outside the bridge."
+    ),
     "listHistoryOrders": "from_epoch and to_epoch bound the search window.",
     "listHistoryDeals": "from_epoch and to_epoch bound the search window.",
     "activateKillSwitch": (
@@ -108,6 +111,7 @@ TOOL_ACCESS: dict[str, Access] = {
     # Ends the protection the dead-man switch gives to the open orders.
     "releaseHeartbeat": Access.OPERATOR,
     "reconcileOrder": Access.OPERATOR,
+    "resolveOrder": Access.OPERATOR,
     # Every later order goes to the account it activates: the operator's call.
     "activateAccount": Access.OPERATOR,
 }

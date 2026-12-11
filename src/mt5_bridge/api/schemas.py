@@ -7,7 +7,7 @@ round a price through ``float`` (plan rule 33).
 """
 
 from decimal import Decimal, InvalidOperation
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, PlainSerializer
 
@@ -243,6 +243,11 @@ class AmendOrderRequest(ApiModel):
     take_profit: DecimalStr | None = None
     expiration: int | None = None
     stop_limit_price: DecimalStr | None = None
+
+
+class ResolveOrderRequest(ApiModel):
+    state: Literal["FILLED", "CANCELED", "REJECTED", "EXPIRED"]
+    reason: str = Field(min_length=1, max_length=500, pattern=r"\S")
 
 
 class ReplaceOrderRequest(ApiModel):

@@ -417,6 +417,7 @@ _ACTIVITY_BY_RPC_VERB: Mapping[str, ApiActivity] = {
     "Submit": ApiActivity.CREATE,
     "Replace": ApiActivity.CREATE,
     "Reconcile": ApiActivity.CREATE,
+    "Resolve": ApiActivity.CREATE,
     "Activate": ApiActivity.CREATE,
     "Get": ApiActivity.READ,
     "List": ApiActivity.READ,

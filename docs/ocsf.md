@@ -148,7 +148,7 @@ activity of the REST operation it mirrors:
 
 | Verb | `activity_id` | RPCs audited |
 | --- | --- | --- |
-| `Submit`, `Replace`, `Reconcile`, `Activate` | 1 Create | `SubmitOrder`, `ReplaceOrder`, `ReconcileOrder`, `ActivateKillSwitch` |
+| `Submit`, `Replace`, `Reconcile`, `Resolve`, `Activate` | 1 Create | `SubmitOrder`, `ReplaceOrder`, `ReconcileOrder`, `ResolveOrder`, `ActivateKillSwitch` |
 | `Amend` | 3 Update | `AmendOrder` |
 | `Cancel`, `Rearm`, `Release` | 4 Delete | `CancelOrder`, `RearmKillSwitch`, `ReleaseHeartbeat` |
 | `Get`, `List`, `Check` | 2 Read | none: reads are not audited |
