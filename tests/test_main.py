@@ -125,6 +125,7 @@ LIVE_LIMITS = {
     "MT5_BRIDGE_MAX_ORDERS_PER_MINUTE": "10",
     "MT5_BRIDGE_MAX_OPEN_NOTIONAL": "300000",
     "MT5_BRIDGE_MAX_DAILY_LOSS": "2000",
+    "MT5_BRIDGE_MAX_MARGIN_RATIO": "0.5",
     "MT5_BRIDGE_POSITION_LIMITS": '{"WIN": {"max_position": 2}, "WDO": {"max_position": 1}}',
 }
 
@@ -183,6 +184,19 @@ class TestLimitValues:
     ) -> None:
         with pytest.raises(ValueError, match=f"{name} must be a number above zero"):
             boot(env(tmp_path, **{name: raw}), NO_SECRETS)
+
+    @pytest.mark.parametrize("raw", ["0", "-0.1", "1.5", "abc"])
+    def test_a_margin_ratio_outside_zero_to_one_refuses_to_boot(
+        self, tmp_path: Path, raw: str
+    ) -> None:
+        with pytest.raises(ValueError, match="MT5_BRIDGE_MAX_MARGIN_RATIO"):
+            boot(env(tmp_path, MT5_BRIDGE_MAX_MARGIN_RATIO=raw), NO_SECRETS)
+
+    def test_an_unset_margin_ratio_is_no_cap_outside_live(self, tmp_path: Path) -> None:
+        assert load_limits(env(tmp_path), environment="demo").config.max_margin_ratio is None
+        assert load_limits(
+            env(tmp_path, MT5_BRIDGE_MAX_MARGIN_RATIO="1"), environment="demo"
+        ).config.max_margin_ratio == Decimal(1)
 
     def test_a_fractional_order_rate_refuses_to_boot(self, tmp_path: Path) -> None:
         with pytest.raises(ValueError, match="whole number"):

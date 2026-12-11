@@ -52,7 +52,23 @@ symbol the terminal exposes; null position limits cap no root.
 | `MT5_BRIDGE_MAX_ORDERS_PER_MINUTE` | 20 |
 | `MT5_BRIDGE_MAX_OPEN_NOTIONAL` | 1000000 |
 | `MT5_BRIDGE_MAX_DAILY_LOSS` | 50000 |
+| `MT5_BRIDGE_MAX_MARGIN_RATIO` | unset: no margin cap |
 | `MT5_BRIDGE_POSITION_LIMITS` | unset: no root capped |
+
+`MT5_BRIDGE_MAX_MARGIN_RATIO` (above zero, at most 1) caps the margin: the
+margin in use, as the terminal reports it, plus the new order's margin, from
+the terminal's calculator at the price that bounds the order's exposure,
+may not pass that share of the equity (`margin: 400 in use and 105 for this
+order exceed max_margin_ratio 0.5 of equity 1000`). It is read in the
+worker command that sends; a calculator or account that cannot answer
+refuses the order, and so does an equity of zero or less. A resting order
+counts only as far as the broker reserves margin for it, so the position
+limit and the open notional bound the resting orders. A `MARKET` close of a
+named position, a close-by and `FLATTEN` are not held to it; an order
+that reduces a netting position without naming it is asked about as if it
+opened one, so near the cap name the position. Not yet
+checked on the Rico demo terminal: what `order_calc_margin` answers for a
+WIN or WDO contract, and whether B3 pending orders reserve margin.
 
 The order rate counts the orders of the last minute that reached the
 terminal or may still: an order the bridge refused before handing it to
@@ -62,7 +78,7 @@ does every row written before this rule (the journal could not tell).
 
 Every number must be above zero, and the order rate a whole number, in any
 environment; anything else stops the boot. With `MT5_BRIDGE_ENVIRONMENT=live`
-the defaults do not apply: the bridge refuses to start unless all six are
+the defaults do not apply: the bridge refuses to start unless all seven are
 set, and unless every allowlisted symbol belongs to a root of
 `MT5_BRIDGE_POSITION_LIMITS`. The defaults were sized for a demo account and
 would guard a real one by accident. These checks run before the bridge

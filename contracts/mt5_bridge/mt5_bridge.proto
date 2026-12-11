@@ -828,6 +828,9 @@ message Limits {
   string max_daily_loss = 6;
   // Absent: no root is capped.
   optional RootPositionLimits position_limits = 7;
+  // The most of the equity the margin in use may reach with a new order;
+  // absent is no cap.
+  optional string max_margin_ratio = 8;
 }
 
 // --------------------------------------------------------------- streaming

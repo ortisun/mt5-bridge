@@ -154,6 +154,36 @@ _AMEND_PENDING = frozenset({Mt5RetCode.PLACED, Mt5RetCode.DONE_PARTIAL})
 """Answers to a modify that accept it without saying it is applied yet."""
 
 
+def _margin_fault(
+    client: Mt5Client,
+    *,
+    side: OrderSide,
+    symbol: str,
+    volume: Decimal,
+    price: Decimal | None,
+    max_ratio: Decimal,
+) -> str | None:
+    """Why the margin in use plus this order's would pass ``max_ratio`` of
+    the equity, or ``None``. Read in the worker command that sends; a
+    failed read refuses the order. The margin in use is the terminal's: a
+    resting order counts only as far as the broker reserves margin for it."""
+    if price is None:
+        return "margin: the order has no price to ask the margin calculator about"
+    try:
+        account = client.account_info()
+        needed = client.calc_margin(side, symbol, volume, price).margin
+    except Mt5ConnectionLost as error:
+        raise _NotSent("margin unreadable: terminal connection lost") from error
+    allowed = max_ratio * account.equity
+    after = account.margin + needed
+    if account.equity > 0 and after <= allowed:
+        return None
+    return (
+        f"margin: {account.margin} in use and {needed} for this order exceed "
+        f"max_margin_ratio {max_ratio} of equity {account.equity}"
+    )
+
+
 def _exposure_bound(entry: JournalEntry) -> Decimal:
     """The price the journal counts the order's exposure at now."""
     if entry.notional_price is not None:
@@ -805,11 +835,15 @@ class OrderService:
                     now=self._clock.now_utc(),
                 )
 
+        # The price the margin calculator is asked about: the one the
+        # exposure is bounded by.
+        margin_price: Decimal | None = None
         if order_type is OrderType.STOP_LIMIT and price is not None and stop_limit_price:
             # The stop only triggers; the order fills at the limit. The higher
             # of the two bounds the exposure either way, and is recorded so a
             # restart counts the same figure (plan rule 43).
             bound_price = max(price, stop_limit_price)
+            margin_price = bound_price
             estimated_notional = volume * bound_price * point_value
             with self._db.transaction() as conn:
                 self._journal.set_notional_price(
@@ -819,6 +853,7 @@ class OrderService:
                     now=self._clock.now_utc(),
                 )
         elif price is not None:
+            margin_price = price
             estimated_notional = volume * price * point_value
         elif order_type is OrderType.MARKET:
             # A MARKET order carries no price of its own, but it is the type
@@ -850,6 +885,7 @@ class OrderService:
                     replayed=False,
                 )
             if bound.price is not None:
+                margin_price = bound.price
                 estimated_notional = volume * bound.price * point_value
                 # Persisted now, on the RECEIVED row already inserted above,
                 # so a restart before this order reaches a terminal state
@@ -993,6 +1029,12 @@ class OrderService:
                 replayed=False,
             )
 
+        # The margin an order would add, against the equity (plan §107): an
+        # order that only lowers exposure is not held to it.
+        max_margin_ratio = (
+            self._limits_guard.config.max_margin_ratio if kill_switch_applies else None
+        )
+
         def send(client: Mt5Client) -> OrderSendResult:
             """The last checks and the send, in one worker command: nothing
             else reaches the terminal between them. The awaits above let a
@@ -1057,6 +1099,17 @@ class OrderService:
                     )
                     if turnover_fault is not None:
                         raise _NotSent(turnover_fault)
+            if max_margin_ratio is not None:
+                margin_fault = _margin_fault(
+                    client,
+                    side=side,
+                    symbol=symbol,
+                    volume=volume,
+                    price=margin_price,
+                    max_ratio=max_margin_ratio,
+                )
+                if margin_fault is not None:
+                    raise _NotSent(margin_fault)
             self._journal.mark_sent(client_order_id, now=self._clock.now_utc())
             return client.order_send(intent)
 

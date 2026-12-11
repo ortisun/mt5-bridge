@@ -21,6 +21,7 @@ CONFIGURED = LimitsConfig(
     max_orders_per_minute=12,
     max_open_notional=Decimal("250000.50"),
     max_daily_loss=Decimal("3000"),
+    max_margin_ratio=Decimal("0.4"),
 )
 ROOTS = parse_position_limits(
     '{"WIN": {"max_position": 4, "max_order": 1, "max_traded_per_day": 20},'
@@ -42,6 +43,7 @@ class TestRest:
             "max_orders_per_minute": 12,
             "max_open_notional": "250000.50",
             "max_daily_loss": "3000",
+            "max_margin_ratio": "0.4",
             "position_limits": [
                 {"root": "WDO", "max_position": 2, "max_order": None, "max_traded_per_day": None},
                 {"root": "WIN", "max_position": 4, "max_order": 1, "max_traded_per_day": 20},
@@ -53,7 +55,11 @@ class TestRest:
         with TypedTestClient(app) as http:
             body = http.get("/v1/limits").json()
 
-        assert (body["symbol_allowlist"], body["position_limits"]) == (None, None)
+        assert (body["symbol_allowlist"], body["position_limits"], body["max_margin_ratio"]) == (
+            None,
+            None,
+            None,
+        )
 
     def test_both_shapes_conform_to_the_contract(self) -> None:
         validator = openapi_schema_validator(load_openapi(), "Limits")
@@ -81,6 +87,7 @@ class TestGrpc:
             limits.max_open_notional,
             limits.max_daily_loss,
         ) == ("5", 12, "250000.50", "3000")
+        assert limits.max_margin_ratio == "0.4"
         wdo, win = limits.position_limits.roots
         assert (wdo.root, wdo.max_position) == ("WDO", 2)
         assert (wdo.HasField("max_order"), wdo.HasField("max_traded_per_day")) == (False, False)
@@ -98,3 +105,4 @@ class TestGrpc:
 
         assert limits.HasField("symbol_allowlist") is False
         assert limits.HasField("position_limits") is False
+        assert limits.HasField("max_margin_ratio") is False

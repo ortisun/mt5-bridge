@@ -1550,6 +1550,7 @@ components:
         - max_orders_per_minute
         - max_open_notional
         - max_daily_loss
+        - max_margin_ratio
         - position_limits
       properties:
         environment:
@@ -1562,6 +1563,15 @@ components:
         max_orders_per_minute: { type: integer, minimum: 1 }
         max_open_notional: { $ref: "#/components/schemas/Decimal" }
         max_daily_loss: { $ref: "#/components/schemas/Decimal" }
+        max_margin_ratio:
+          description: >
+            The most of the equity the margin in use (as the terminal reports
+            it) plus a new order's margin (from its calculator) may reach; an
+            order that would pass it is REJECTED. Orders that only lower
+            exposure are not held to it. Null is no cap.
+          oneOf:
+            - { $ref: "#/components/schemas/Decimal" }
+            - { type: "null" }
         position_limits:
           type: ["array", "null"]
           description: >
