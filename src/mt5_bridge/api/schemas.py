@@ -294,6 +294,7 @@ class RootPositionLimitResponse(ApiModel):
     max_position: int
     max_order: int | None
     max_traded_per_day: int | None
+    window: str | None
 
 
 class LimitsResponse(ApiModel):

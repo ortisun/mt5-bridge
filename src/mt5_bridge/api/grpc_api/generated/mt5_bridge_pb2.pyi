@@ -2559,12 +2559,17 @@ class RootPositionLimit(_message.Message):
     MAX_POSITION_FIELD_NUMBER: _builtins.int
     MAX_ORDER_FIELD_NUMBER: _builtins.int
     MAX_TRADED_PER_DAY_FIELD_NUMBER: _builtins.int
+    WINDOW_FIELD_NUMBER: _builtins.int
     root: _builtins.str
     max_position: _builtins.int
     max_order: _builtins.int
     """Contracts in one order; absent caps only by max_volume_per_order."""
     max_traded_per_day: _builtins.int
     """Contracts traded in the trading day, both sides; absent is no cap."""
+    window: _builtins.str
+    """"HH:MM-HH:MM", local times in the trading-day zone, Monday to Friday, in
+    which an order may add exposure; absent is any time.
+    """
     def __init__(
         self,
         *,
@@ -2572,19 +2577,24 @@ class RootPositionLimit(_message.Message):
         max_position: _builtins.int = ...,
         max_order: _builtins.int | None = ...,
         max_traded_per_day: _builtins.int | None = ...,
+        window: _builtins.str | None = ...,
     ) -> None: ...
-    _HasFieldArgType: _TypeAlias = _typing.Literal["_max_order", b"_max_order", "_max_traded_per_day", b"_max_traded_per_day", "max_order", b"max_order", "max_traded_per_day", b"max_traded_per_day"]  # noqa: Y015
+    _HasFieldArgType: _TypeAlias = _typing.Literal["_max_order", b"_max_order", "_max_traded_per_day", b"_max_traded_per_day", "_window", b"_window", "max_order", b"max_order", "max_traded_per_day", b"max_traded_per_day", "window", b"window"]  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["_max_order", b"_max_order", "_max_traded_per_day", b"_max_traded_per_day", "max_order", b"max_order", "max_position", b"max_position", "max_traded_per_day", b"max_traded_per_day", "root", b"root"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["_max_order", b"_max_order", "_max_traded_per_day", b"_max_traded_per_day", "_window", b"_window", "max_order", b"max_order", "max_position", b"max_position", "max_traded_per_day", b"max_traded_per_day", "root", b"root", "window", b"window"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
     _WhichOneofReturnType__max_order: _TypeAlias = _typing.Literal["max_order"]  # noqa: Y015
     _WhichOneofArgType__max_order: _TypeAlias = _typing.Literal["_max_order", b"_max_order"]  # noqa: Y015
     _WhichOneofReturnType__max_traded_per_day: _TypeAlias = _typing.Literal["max_traded_per_day"]  # noqa: Y015
     _WhichOneofArgType__max_traded_per_day: _TypeAlias = _typing.Literal["_max_traded_per_day", b"_max_traded_per_day"]  # noqa: Y015
+    _WhichOneofReturnType__window: _TypeAlias = _typing.Literal["window"]  # noqa: Y015
+    _WhichOneofArgType__window: _TypeAlias = _typing.Literal["_window", b"_window"]  # noqa: Y015
     @_typing.overload
     def WhichOneof(self, oneof_group: _WhichOneofArgType__max_order) -> _WhichOneofReturnType__max_order | None: ...
     @_typing.overload
     def WhichOneof(self, oneof_group: _WhichOneofArgType__max_traded_per_day) -> _WhichOneofReturnType__max_traded_per_day | None: ...
+    @_typing.overload
+    def WhichOneof(self, oneof_group: _WhichOneofArgType__window) -> _WhichOneofReturnType__window | None: ...
 
 Global___RootPositionLimit: _TypeAlias = RootPositionLimit  # noqa: Y015
 

@@ -13,7 +13,7 @@ import hashlib
 import json
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 from time import perf_counter
 from typing import TypeVar
@@ -43,6 +43,7 @@ from mt5_bridge.core.position_limits import (
     order_size_fault,
     position_limit_fault,
     traded_today_fault,
+    window_fault,
     working_orders,
 )
 from mt5_bridge.core.quote_policy import conservative_notional_price
@@ -475,6 +476,9 @@ class OrderService:
             replayed=False,
         )
 
+    def _local_now(self) -> datetime:
+        return self._trading_day_policy.localize(self._clock.now_utc())
+
     def _lease_is_live(self) -> bool:
         lease = self._required_lease
         return lease is None or (lease.armed and not lease.is_expired(self._clock.now_ms()))
@@ -785,6 +789,9 @@ class OrderService:
             size_fault = order_size_fault(position_limits, symbol=symbol, volume=volume)
             if size_fault is not None:
                 return self._reject(client_order_id, size_fault)
+            window = window_fault(position_limits, symbol=symbol, local=self._local_now())
+            if window is not None:
+                return self._reject(client_order_id, window)
 
         reduce_only = emergency_reduction
         claimed = Decimal(0)
@@ -1496,6 +1503,12 @@ class OrderService:
             raise AmendRefused(entry.client_order_id, "kill switch engaged")
         if not self._lease_is_live():
             raise AmendRefused(entry.client_order_id, _NO_LEASE)
+        if self._position_limits is not None:
+            window = window_fault(
+                self._position_limits, symbol=entry.symbol, local=self._local_now()
+            )
+            if window is not None:
+                raise AmendRefused(entry.client_order_id, window)
         if not self._terminal_watchdog_state.connected:
             raise Mt5ConnectionLost("terminal disconnected")
         if not self._drift_within_threshold():
