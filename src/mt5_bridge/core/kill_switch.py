@@ -126,14 +126,14 @@ class KillSwitch:
             )
         return _status_of(after)
 
-    def rearm(self, *, now: datetime) -> KillSwitchStatus:
-        """Return to NORMAL. Never triggered automatically."""
+    def rearm(self, *, now: datetime, reason: str | None = None) -> KillSwitchStatus:
+        """Return to NORMAL. Never triggered automatically. ``reason`` is the
+        operator's, kept as the state's reason until the next activation."""
         current = self.status()
         with self._db.transaction() as conn:
             conn.execute(
-                "UPDATE kill_switch_state SET state = ?, reason = NULL, updated_at = ? "
-                "WHERE id = 1",
-                (KillSwitchState.NORMAL.value, now.isoformat()),
+                "UPDATE kill_switch_state SET state = ?, reason = ?, updated_at = ? WHERE id = 1",
+                (KillSwitchState.NORMAL.value, reason, now.isoformat()),
             )
         if current.state is not KillSwitchState.NORMAL:
             self._metrics.increment(
@@ -141,7 +141,7 @@ class KillSwitch:
                 from_state=current.state.value,
                 to_state=KillSwitchState.NORMAL.value,
             )
-        return KillSwitchStatus(state=KillSwitchState.NORMAL, reason=None, updated_at=now)
+        return KillSwitchStatus(state=KillSwitchState.NORMAL, reason=reason, updated_at=now)
 
     def blocks_new_orders(self) -> bool:
         return self.status().state is not KillSwitchState.NORMAL

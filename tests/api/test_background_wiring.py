@@ -148,7 +148,7 @@ class TestDeadManSweepIsWired:
             clock.advance(5)
             assert asyncio.run(sweep_dead_man_once(state)) is True
 
-            http.delete("/v1/kill-switch")
+            http.delete("/v1/kill-switch", params={"reason": "test"})
             clock.advance(5)
 
             assert asyncio.run(sweep_dead_man_once(state)) is False
@@ -162,7 +162,7 @@ class TestDeadManSweepIsWired:
             http.post("/v1/heartbeat")
             clock.advance(5)
             assert asyncio.run(sweep_dead_man_once(state)) is True
-            http.delete("/v1/kill-switch")
+            http.delete("/v1/kill-switch", params={"reason": "test"})
 
             http.post("/v1/heartbeat")
             clock.advance(5)

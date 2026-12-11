@@ -355,7 +355,7 @@ class TestTrading:
             await client.call_tool("submit_order", order())
             canceled = await client.call_tool("cancel_order", {"client_order_id": "agent-1"})
             halted = await client.call_tool("activate_kill_switch", {"action": "HALT_NEW_ORDERS"})
-            rearmed = await client.call_tool("rearm_kill_switch", {})
+            rearmed = await client.call_tool("rearm_kill_switch", {"reason": "test"})
             heartbeat = await client.call_tool("heartbeat", {})
 
         assert payload(canceled)["state"] == "CANCELED"

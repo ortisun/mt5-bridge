@@ -20,7 +20,8 @@ are the ones of the REST API (docs/errors.md), each with one status:
   NOT_FOUND           symbol-not-found, order-not-found, position-not-found,
                       account-not-found
   ALREADY_EXISTS      idempotency-conflict
-  FAILED_PRECONDITION order-state-conflict, amend-refused, position-state-conflict,
+  FAILED_PRECONDITION order-state-conflict, amend-refused, rearm-refused,
+                      position-state-conflict,
                       trade-request-rejected, accounts-unavailable,
                       account-switch-blocked, account-switch-refused,
                       unsupported-venue-capability

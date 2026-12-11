@@ -25,6 +25,7 @@ from mt5_bridge.core.history_filter import history_filter
 from mt5_bridge.core.kill_switch_effects import apply_kill_switch_action
 from mt5_bridge.core.order_service import ReplaceOrderSpec, select_filling_mode
 from mt5_bridge.core.order_shape import InvalidOrderShape, order_shape_faults
+from mt5_bridge.core.rearm import REASON_MAX_LENGTH, rearm
 from mt5_bridge.core.worker import CommandPriority
 from mt5_bridge.mt5.models import NewOrderIntent
 
@@ -404,8 +405,14 @@ class TradingService(Service, pb_grpc.TradingServicer):
         self, request: pb.RearmKillSwitchRequest, context: Context
     ) -> pb.KillSwitchStatus:
         state = self.state
-        status = state.kill_switch.rearm(now=state.clock.now_utc())
-        self._audit(context, "RearmKillSwitch", None, status.state.value)
+        if not request.reason.strip() or len(request.reason) > REASON_MAX_LENGTH:
+            raise invalid_value(
+                "reason", f"a reason of 1 to {REASON_MAX_LENGTH} characters is required"
+            )
+        status = rearm(
+            state.kill_switch, state.journal, reason=request.reason, now=state.clock.now_utc()
+        )
+        self._audit(context, "RearmKillSwitch", request, status.state.value)
         return convert.kill_switch_status(status)
 
     @rpc

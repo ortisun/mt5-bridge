@@ -4201,11 +4201,19 @@
       "method": "DELETE",
       "path": "/v1/kill-switch",
       "access": "operator",
-      "description": "Rearm — return the kill switch to NORMAL. Orders are accepted again afterwards. An operator's decision: do not call it unless the user asked for exactly this.",
+      "description": "Rearm — return the kill switch to NORMAL. The operator's act: it needs a reason, kept as the state's reason (\"rearmed: <reason>\") and in the audit log, and it is refused while any order is UNKNOWN, since the exposure the limits would count is then not known. Reconcile those orders first. Orders are accepted again afterwards. An operator's decision: do not call it unless the user asked for exactly this.",
       "input_schema": {
         "type": "object",
-        "properties": {},
-        "required": [],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "reason"
+        ],
         "additionalProperties": false
       },
       "output_schema": {
@@ -4239,7 +4247,9 @@
       },
       "wraps_result": false,
       "path_params": [],
-      "query_params": [],
+      "query_params": [
+        "reason"
+      ],
       "body_params": []
     },
     {

@@ -20,7 +20,8 @@ are the ones of the REST API (docs/errors.md), each with one status:
   NOT_FOUND           symbol-not-found, order-not-found, position-not-found,
                       account-not-found
   ALREADY_EXISTS      idempotency-conflict
-  FAILED_PRECONDITION order-state-conflict, amend-refused, position-state-conflict,
+  FAILED_PRECONDITION order-state-conflict, amend-refused, rearm-refused,
+                      position-state-conflict,
                       trade-request-rejected, accounts-unavailable,
                       account-switch-blocked, account-switch-refused,
                       unsupported-venue-capability
@@ -2378,12 +2379,17 @@ Global___ActivateKillSwitchRequest: _TypeAlias = ActivateKillSwitchRequest  # no
 class RearmKillSwitchRequest(_message.Message):
     DESCRIPTOR: _descriptor.Descriptor
 
+    REASON_FIELD_NUMBER: _builtins.int
+    reason: _builtins.str
+    """Why the operator rearms, 1 to 500 characters; kept as the state's reason."""
     def __init__(
         self,
+        *,
+        reason: _builtins.str = ...,
     ) -> None: ...
     _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["reason", b"reason"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
     def WhichOneof(self, oneof_group: _Never) -> None: ...
 

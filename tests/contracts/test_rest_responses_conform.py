@@ -237,7 +237,7 @@ class TestKillSwitchConforms:
         del fake_client
         validator = openapi_schema_validator(OPENAPI, "KillSwitchStatus")
         with TypedTestClient(app) as http:
-            response = http.delete("/v1/kill-switch")
+            response = http.delete("/v1/kill-switch", params={"reason": "test"})
 
         assert_conforms(validator, response.json())
 
