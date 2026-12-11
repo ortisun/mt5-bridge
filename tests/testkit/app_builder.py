@@ -22,6 +22,7 @@ from mt5_bridge.core.metrics import configure_metrics, register_state_gauges
 from mt5_bridge.core.order_journal import OrderJournal
 from mt5_bridge.core.order_service import OrderService
 from mt5_bridge.core.pollers import ExecutionPoller
+from mt5_bridge.core.position_limits import PositionLimits
 from mt5_bridge.core.replace_operations import ReplaceOperationStore
 from mt5_bridge.core.sequence_log import SequenceLog
 from mt5_bridge.core.terminal_watchdog import TerminalWatchdogState
@@ -58,6 +59,7 @@ def build_test_app_state(
     auction_window_seconds: float = 300,
     terminal_watchdog_state: TerminalWatchdogState | None = None,
     position_accounting: PositionAccounting = PositionAccounting.NETTING,
+    position_limits: PositionLimits | None = None,
 ) -> tuple[AppState, FakeMt5Client]:
     """``terminal_wrapper`` lets a test wire a decorator (e.g.
     ``ServerWallClockTerminal``) between the worker and the fake terminal —
@@ -111,6 +113,7 @@ def build_test_app_state(
         metrics=metrics,
         terminal_watchdog_state=watchdog_state,
         position_accounting=position_accounting,
+        position_limits=position_limits,
     )
     settings = BridgeSettings.from_env(
         {
@@ -157,6 +160,7 @@ def build_test_app(
     auction_window_seconds: float = 300,
     terminal_watchdog_state: TerminalWatchdogState | None = None,
     position_accounting: PositionAccounting = PositionAccounting.NETTING,
+    position_limits: PositionLimits | None = None,
 ) -> tuple[FastAPI, FakeMt5Client, AppState]:
     state, client = build_test_app_state(
         clock=clock,
@@ -168,5 +172,6 @@ def build_test_app(
         auction_window_seconds=auction_window_seconds,
         terminal_watchdog_state=terminal_watchdog_state,
         position_accounting=position_accounting,
+        position_limits=position_limits,
     )
     return create_app(state), client, state

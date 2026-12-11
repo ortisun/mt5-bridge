@@ -15,7 +15,7 @@ The bridge has no strategy, signal or portfolio logic. It does four things:
   terminal is called, so a repeated request never becomes a second order, and
   an outcome it could not confirm is reported as `UNKNOWN`, never guessed;
 - keeps its own safety controls, independent of the client: per-order and
-  notional limits, a daily-loss limit, a kill switch that only escalates, and
+  notional limits, a position limit per root, a daily-loss limit, a kill switch that only escalates, and
   a dead-man switch that cancels open orders when the heartbeats stop;
 - streams ticks, bars, book, executions, account and status with durable,
   resumable sequence numbers for executions.
