@@ -2396,23 +2396,52 @@ class KillSwitchStatus(_message.Message):
     STATE_FIELD_NUMBER: _builtins.int
     REASON_FIELD_NUMBER: _builtins.int
     UPDATED_AT_FIELD_NUMBER: _builtins.int
+    CANCELED_FIELD_NUMBER: _builtins.int
+    CANCEL_FAILED_FIELD_NUMBER: _builtins.int
+    CLOSING_ORDERS_FIELD_NUMBER: _builtins.int
+    FLAT_FIELD_NUMBER: _builtins.int
     state: Global___KillSwitchState.ValueType
     reason: _builtins.str
+    flat: _builtins.bool
+    """FLATTEN: the terminal reported no open position afterwards; absent when
+    it could not tell, and for the other actions.
+    """
     @_builtins.property
     def updated_at(self) -> _timestamp_pb2.Timestamp: ...
+    @_builtins.property
+    def canceled(self) -> _containers.RepeatedScalarFieldContainer[_builtins.int]:
+        """ActivateKillSwitch only; empty for a rearm. The tickets of the working
+        orders the terminal canceled (CANCEL_ALL, FLATTEN) and of those it did not.
+        """
+
+    @_builtins.property
+    def cancel_failed(self) -> _containers.RepeatedScalarFieldContainer[_builtins.int]: ...
+    @_builtins.property
+    def closing_orders(self) -> _containers.RepeatedCompositeFieldContainer[Global___Order]:
+        """FLATTEN: one closing order per open position, as journaled."""
+
     def __init__(
         self,
         *,
         state: Global___KillSwitchState.ValueType = ...,
         reason: _builtins.str | None = ...,
         updated_at: _timestamp_pb2.Timestamp | None = ...,
+        canceled: _abc.Iterable[_builtins.int] | None = ...,
+        cancel_failed: _abc.Iterable[_builtins.int] | None = ...,
+        closing_orders: _abc.Iterable[Global___Order] | None = ...,
+        flat: _builtins.bool | None = ...,
     ) -> None: ...
-    _HasFieldArgType: _TypeAlias = _typing.Literal["_reason", b"_reason", "reason", b"reason", "updated_at", b"updated_at"]  # noqa: Y015
+    _HasFieldArgType: _TypeAlias = _typing.Literal["_flat", b"_flat", "_reason", b"_reason", "flat", b"flat", "reason", b"reason", "updated_at", b"updated_at"]  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["_reason", b"_reason", "reason", b"reason", "state", b"state", "updated_at", b"updated_at"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["_flat", b"_flat", "_reason", b"_reason", "cancel_failed", b"cancel_failed", "canceled", b"canceled", "closing_orders", b"closing_orders", "flat", b"flat", "reason", b"reason", "state", b"state", "updated_at", b"updated_at"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    _WhichOneofReturnType__flat: _TypeAlias = _typing.Literal["flat"]  # noqa: Y015
+    _WhichOneofArgType__flat: _TypeAlias = _typing.Literal["_flat", b"_flat"]  # noqa: Y015
     _WhichOneofReturnType__reason: _TypeAlias = _typing.Literal["reason"]  # noqa: Y015
     _WhichOneofArgType__reason: _TypeAlias = _typing.Literal["_reason", b"_reason"]  # noqa: Y015
+    @_typing.overload
+    def WhichOneof(self, oneof_group: _WhichOneofArgType__flat) -> _WhichOneofReturnType__flat | None: ...
+    @_typing.overload
     def WhichOneof(self, oneof_group: _WhichOneofArgType__reason) -> _WhichOneofReturnType__reason | None: ...
 
 Global___KillSwitchStatus: _TypeAlias = KillSwitchStatus  # noqa: Y015

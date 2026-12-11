@@ -26,7 +26,7 @@ from mt5_bridge.core.database import BridgeDatabase
 from mt5_bridge.core.emergency_actions import cancel_all_open_orders, flatten_positions
 from mt5_bridge.core.execution_events import finalize_and_publish
 from mt5_bridge.core.kill_switch import KillSwitch
-from mt5_bridge.core.limits_guard import LimitsGuard, LimitsState
+from mt5_bridge.core.limits_guard import LimitsDecision, LimitsGuard, LimitsState
 from mt5_bridge.core.metrics_port import Metrics
 from mt5_bridge.core.oms_state import BridgeOrderState, ReplaceOutcome, map_terminal_state
 from mt5_bridge.core.order_journal import JournalEntry, OrderJournal, ReceiveOutcome
@@ -223,7 +223,12 @@ class CancelAllResult:
 
 @dataclass(frozen=True, slots=True)
 class FlattenResult:
+    cancel: CancelAllResult
+    """The working orders canceled before any position was closed."""
     submitted: tuple[SubmitResult, ...]
+    flat: bool | None
+    """The terminal reported no open position afterwards; ``None`` when it
+    could not tell."""
 
 
 def _hash_payload(*parts: object, **later: object) -> str:
@@ -509,8 +514,9 @@ class OrderService:
           order is recorded without a notional bound, since a reducing order
           only ever lowers exposure.
 
-        The symbol allowlist, the per-symbol UNKNOWN block, clock drift, and
-        idempotency all still apply — unchanged by this flag.
+        - skips every LimitsGuard rule, clock drift, the per-symbol UNKNOWN
+          block and an unknown point value: only a disconnected terminal, an
+          account switch and idempotency still stop it.
 
         Raises ``InvalidOrderShape`` before journaling anything when a field
         does not fit the order's type (``core.order_shape``).
@@ -613,7 +619,11 @@ class OrderService:
                 replayed=False,
             )
 
-        if not self._drift_within_threshold():
+        # FLATTEN's own orders stop only for a disconnected terminal or an
+        # account switch (plan §107): a drifting clock, an UNKNOWN order, an
+        # unknown point value or any LimitsGuard rule is exactly when the
+        # account may need to be flat.
+        if not emergency_reduction and not self._drift_within_threshold():
             return SubmitResult(
                 entry=self._finalize(
                     client_order_id,
@@ -629,7 +639,7 @@ class OrderService:
                 replayed=False,
             )
 
-        if self._journal.has_unknown_for_symbol_no_transaction(symbol):
+        if not emergency_reduction and self._journal.has_unknown_for_symbol_no_transaction(symbol):
             return SubmitResult(
                 entry=self._finalize(
                     client_order_id,
@@ -716,17 +726,21 @@ class OrderService:
                 replayed=False,
             )
         point_value = symbol_info.point_value
-        if point_value is None:
+        if point_value is None and not emergency_reduction:
             return self._reject(
                 client_order_id, f"the value of a point of {symbol} is not known yet"
             )
-        with self._db.transaction() as conn:
-            self._journal.set_point_value(
-                conn,
-                client_order_id=client_order_id,
-                point_value=point_value,
-                now=self._clock.now_utc(),
-            )
+        if point_value is None:
+            # FLATTEN's order lowers exposure: it is sent and counted at nothing.
+            point_value = Decimal(0)
+        else:
+            with self._db.transaction() as conn:
+                self._journal.set_point_value(
+                    conn,
+                    client_order_id=client_order_id,
+                    point_value=point_value,
+                    now=self._clock.now_utc(),
+                )
 
         if order_type is OrderType.STOP_LIMIT and price is not None and stop_limit_price:
             # The stop only triggers; the order fills at the limit. The higher
@@ -794,12 +808,16 @@ class OrderService:
         else:
             estimated_notional = Decimal(0)
 
-        decision = self._limits_guard.check(
-            symbol=symbol,
-            volume=volume,
-            estimated_notional=estimated_notional,
-            state=self._limits_state_provider(client_order_id),
-            reduce_only=reduce_only,
+        decision = (
+            LimitsDecision(approved=True, reasons=())
+            if emergency_reduction
+            else self._limits_guard.check(
+                symbol=symbol,
+                volume=volume,
+                estimated_notional=estimated_notional,
+                state=self._limits_state_provider(client_order_id),
+                reduce_only=reduce_only,
+            )
         )
         if not decision.approved:
             return SubmitResult(
@@ -1478,6 +1496,9 @@ class OrderService:
         limit or a missing quote may block the very reduction order it
         exists to send (plan §107).
         """
+        # The working orders go first: one left resting could fill against
+        # the flat account and open exposure again.
+        canceled = await self.cancel_all()
         try:
             intents = await self._run(
                 CommandPriority.ORDER,
@@ -1501,7 +1522,16 @@ class OrderService:
                 emergency_reduction=True,
             )
             results.append(result)
-        return FlattenResult(submitted=tuple(results))
+        return FlattenResult(cancel=canceled, submitted=tuple(results), flat=await self._flat())
+
+    async def _flat(self) -> bool | None:
+        """Whether the terminal reports no open position; ``None`` when it
+        cannot tell."""
+        try:
+            positions = await self._run(CommandPriority.ORDER, lambda c: c.positions(strict=True))
+        except (Mt5ConnectionLost, *_WORKER_UNAVAILABLE):
+            return None
+        return not positions
 
     @traced(
         "mt5_bridge.position.close_by",

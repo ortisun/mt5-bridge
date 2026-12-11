@@ -73,13 +73,18 @@ fraction of a second; one further ahead is refused as future-dated. This is a pr
 on their own.
 
 None of this blocks `POST /v1/kill-switch {"action": "FLATTEN"}` (plan §107
-EmergencyReductionPolicy): its closing orders are marked reduce-only and skip
-the max-open-notional, max-daily-loss, stale-evidence and fresh-quote checks
-above by design — an exhausted or unreadable daily-loss figure, a full
-open-notional book, or a missing/stale quote (e.g. mid-disconnect) is
-precisely when a reduction may be needed. The symbol allowlist, the
-per-symbol UNKNOWN block, clock drift, and idempotency still apply to it
-unchanged.
+EmergencyReductionPolicy). FLATTEN first cancels every working order, so none
+can fill against the flat account, then sends one closing `MARKET` order per
+open position. Those orders skip every `LimitsGuard` rule (allowlist, volume
+per order, orders per minute, open notional, daily loss, stale evidence),
+the fresh-quote rule, clock drift, the per-symbol `UNKNOWN` block, the
+position limit and an unknown point value: each of these is exactly when the
+account may need to be flat. Only a disconnected terminal (the answer is
+503, and the switch is `FLATTENED` all the same) or an account switch in
+progress stops them. The answer lists the tickets canceled and not canceled,
+the closing orders with their states, and `flat`: true only when the
+terminal then reports no position. When `flat` is not true, send `FLATTEN`
+again once the terminal is back; each one closes what is still open.
 
 ## Position limit per root
 

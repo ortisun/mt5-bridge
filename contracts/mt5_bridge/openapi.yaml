@@ -715,7 +715,13 @@ paths:
       description: >
         Every state but NORMAL refuses new orders, with two exceptions that
         only lower exposure: a MARKET order that closes a named position
-        (position_ticket) and a close-by. Rearming is DELETE.
+        (position_ticket) and a close-by. CANCEL_ALL cancels every working
+        order. FLATTEN cancels every working order first, then sends one
+        closing MARKET order per open position; those orders stop only for a
+        disconnected terminal or an account switch, never for a limit, the
+        clock drift, an UNKNOWN order or an unknown point value. A FLATTEN
+        may be repeated: each one closes what is still open. Rearming is
+        DELETE.
       requestBody:
         required: true
         content:
@@ -723,10 +729,13 @@ paths:
             schema: { $ref: "#/components/schemas/KillSwitchRequest" }
       responses:
         "200":
-          description: Resulting (escalation-only) kill-switch state.
+          description: >
+            The resulting (escalation-only) state and what the action did:
+            the working orders canceled, FLATTEN's closing orders and whether
+            the account is flat afterwards.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/KillSwitchStatus" }
+              schema: { $ref: "#/components/schemas/KillSwitchActivation" }
         "413": { $ref: "#/components/responses/PayloadTooLarge" }
         "422": { $ref: "#/components/responses/ValidationError" }
         "500": { $ref: "#/components/responses/InternalError" }
@@ -1471,6 +1480,35 @@ components:
           enum: [NORMAL, HALTED, CANCELED_ALL, FLATTENED]
         reason: { type: ["string", "null"] }
         updated_at: { type: string, format: date-time }
+    KillSwitchActivation:
+      allOf:
+        - $ref: "#/components/schemas/KillSwitchStatus"
+        - type: object
+          required: [canceled, cancel_failed, closing_orders, flat]
+          properties:
+            canceled:
+              type: array
+              description: >
+                CANCEL_ALL and FLATTEN: tickets of the working orders the
+                terminal canceled.
+              items: { type: integer }
+            cancel_failed:
+              type: array
+              description: Tickets of the working orders the terminal did not cancel.
+              items: { type: integer }
+            closing_orders:
+              type: array
+              description: >
+                FLATTEN: one closing MARKET order per open position, as
+                journaled; read each state, a closing order can be REJECTED
+                or UNKNOWN.
+              items: { $ref: "#/components/schemas/Order" }
+            flat:
+              type: ["boolean", "null"]
+              description: >
+                FLATTEN: true when the terminal reports no open position
+                afterwards, false when one is still open, null when it could
+                not tell, and for the other actions.
     HeartbeatRelease:
       type: object
       required: [lease]

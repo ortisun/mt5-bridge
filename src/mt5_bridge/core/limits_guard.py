@@ -56,15 +56,12 @@ class LimitsGuard:
         state: LimitsState,
         reduce_only: bool = False,
     ) -> LimitsDecision:
-        """``reduce_only`` is set only for an emergency-reduction
-        order (``OrderService.flatten()``'s closing orders — plan §107's
-        ``EmergencyReductionPolicy``, never reachable from a normal submission):
-        such an order cannot increase open notional or daily loss by
-        construction (capped at the confirmed position, never opening or
+        """``reduce_only`` is set for a MARKET order that closes a named
+        position: it cannot increase open notional or daily loss by
+        construction (held to the confirmed position, never opening or
         reversing exposure), so the exposure/loss/evidence rules below do not
-        apply to it — "integrity, quantity, and participation limits still
-        apply" (plan §107), which is why the allowlist, per-order volume and
-        per-minute rate checks above run unconditionally.
+        apply to it, while the allowlist, per-order volume and per-minute rate
+        do. FLATTEN's own orders do not reach this guard at all (plan §107).
         """
         reasons: list[str] = []
         allowlist = self._config.symbol_allowlist

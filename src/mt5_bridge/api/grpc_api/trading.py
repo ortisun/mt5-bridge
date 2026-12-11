@@ -22,7 +22,7 @@ from mt5_bridge.api.routes_accounts import switcher_of
 from mt5_bridge.api.run_on_worker import run_on_worker
 from mt5_bridge.core.dead_man_switch import lease_audit_outcome
 from mt5_bridge.core.history_filter import history_filter
-from mt5_bridge.core.kill_switch import KillSwitchAction
+from mt5_bridge.core.kill_switch_effects import apply_kill_switch_action
 from mt5_bridge.core.order_service import ReplaceOrderSpec, select_filling_mode
 from mt5_bridge.core.order_shape import InvalidOrderShape, order_shape_faults
 from mt5_bridge.core.worker import CommandPriority
@@ -355,12 +355,9 @@ class TradingService(Service, pb_grpc.TradingServicer):
         # Activating the switch only flips its persisted state; the reduction
         # (plan §107 EmergencyReductionPolicy) is a deliberate, separate step so
         # the two effects are independently observable in the audit trail.
-        if action is KillSwitchAction.CANCEL_ALL:
-            await state.order_service.cancel_all()
-        elif action is KillSwitchAction.FLATTEN:
-            await state.order_service.flatten()
+        effects = await apply_kill_switch_action(state.order_service, action)
         self._audit(context, "ActivateKillSwitch", request, status.state.value)
-        return convert.kill_switch_status(status)
+        return convert.kill_switch_status(status, effects)
 
     @rpc
     async def RearmKillSwitch(

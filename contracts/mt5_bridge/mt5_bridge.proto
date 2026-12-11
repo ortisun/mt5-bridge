@@ -774,6 +774,15 @@ message KillSwitchStatus {
   KillSwitchState state = 1;
   optional string reason = 2;
   google.protobuf.Timestamp updated_at = 3;
+  // ActivateKillSwitch only; empty for a rearm. The tickets of the working
+  // orders the terminal canceled (CANCEL_ALL, FLATTEN) and of those it did not.
+  repeated int64 canceled = 4;
+  repeated int64 cancel_failed = 5;
+  // FLATTEN: one closing order per open position, as journaled.
+  repeated Order closing_orders = 6;
+  // FLATTEN: the terminal reported no open position afterwards; absent when
+  // it could not tell, and for the other actions.
+  optional bool flat = 7;
 }
 
 message HeartbeatRequest {}

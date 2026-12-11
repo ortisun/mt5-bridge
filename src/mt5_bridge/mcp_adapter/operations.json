@@ -3940,7 +3940,7 @@
       "method": "POST",
       "path": "/v1/kill-switch",
       "access": "trade",
-      "description": "{action: HALT_NEW_ORDERS | CANCEL_ALL | FLATTEN} Every state but NORMAL refuses new orders, with two exceptions that only lower exposure: a MARKET order that closes a named position (position_ticket) and a close-by. Rearming is DELETE. Emergency stop, and it only escalates: HALT_NEW_ORDERS blocks new orders, CANCEL_ALL also cancels every open order, FLATTEN also closes every position at market. Only rearm_kill_switch returns it to NORMAL.",
+      "description": "{action: HALT_NEW_ORDERS | CANCEL_ALL | FLATTEN} Every state but NORMAL refuses new orders, with two exceptions that only lower exposure: a MARKET order that closes a named position (position_ticket) and a close-by. CANCEL_ALL cancels every working order. FLATTEN cancels every working order first, then sends one closing MARKET order per open position; those orders stop only for a disconnected terminal or an account switch, never for a limit, the clock drift, an UNKNOWN order or an unknown point value. A FLATTEN may be repeated: each one closes what is still open. Rearming is DELETE. Emergency stop, and it only escalates: HALT_NEW_ORDERS blocks new orders, CANCEL_ALL also cancels every open order, FLATTEN also closes every position at market. Only rearm_kill_switch returns it to NORMAL.",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -3960,30 +3960,230 @@
       },
       "output_schema": {
         "type": "object",
-        "required": [
-          "state",
-          "reason",
-          "updated_at"
+        "allOf": [
+          {
+            "$ref": "#/$defs/KillSwitchStatus"
+          },
+          {
+            "type": "object",
+            "required": [
+              "canceled",
+              "cancel_failed",
+              "closing_orders",
+              "flat"
+            ],
+            "properties": {
+              "canceled": {
+                "type": "array",
+                "description": "CANCEL_ALL and FLATTEN: tickets of the working orders the terminal canceled.",
+                "items": {
+                  "type": "integer"
+                }
+              },
+              "cancel_failed": {
+                "type": "array",
+                "description": "Tickets of the working orders the terminal did not cancel.",
+                "items": {
+                  "type": "integer"
+                }
+              },
+              "closing_orders": {
+                "type": "array",
+                "description": "FLATTEN: one closing MARKET order per open position, as journaled; read each state, a closing order can be REJECTED or UNKNOWN.",
+                "items": {
+                  "$ref": "#/$defs/Order"
+                }
+              },
+              "flat": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "FLATTEN: true when the terminal reports no open position afterwards, false when one is still open, null when it could not tell, and for the other actions."
+              }
+            }
+          }
         ],
-        "properties": {
-          "state": {
+        "$defs": {
+          "Decimal": {
+            "type": "string",
+            "description": "A base-10 decimal amount, always transmitted as a string (never a bare JSON number) so a client's JSON parser cannot round a price or quantity through float.",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+          },
+          "KillSwitchStatus": {
+            "type": "object",
+            "required": [
+              "state",
+              "reason",
+              "updated_at"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "NORMAL",
+                  "HALTED",
+                  "CANCELED_ALL",
+                  "FLATTENED"
+                ]
+              },
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "updated_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          },
+          "Order": {
+            "type": "object",
+            "required": [
+              "client_order_id",
+              "symbol",
+              "side",
+              "order_type",
+              "volume",
+              "time_in_force",
+              "state",
+              "ticket",
+              "mt5_retcode",
+              "mt5_last_error",
+              "reason"
+            ],
+            "properties": {
+              "client_order_id": {
+                "type": "string"
+              },
+              "symbol": {
+                "type": "string"
+              },
+              "side": {
+                "$ref": "#/$defs/OrderSide"
+              },
+              "order_type": {
+                "$ref": "#/$defs/OrderType"
+              },
+              "volume": {
+                "$ref": "#/$defs/Decimal"
+              },
+              "price": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Decimal"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "time_in_force": {
+                "$ref": "#/$defs/TimeInForce"
+              },
+              "state": {
+                "$ref": "#/$defs/OrderState"
+              },
+              "ticket": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "mt5_retcode": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "mt5_last_error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "stop_limit_price": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Decimal"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "STOP_LIMIT only; null for every other type."
+              },
+              "position_ticket": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "The position the order closes or reduces; null for an order that opens one."
+              },
+              "position_by_ticket": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "CLOSE_BY only; the opposite position."
+              }
+            }
+          },
+          "OrderSide": {
             "type": "string",
             "enum": [
-              "NORMAL",
-              "HALTED",
-              "CANCELED_ALL",
-              "FLATTENED"
+              "BUY",
+              "SELL"
             ]
           },
-          "reason": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "updated_at": {
+          "OrderState": {
             "type": "string",
-            "format": "date-time"
+            "description": "The bridge journal's order-lifecycle vocabulary.",
+            "enum": [
+              "RECEIVED",
+              "SUBMITTED",
+              "ACKNOWLEDGED",
+              "PARTIALLY_FILLED",
+              "FILLED",
+              "PENDING_CANCEL",
+              "PENDING_REPLACE",
+              "REPLACED",
+              "REJECTED",
+              "CANCELED",
+              "EXPIRED",
+              "UNKNOWN"
+            ]
+          },
+          "OrderType": {
+            "type": "string",
+            "description": "CLOSE_BY is the type of the order a close-by journals (POST /v1/positions/{ticket}/close-by); POST /v1/orders refuses it.",
+            "enum": [
+              "MARKET",
+              "LIMIT",
+              "STOP",
+              "STOP_LIMIT",
+              "CLOSE_BY"
+            ]
+          },
+          "TimeInForce": {
+            "type": "string",
+            "description": "GTD lasts until expiration; GTD_DAY until the end of the day expiration falls on. Both need expiration. A symbol accepts the validities GET /v1/symbols/{symbol} lists in time_in_force_modes.",
+            "enum": [
+              "DAY",
+              "GTC",
+              "IOC",
+              "FOK",
+              "GTD",
+              "GTD_DAY"
+            ]
           }
         }
       },
