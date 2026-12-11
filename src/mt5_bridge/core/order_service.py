@@ -151,6 +151,25 @@ class _MovedExposure:
     """The price its exposure is counted at."""
 
 
+def state_after_send(retcode: Mt5RetCode, *, executes_now: bool) -> BridgeOrderState:
+    """The journal state an ``order_send`` answer leaves an order in.
+
+    DONE_PARTIAL filled part of the order: PARTIALLY_FILLED, still open, so
+    its whole volume keeps counting until the poller sees the rest. TIMEOUT
+    does not say whether the request reached the trade server: UNKNOWN, as a
+    lost answer, never a guessed REJECTED that would free its exposure.
+    """
+    if retcode is Mt5RetCode.DONE:
+        return BridgeOrderState.FILLED if executes_now else BridgeOrderState.ACKNOWLEDGED
+    if retcode is Mt5RetCode.PLACED:
+        return BridgeOrderState.ACKNOWLEDGED
+    if retcode is Mt5RetCode.DONE_PARTIAL:
+        return BridgeOrderState.PARTIALLY_FILLED
+    if retcode is Mt5RetCode.TIMEOUT:
+        return BridgeOrderState.UNKNOWN
+    return BridgeOrderState.REJECTED
+
+
 _NO_LEASE = "no live dead-man lease: send a heartbeat first (MT5_BRIDGE_REQUIRE_LEASE)"
 
 _AMEND_PENDING = frozenset({Mt5RetCode.PLACED, Mt5RetCode.DONE_PARTIAL})
@@ -1161,19 +1180,11 @@ class OrderService:
             # the terminal, so there is no ambiguity to preserve as UNKNOWN.
             return self._reject_worker_unavailable(client_order_id, error)
 
-        if send_result.retcode is Mt5RetCode.DONE:
-            state = (
-                BridgeOrderState.FILLED
-                if order_type is OrderType.MARKET
-                else BridgeOrderState.ACKNOWLEDGED
-            )
-        elif send_result.retcode is Mt5RetCode.PLACED:
-            state = BridgeOrderState.ACKNOWLEDGED
-        else:
-            state = BridgeOrderState.REJECTED
         entry = self._finalize(
             client_order_id,
-            state=state,
+            state=state_after_send(
+                send_result.retcode, executes_now=order_type is OrderType.MARKET
+            ),
             ticket=send_result.order,
             mt5_retcode=int(send_result.retcode),
             mt5_last_error=None,
@@ -2030,11 +2041,7 @@ class OrderService:
         return SubmitResult(
             entry=self._finalize(
                 client_order_id,
-                state=(
-                    BridgeOrderState.FILLED
-                    if result.retcode is Mt5RetCode.DONE
-                    else BridgeOrderState.REJECTED
-                ),
+                state=state_after_send(result.retcode, executes_now=True),
                 ticket=result.order,
                 mt5_retcode=int(result.retcode),
                 mt5_last_error=None,
