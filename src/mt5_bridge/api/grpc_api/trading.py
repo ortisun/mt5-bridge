@@ -222,6 +222,9 @@ class TradingService(Service, pb_grpc.TradingServicer):
             max_orders_per_minute=config.max_orders_per_minute,
             max_open_notional=str(config.max_open_notional),
             max_daily_loss=str(config.max_daily_loss),
+            max_margin_ratio=(
+                None if config.max_margin_ratio is None else str(config.max_margin_ratio)
+            ),
             position_limits=(
                 None
                 if roots is None

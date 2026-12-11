@@ -525,6 +525,7 @@ async def limits(*, request: Request) -> LimitsResponse:
         max_orders_per_minute=config.max_orders_per_minute,
         max_open_notional=config.max_open_notional,
         max_daily_loss=config.max_daily_loss,
+        max_margin_ratio=config.max_margin_ratio,
         position_limits=(
             None
             if roots is None

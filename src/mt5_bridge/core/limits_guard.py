@@ -19,6 +19,9 @@ class LimitsConfig:
     max_orders_per_minute: int
     max_open_notional: Decimal
     max_daily_loss: Decimal
+    max_margin_ratio: Decimal | None = None
+    """The most of the equity the margin in use may reach with a new order
+    (``OrderService`` checks it at send); ``None`` is no cap."""
 
 
 @dataclass(frozen=True, slots=True)

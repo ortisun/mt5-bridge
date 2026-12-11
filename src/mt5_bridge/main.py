@@ -290,6 +290,7 @@ LIMIT_ENV_VARS = (
     "MT5_BRIDGE_MAX_ORDERS_PER_MINUTE",
     "MT5_BRIDGE_MAX_OPEN_NOTIONAL",
     "MT5_BRIDGE_MAX_DAILY_LOSS",
+    "MT5_BRIDGE_MAX_MARGIN_RATIO",
     POSITION_LIMITS_ENV_VAR,
 )
 """The limits a ``live`` bridge refuses to start without (plan §107)."""
@@ -330,7 +331,21 @@ def _load_limits_config(env: Mapping[str, str]) -> LimitsConfig:
         max_orders_per_minute=int(orders_per_minute),
         max_open_notional=_above_zero(env, "MT5_BRIDGE_MAX_OPEN_NOTIONAL", "1000000"),
         max_daily_loss=_above_zero(env, "MT5_BRIDGE_MAX_DAILY_LOSS", "50000"),
+        max_margin_ratio=_margin_ratio(env),
     )
+
+
+def _margin_ratio(env: Mapping[str, str]) -> Decimal | None:
+    """``MT5_BRIDGE_MAX_MARGIN_RATIO``: the most of the equity the margin in
+    use may reach with a new order, above zero and at most 1; unset is no
+    cap (refused in ``live``)."""
+    name = "MT5_BRIDGE_MAX_MARGIN_RATIO"
+    if not env.get(name, "").strip():
+        return None
+    ratio = _above_zero(env, name, "1")
+    if ratio > 1:
+        raise ValueError(f"{name} must be at most 1, not {ratio}")
+    return ratio
 
 
 def _load_position_limits(env: Mapping[str, str]) -> PositionLimits | None:

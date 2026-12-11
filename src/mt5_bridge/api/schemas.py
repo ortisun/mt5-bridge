@@ -303,6 +303,7 @@ class LimitsResponse(ApiModel):
     max_orders_per_minute: int
     max_open_notional: DecimalStr
     max_daily_loss: DecimalStr
+    max_margin_ratio: DecimalStr | None
     position_limits: list[RootPositionLimitResponse] | None
 
 

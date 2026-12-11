@@ -490,6 +490,10 @@ class FakeMt5Client:
         """Move the account's equity, as profit and loss would."""
         self._account = dataclasses.replace(self._account, equity=equity)
 
+    def set_margin(self, margin: Decimal) -> None:
+        """The margin the broker holds for the open positions and orders."""
+        self._account = dataclasses.replace(self._account, margin=margin)
+
     def simulate_disconnect(self) -> None:
         """Model the terminal dropping out from under the bridge."""
         self._connected = False
