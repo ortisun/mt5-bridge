@@ -51,7 +51,7 @@ class AdapterConfig:
         if timeout <= 0:
             raise ConfigError("MT5_BRIDGE_MCP_TIMEOUT_SECONDS must be greater than zero")
 
-        tools_value = env.get("MT5_BRIDGE_MCP_TOOLS", "").strip().lower() or ToolSet.ALL.value
+        tools_value = env.get("MT5_BRIDGE_MCP_TOOLS", "").strip().lower() or ToolSet.READ.value
         try:
             tools = ToolSet(tools_value)
         except ValueError as error:

@@ -58,6 +58,12 @@ CREATE TABLE IF NOT EXISTS sequence_log (
     PRIMARY KEY (stream, seq)
 );
 
+CREATE TABLE IF NOT EXISTS dead_man_lease (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    expires_at_ms INTEGER,
+    updated_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS sequence_log_floor (
     stream TEXT PRIMARY KEY,
     floor_seq INTEGER NOT NULL

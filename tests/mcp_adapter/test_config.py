@@ -12,7 +12,7 @@ def test_the_default_is_the_local_bridge() -> None:
     assert config.bridge_url == DEFAULT_URL
     assert config.ca_file is None
     assert config.timeout_seconds == 30
-    assert config.tools is ToolSet.ALL
+    assert config.tools is ToolSet.READ
 
 
 def test_the_address_the_ca_file_and_the_timeout_come_from_the_environment() -> None:
@@ -37,7 +37,7 @@ def test_a_timeout_that_is_not_a_positive_number_is_refused(value: str) -> None:
 
 @pytest.mark.parametrize(
     ("value", "expected"),
-    [("read", ToolSet.READ), (" Trade ", ToolSet.TRADE), ("ALL", ToolSet.ALL), ("", ToolSet.ALL)],
+    [("read", ToolSet.READ), (" Trade ", ToolSet.TRADE), ("ALL", ToolSet.ALL), ("", ToolSet.READ)],
 )
 def test_the_tool_set_comes_from_the_environment(value: str, expected: ToolSet) -> None:
     assert AdapterConfig.from_env({"MT5_BRIDGE_MCP_TOOLS": value}).tools is expected

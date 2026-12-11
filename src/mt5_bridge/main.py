@@ -15,7 +15,7 @@ import os
 import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import time, timedelta
+from datetime import UTC, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
 
 from mt5_bridge.accounts import (
@@ -36,7 +36,7 @@ from mt5_bridge.core.clock_drift import ClockDriftState
 from mt5_bridge.core.daily_loss_baseline import DailyLossBaseline, TradingDayPolicy
 from mt5_bridge.core.daily_loss_latch import DailyLossLatch
 from mt5_bridge.core.database import BridgeDatabase
-from mt5_bridge.core.dead_man_switch import DeadManSwitch
+from mt5_bridge.core.dead_man_switch import DeadManLeaseStore, DeadManSwitch
 from mt5_bridge.core.kill_switch import KillSwitch
 from mt5_bridge.core.limits_guard import LimitsConfig, LimitsGuard
 from mt5_bridge.core.limits_state_provider import AccountEquityTracker, compute_limits_state
@@ -573,7 +573,16 @@ def boot(
     journal = OrderJournal(db)
     sequence_log = SequenceLog(db)
     kill_switch = KillSwitch(db, now=clock.now_utc(), metrics=metrics)
-    dead_man_switch = DeadManSwitch(timeout_seconds=settings.dead_man_timeout_seconds)
+    dead_man_switch = DeadManSwitch(
+        timeout_seconds=settings.dead_man_timeout_seconds, store=DeadManLeaseStore(db)
+    )
+    if dead_man_switch.expires_at_ms is not None:
+        # A lease from before the restart: its client must keep heartbeating,
+        # or the first sweep after its deadline cancels the open orders.
+        logger.warning(
+            "dead-man lease kept across the restart; it expires at %s",
+            datetime.fromtimestamp(dead_man_switch.expires_at_ms / 1000, UTC).isoformat(),
+        )
     worker = BridgeWorker(client, max_market_poll_backlog=settings.market_poll_backlog_limit)
     worker.start()
 

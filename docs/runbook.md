@@ -485,6 +485,14 @@ triggered the halt no longer holds. A dead-man expiry fires once per lease:
 after its CANCEL_ALL the switch stays disarmed until the next heartbeat,
 so the rearm holds.
 
+The lease is kept in the bridge database, so a restart does not forget it.
+A client that dies while the bridge is down has its orders canceled at the
+first sweep after boot, once the deadline has passed; boot logs the
+deadline of a kept lease. The other side of this: a session that ended
+without `DELETE /v1/heartbeat` and was followed by a restart (a VM restart
+overnight, say) latches `CANCEL_ALL` at the first sweep. Release the lease
+at the end of every session.
+
 A client that ends its work normally (a session that closed, a process that
 stops on purpose) calls `DELETE /v1/heartbeat` before it goes quiet. That
 releases the lease, so its silence afterwards does not engage `CANCEL_ALL`
@@ -504,7 +512,7 @@ Its write calls are in the audit log, from the address of the machine the
 adapter runs on; the bridge does not tell one client from another.
 
 - **What an agent may do** is the adapter's `MT5_BRIDGE_MCP_TOOLS`, set where
-  the host starts it: `read` sends nothing to the market, `trade` adds the
+  the host starts it: `read` (the default) sends nothing to the market, `trade` adds the
   order tools and the kill switch, `all` adds rearming the kill switch and
   reconciling an order. Give an agent `trade` at most, so that both stay
   with the operator. This narrows what the agent is offered; it does not stop

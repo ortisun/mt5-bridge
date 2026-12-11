@@ -198,9 +198,9 @@ the one before:
 
 | Value | Tools |
 | --- | --- |
-| `read` | every GET operation and `check_order`: market data, the account, the journal, the history. Nothing reaches the market. |
+| `read` (default) | every GET operation and `check_order`: market data, the account, the journal, the history. Nothing reaches the market. |
 | `trade` | adds `submit_order`, `amend_order`, `cancel_order`, `replace_order`, `amend_position`, `close_position_by`, `activate_kill_switch` and `heartbeat` |
-| `all` (default) | adds the operator's tools, `rearm_kill_switch`, `release_heartbeat`, `reconcile_order` and `activate_account` |
+| `all` | adds the operator's tools, `rearm_kill_switch`, `release_heartbeat`, `reconcile_order` and `activate_account` |
 
 A tool outside the set is not listed, and a call to it is answered as an
 unknown tool without reaching the bridge. The server instructions tell the
@@ -221,7 +221,7 @@ Settings come from the environment the host gives the adapter's process:
 | `MT5_BRIDGE_MCP_URL` | `http://127.0.0.1:8765` | address of the bridge; `https://` when the bridge uses TLS |
 | `MT5_BRIDGE_MCP_CA_FILE` | | CA certificate, when the bridge uses TLS with a private CA |
 | `MT5_BRIDGE_MCP_TIMEOUT_SECONDS` | `30` | timeout of one call to the bridge |
-| `MT5_BRIDGE_MCP_TOOLS` | `all` | the tools offered: `read`, `trade` or `all` ([Tool sets](#tool-sets)) |
+| `MT5_BRIDGE_MCP_TOOLS` | `read` | the tools offered: `read`, `trade` or `all` ([Tool sets](#tool-sets)) |
 
 An invalid value stops the adapter at start with a message that names the
 variable; a host reports it as a server that failed to connect.
@@ -295,9 +295,10 @@ it: bind it only to an address on a network you control.
 
 ## Letting an agent trade
 
-With the default tool set an agent can trade: the order tools send real
-orders, held back only by the bridge's limits and its kill switch. To let an
-agent look without trading, start its adapter with `MT5_BRIDGE_MCP_TOOLS=read`.
+The default tool set is `read`: an agent can look but not trade. To let it
+trade, start its adapter with `MT5_BRIDGE_MCP_TOOLS=trade`; the order tools
+then send real orders, held back only by the bridge's limits and its kill
+switch.
 `trade` keeps rearming the kill switch, releasing the dead-man lease and
 reconciling an order out of the agent's reach; the operator does those ([runbook.md](runbook.md)).
 
