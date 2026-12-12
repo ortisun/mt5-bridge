@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: mt5-bridge
-  version: "1.5.0"
+  version: "1.6.0"
   description: >
     REST v1 contract for the MT5 bridge (plan §114). The bridge is a thin,
     idempotent gateway between its clients and a Windows MetaTrader5 terminal:
@@ -456,6 +456,16 @@ paths:
     patch:
       operationId: amendOrder
       summary: Amend supported price/protections/expiry; does not change volume/type.
+      description: >
+        An amend passes the controls of a new order. It is refused (409
+        amend-refused) while the kill switch is engaged or an account switch
+        runs, and while the symbol has an UNKNOWN order; a drifting clock is
+        503 clock-drift-exceeded and a disconnected terminal 503
+        terminal-unavailable. An amend that moves price or stop_limit_price
+        is checked by the limits as a new order of the same volume at the
+        new price, without the order's old exposure; once the terminal
+        accepts it, the order's exposure is counted at the new price. To
+        leave a working order under the kill switch, cancel it.
       parameters:
         - { $ref: "#/components/parameters/ClientOrderId" }
       requestBody:
@@ -471,7 +481,10 @@ paths:
               schema: { $ref: "#/components/schemas/Order" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
-          description: The order is not in an amendable state.
+          description: >
+            The order is not in an amendable state or another amend of it is
+            in flight (order-state-conflict), or a pre-trade control refused
+            the amend (amend-refused).
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -554,6 +567,38 @@ paths:
               schema: { $ref: "#/components/schemas/Problem" }
         "500": { $ref: "#/components/responses/InternalError" }
         "503": { $ref: "#/components/responses/ServiceUnavailable" }
+  /v1/orders/{client_order_id}/resolve:
+    post:
+      operationId: resolveOrder
+      summary: Settle one UNKNOWN order by hand (plan §56).
+      description: >
+        The operator's act, audited, for an order that reconciliation could
+        not decide once its outcome is known outside the bridge (the
+        terminal's positions and deals, the broker). The order takes the
+        state given; the bridge records it and never guesses. Until then an
+        UNKNOWN order blocks its symbol and a rearm of the kill switch.
+      parameters:
+        - { $ref: "#/components/parameters/ClientOrderId" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ResolveOrderRequest" }
+      responses:
+        "200":
+          description: The entry in the state given.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Order" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: The entry is not UNKNOWN.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
   /v1/positions:
     get:
       operationId: listPositions
@@ -633,8 +678,9 @@ paths:
         order (TRADE_ACTION_CLOSE_BY). Journaled as one order of type
         CLOSE_BY and idempotent by client_order_id like POST /v1/orders:
         repeating the request returns the recorded order, also once the
-        positions are gone. It only lowers exposure, so the open-notional and
-        daily-loss limits do not block it; the kill switch does. Audited. A
+        positions are gone. It only lowers exposure, so neither the
+        open-notional and daily-loss limits nor the kill switch, in any
+        state, block it. Audited. A
         netting account has no close-by: the answer is
         unsupported-venue-capability.
       parameters:
@@ -711,6 +757,16 @@ paths:
     post:
       operationId: activateKillSwitch
       summary: "{action: HALT_NEW_ORDERS | CANCEL_ALL | FLATTEN}"
+      description: >
+        Every state but NORMAL refuses new orders, with two exceptions that
+        only lower exposure: a MARKET order that closes a named position
+        (position_ticket) and a close-by. CANCEL_ALL cancels every working
+        order. FLATTEN cancels every working order first, then sends one
+        closing MARKET order per open position; those orders stop only for a
+        disconnected terminal or an account switch, never for a limit, the
+        clock drift, an UNKNOWN order or an unknown point value. A FLATTEN
+        may be repeated: each one closes what is still open. Rearming is
+        DELETE.
       requestBody:
         required: true
         content:
@@ -718,10 +774,13 @@ paths:
             schema: { $ref: "#/components/schemas/KillSwitchRequest" }
       responses:
         "200":
-          description: Resulting (escalation-only) kill-switch state.
+          description: >
+            The resulting (escalation-only) state and what the action did:
+            the working orders canceled, FLATTEN's closing orders and whether
+            the account is flat afterwards.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/KillSwitchStatus" }
+              schema: { $ref: "#/components/schemas/KillSwitchActivation" }
         "413": { $ref: "#/components/responses/PayloadTooLarge" }
         "422": { $ref: "#/components/responses/ValidationError" }
         "500": { $ref: "#/components/responses/InternalError" }
@@ -729,12 +788,46 @@ paths:
     delete:
       operationId: rearmKillSwitch
       summary: Rearm — return the kill switch to NORMAL.
+      description: >
+        The operator's act: it needs a reason, kept as the state's reason
+        ("rearmed: <reason>") and in the audit log, and it is refused while
+        any order is UNKNOWN, since the exposure the limits would count is
+        then not known. Reconcile those orders first.
+      parameters:
+        - name: reason
+          in: query
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 500 }
       responses:
         "200":
           description: Kill switch returned to NORMAL.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/KillSwitchStatus" }
+        "409":
+          description: An order is UNKNOWN (rearm-refused); the switch is unchanged.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+  /v1/limits:
+    get:
+      operationId: getLimits
+      summary: The limits every new order is checked against.
+      description: >
+        The limits loaded at boot from the environment; they change only with
+        a restart. A null symbol_allowlist permits every symbol the terminal
+        exposes; a null position_limits caps no root. A live bridge refuses to
+        start unless every limit is set and every allowlisted symbol belongs
+        to a capped root. A loss at max_daily_loss latches the kill switch.
+      responses:
+        "200":
+          description: The loaded limits.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Limits" }
         "500": { $ref: "#/components/responses/InternalError" }
         "503": { $ref: "#/components/responses/ServiceUnavailable" }
   /v1/heartbeat:
@@ -748,6 +841,26 @@ paths:
       responses:
         "204":
           description: Lease renewed.
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+    delete:
+      operationId: releaseHeartbeat
+      summary: Release the dead-man lease.
+      description: >
+        For a client that ends its work normally: a released lease never
+        expires, so the client's silence afterwards cancels nothing. The next
+        heartbeat arms a new lease. A lease that has already expired is not
+        released (`lease` is EXPIRED): the bridge cancels the open orders as
+        for any expiry. Releasing changes neither the kill switch nor any
+        order.
+      responses:
+        "200":
+          description: >
+            What the release found: RELEASED (a live lease ended), NONE (there
+            was no lease), EXPIRED (the lease had expired and was kept).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HeartbeatRelease" }
         "500": { $ref: "#/components/responses/InternalError" }
         "503": { $ref: "#/components/responses/ServiceUnavailable" }
 components:
@@ -1361,9 +1474,12 @@ components:
             volume other open orders against the position do not already
             close; otherwise it is journaled as REJECTED with the reason. A
             MARKET order that fits only lowers exposure, so the
-            open-notional, daily-loss and fresh-quote rules do not block it;
-            a resting one keeps every rule. The kill switch blocks both. On a hedging account an order without it opens a new
-            position even when it is opposite to an open one.
+            open-notional, daily-loss and fresh-quote rules do not block it,
+            and neither does the kill switch in any state, so a client whose
+            kill switch latched can still leave its position; a resting one
+            keeps every rule, the kill switch included. On a hedging account
+            an order without it opens a new position even when it is
+            opposite to an open one.
     AmendPositionRequest:
       type: object
       description: >
@@ -1381,6 +1497,20 @@ components:
         opposite_ticket:
           type: integer
           description: An open position of the same symbol on the other side.
+    ResolveOrderRequest:
+      type: object
+      additionalProperties: false
+      required: [state, reason]
+      properties:
+        state:
+          type: string
+          enum: [FILLED, CANCELED, REJECTED, EXPIRED]
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          pattern: "\\S"
+          description: How the outcome was established; kept in the order's reason and the audit log.
     AmendOrderRequest:
       type: object
       properties:
@@ -1443,6 +1573,105 @@ components:
           enum: [NORMAL, HALTED, CANCELED_ALL, FLATTENED]
         reason: { type: ["string", "null"] }
         updated_at: { type: string, format: date-time }
+    KillSwitchActivation:
+      allOf:
+        - $ref: "#/components/schemas/KillSwitchStatus"
+        - type: object
+          required: [canceled, cancel_failed, closing_orders, flat]
+          properties:
+            canceled:
+              type: array
+              description: >
+                CANCEL_ALL and FLATTEN: tickets of the working orders the
+                terminal canceled.
+              items: { type: integer }
+            cancel_failed:
+              type: array
+              description: Tickets of the working orders the terminal did not cancel.
+              items: { type: integer }
+            closing_orders:
+              type: array
+              description: >
+                FLATTEN: one closing MARKET order per open position, as
+                journaled; read each state, a closing order can be REJECTED
+                or UNKNOWN.
+              items: { $ref: "#/components/schemas/Order" }
+            flat:
+              type: ["boolean", "null"]
+              description: >
+                FLATTEN: true when the terminal reports no open position
+                afterwards, false when one is still open, null when it could
+                not tell, and for the other actions.
+    Limits:
+      type: object
+      additionalProperties: false
+      required:
+        - environment
+        - symbol_allowlist
+        - max_volume_per_order
+        - max_orders_per_minute
+        - max_open_notional
+        - max_daily_loss
+        - max_margin_ratio
+        - position_limits
+      properties:
+        environment:
+          type: string
+          enum: [demo, paper, live]
+        symbol_allowlist:
+          type: ["array", "null"]
+          items: { type: string }
+        max_volume_per_order: { $ref: "#/components/schemas/Decimal" }
+        max_orders_per_minute: { type: integer, minimum: 1 }
+        max_open_notional: { $ref: "#/components/schemas/Decimal" }
+        max_daily_loss: { $ref: "#/components/schemas/Decimal" }
+        max_margin_ratio:
+          description: >
+            The most of the equity the margin in use (as the terminal reports
+            it) plus a new order's margin (from its calculator) may reach; an
+            order that would pass it is REJECTED. Orders that only lower
+            exposure are not held to it. Null is no cap.
+          oneOf:
+            - { $ref: "#/components/schemas/Decimal" }
+            - { type: "null" }
+        position_limits:
+          type: ["array", "null"]
+          description: >
+            The most contracts of each futures root an account may hold or be
+            working on one side, across every expiry of the root.
+          items: { $ref: "#/components/schemas/RootPositionLimit" }
+    RootPositionLimit:
+      type: object
+      additionalProperties: false
+      required: [root, max_position, max_order, max_traded_per_day, window]
+      properties:
+        root: { type: string }
+        max_position: { type: integer, minimum: 1 }
+        max_order:
+          type: ["integer", "null"]
+          minimum: 1
+          description: Contracts in one order; null caps only by max_volume_per_order.
+        max_traded_per_day:
+          type: ["integer", "null"]
+          minimum: 1
+          description: >
+            Contracts traded in the trading day, both sides, with the working
+            orders counted as if they filled; null is no cap.
+        window:
+          type: ["string", "null"]
+          pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]-([01][0-9]|2[0-3]):[0-5][0-9]$"
+          description: >
+            "HH:MM-HH:MM", local times in the trading-day time zone, Monday
+            to Friday, in which an order may add exposure to the root; outside
+            it such an order and an amend are refused, a close is not. Null
+            is any time.
+    HeartbeatRelease:
+      type: object
+      required: [lease]
+      properties:
+        lease:
+          type: string
+          enum: [RELEASED, NONE, EXPIRED]
     ReplaceOutcomeBase:
       type: object
       required: [operation_id, outcome, original, new]

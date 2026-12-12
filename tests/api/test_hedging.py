@@ -1,10 +1,14 @@
 """Hedging accounts: closing a position by its ticket, close-by, a position's
 protections, FLATTEN by position, and the positions stream channel."""
 
+import asyncio
 import dataclasses
 from decimal import Decimal
 from typing import Any
 
+import pytest
+
+from mt5_bridge.api.background import sweep_dead_man_once
 from mt5_bridge.mt5.errors import Mt5ConnectionLost
 from mt5_bridge.mt5.fake_client import FakeMt5Client
 from mt5_bridge.mt5.models import (
@@ -116,17 +120,48 @@ class TestClosingByTicket:
         assert opening.json()["state"] == "REJECTED"
         assert closing.json()["state"] == "FILLED"
 
-    def test_the_kill_switch_still_blocks_a_closing_order(self) -> None:
+    @pytest.mark.parametrize("action", ["HALT_NEW_ORDERS", "CANCEL_ALL"])
+    def test_a_market_close_of_a_named_position_passes_the_kill_switch(self, action: str) -> None:
+        """A client whose kill switch latched (a dead-man expiry, an operator's
+        halt) must still be able to leave its position: the order only lowers
+        exposure, and nothing else could close it but the broker or a person."""
+        app, _fake, state = hedging_app()
+        with TypedTestClient(app) as http:
+            ticket = open_position(http, "o-1", "BUY", "2")
+            http.post("/v1/kill-switch", json={"action": action})
+            closing = http.post(
+                "/v1/orders", json=order("c-1", "SELL", "2", position_ticket=ticket)
+            )
+            positions = http.get("/v1/positions").json()
+
+        assert closing.json()["state"] == "FILLED"
+        assert positions == []
+        assert state.kill_switch.status().state.value != "NORMAL"  # still latched
+
+    def test_the_kill_switch_still_blocks_what_is_not_a_market_close_of_a_named_position(
+        self,
+    ) -> None:
         app, _fake, _state = hedging_app()
         with TypedTestClient(app) as http:
-            ticket = open_position(http, "o-1", "BUY")
+            ticket = open_position(http, "o-1", "BUY", "2")
             http.post("/v1/kill-switch", json={"action": "HALT_NEW_ORDERS"})
-            closing = http.post("/v1/orders", json=order("c-1", "SELL", position_ticket=ticket))
+            opening = http.post("/v1/orders", json=order("o-2", "BUY"))
+            unnamed = http.post("/v1/orders", json=order("c-1", "SELL"))
+            resting = http.post(
+                "/v1/orders",
+                json=order("c-2", "SELL", type="LIMIT", price="200", position_ticket=ticket),
+            )
+            too_much = http.post(
+                "/v1/orders", json=order("c-3", "SELL", "3", position_ticket=ticket)
+            )
 
-        assert (closing.json()["state"], closing.json()["reason"]) == (
-            "REJECTED",
-            "kill switch engaged",
-        )
+        for refused in (opening, unnamed, resting):
+            assert (refused.json()["state"], refused.json()["reason"]) == (
+                "REJECTED",
+                "kill switch engaged",
+            )
+        assert too_much.json()["state"] == "REJECTED"
+        assert "exceeds" in too_much.json()["reason"]
 
     def test_flatten_closes_every_position_by_its_ticket(self) -> None:
         app, _fake, _state = hedging_app()
@@ -191,6 +226,21 @@ class TestCloseBy:
         assert again.json() == first.json()
         assert other.status_code == 409
         assert other.json()["code"] == "IdempotencyConflict"
+
+    def test_a_close_by_passes_the_kill_switch(self) -> None:
+        app, _fake, _state = hedging_app()
+        with TypedTestClient(app) as http:
+            long = open_position(http, "o-1", "BUY", "2")
+            short = open_position(http, "o-2", "SELL", "2")
+            http.post("/v1/kill-switch", json={"action": "CANCEL_ALL"})
+            response = http.post(
+                f"/v1/positions/{long}/close-by",
+                json={"client_order_id": "cb-1", "opposite_ticket": short},
+            )
+            positions = http.get("/v1/positions").json()
+
+        assert response.json()["state"] == "FILLED"
+        assert positions == []
 
     def test_positions_on_the_same_side_are_a_position_state_conflict(self) -> None:
         app, _fake, state = hedging_app()
@@ -465,6 +515,30 @@ class TestClosingVolumeIsClaimed:
         # was not. A resting close keeps the rule.
         assert resting.json()["state"] == "REJECTED"
         assert "max_open_notional" in resting.json()["reason"]
+
+
+class TestClosingUnderTheKillSwitchOnANettingAccount:
+    def test_a_dead_man_latch_still_lets_the_client_close_its_position(self) -> None:
+        """The demo of 2026-12-08: the lease expired while a position was open,
+        the kill switch latched CANCEL_ALL, and every later close was refused."""
+        clock = FixedClock(NOW_MS)
+        app, fake, state = build_test_app(dead_man_timeout_seconds=1, clock=clock)
+        quote(fake)
+        with TypedTestClient(app) as http:
+            http.post("/v1/heartbeat")
+            ticket = open_position(http, "o-1", "BUY", "2")
+            clock.advance(5)
+            asyncio.run(sweep_dead_man_once(state))
+            closing = http.post(
+                "/v1/orders", json=order("c-1", "SELL", "2", position_ticket=ticket)
+            )
+            reopening = http.post("/v1/orders", json=order("o-2", "BUY"))
+            positions = http.get("/v1/positions").json()
+
+        assert state.kill_switch.status().state.value == "CANCELED_ALL"
+        assert closing.json()["state"] == "FILLED"
+        assert reopening.json()["state"] == "REJECTED"
+        assert positions == []
 
 
 class TestTheLastCheckRunsWithTheSend:

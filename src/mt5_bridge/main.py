@@ -15,8 +15,8 @@ import os
 import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import time, timedelta
-from decimal import Decimal
+from datetime import UTC, datetime, time, timedelta
+from decimal import Decimal, InvalidOperation
 
 from mt5_bridge.accounts import (
     AccountCatalogue,
@@ -34,8 +34,9 @@ from mt5_bridge.core.account_switch import AccountSwitcher, ActiveAccountStore
 from mt5_bridge.core.book_subscriptions import BookSubscriptions
 from mt5_bridge.core.clock_drift import ClockDriftState
 from mt5_bridge.core.daily_loss_baseline import DailyLossBaseline, TradingDayPolicy
+from mt5_bridge.core.daily_loss_latch import DailyLossLatch
 from mt5_bridge.core.database import BridgeDatabase
-from mt5_bridge.core.dead_man_switch import DeadManSwitch
+from mt5_bridge.core.dead_man_switch import DeadManLeaseStore, DeadManSwitch
 from mt5_bridge.core.kill_switch import KillSwitch
 from mt5_bridge.core.limits_guard import LimitsConfig, LimitsGuard
 from mt5_bridge.core.limits_state_provider import AccountEquityTracker, compute_limits_state
@@ -46,6 +47,8 @@ from mt5_bridge.core.observability import Observability, configure_observability
 from mt5_bridge.core.order_journal import OrderJournal
 from mt5_bridge.core.order_service import OrderService
 from mt5_bridge.core.pollers import ExecutionPoller
+from mt5_bridge.core.position_limits import ENV_VAR as POSITION_LIMITS_ENV_VAR
+from mt5_bridge.core.position_limits import PositionLimits, parse_position_limits
 from mt5_bridge.core.reconciliation import reconcile_on_boot
 from mt5_bridge.core.replace_operations import ReplaceOperationStore
 from mt5_bridge.core.sequence_log import SequenceLog
@@ -281,6 +284,35 @@ def grpc_serve_options(env: Mapping[str, str], http: ServeOptions) -> GrpcServeO
     )
 
 
+LIMIT_ENV_VARS = (
+    "MT5_BRIDGE_SYMBOL_ALLOWLIST",
+    "MT5_BRIDGE_MAX_VOLUME_PER_ORDER",
+    "MT5_BRIDGE_MAX_ORDERS_PER_MINUTE",
+    "MT5_BRIDGE_MAX_OPEN_NOTIONAL",
+    "MT5_BRIDGE_MAX_DAILY_LOSS",
+    "MT5_BRIDGE_MAX_MARGIN_RATIO",
+    POSITION_LIMITS_ENV_VAR,
+)
+"""The limits a ``live`` bridge refuses to start without (plan §107)."""
+
+
+@dataclass(frozen=True, slots=True)
+class LoadedLimits:
+    config: LimitsConfig
+    position_limits: PositionLimits | None
+
+
+def _above_zero(env: Mapping[str, str], name: str, default: str) -> Decimal:
+    raw = env.get(name, "").strip() or default
+    try:
+        value = Decimal(raw)
+    except InvalidOperation as error:
+        raise ValueError(f"{name} must be a number above zero, not {raw!r}") from error
+    if not value.is_finite() or value <= 0:
+        raise ValueError(f"{name} must be a number above zero, not {raw!r}")
+    return value
+
+
 def _load_limits_config(env: Mapping[str, str]) -> LimitsConfig:
     allowlist_raw = env.get("MT5_BRIDGE_SYMBOL_ALLOWLIST")
     allowlist = (
@@ -288,13 +320,77 @@ def _load_limits_config(env: Mapping[str, str]) -> LimitsConfig:
         if allowlist_raw
         else None
     )
+    orders_per_minute = _above_zero(env, "MT5_BRIDGE_MAX_ORDERS_PER_MINUTE", "20")
+    if orders_per_minute != orders_per_minute.to_integral_value():
+        raise ValueError(
+            f"MT5_BRIDGE_MAX_ORDERS_PER_MINUTE must be a whole number, not {orders_per_minute}"
+        )
     return LimitsConfig(
         symbol_allowlist=allowlist,
-        max_volume_per_order=Decimal(env.get("MT5_BRIDGE_MAX_VOLUME_PER_ORDER", "10")),
-        max_orders_per_minute=int(env.get("MT5_BRIDGE_MAX_ORDERS_PER_MINUTE", "20")),
-        max_open_notional=Decimal(env.get("MT5_BRIDGE_MAX_OPEN_NOTIONAL", "1000000")),
-        max_daily_loss=Decimal(env.get("MT5_BRIDGE_MAX_DAILY_LOSS", "50000")),
+        max_volume_per_order=_above_zero(env, "MT5_BRIDGE_MAX_VOLUME_PER_ORDER", "10"),
+        max_orders_per_minute=int(orders_per_minute),
+        max_open_notional=_above_zero(env, "MT5_BRIDGE_MAX_OPEN_NOTIONAL", "1000000"),
+        max_daily_loss=_above_zero(env, "MT5_BRIDGE_MAX_DAILY_LOSS", "50000"),
+        max_margin_ratio=_margin_ratio(env),
     )
+
+
+def _margin_ratio(env: Mapping[str, str]) -> Decimal | None:
+    """``MT5_BRIDGE_MAX_MARGIN_RATIO``: the most of the equity the margin in
+    use may reach with a new order, above zero and at most 1; unset is no
+    cap (refused in ``live``)."""
+    name = "MT5_BRIDGE_MAX_MARGIN_RATIO"
+    if not env.get(name, "").strip():
+        return None
+    ratio = _above_zero(env, name, "1")
+    if ratio > 1:
+        raise ValueError(f"{name} must be at most 1, not {ratio}")
+    return ratio
+
+
+def _load_position_limits(env: Mapping[str, str]) -> PositionLimits | None:
+    """``MT5_BRIDGE_POSITION_LIMITS``; unset leaves positions unlimited."""
+    raw = env.get(POSITION_LIMITS_ENV_VAR, "").strip()
+    return parse_position_limits(raw) if raw else None
+
+
+def load_limits(env: Mapping[str, str], *, environment: str) -> LoadedLimits:
+    """The limits, refused at boot when malformed. A ``live`` bridge also
+    refuses a limit left to its default, sized for a demo account, and an
+    allowlisted symbol whose root has no position limit: every symbol it may
+    trade is capped (plan §107, fail closed)."""
+    if environment == "live":
+        missing = [name for name in LIMIT_ENV_VARS if not env.get(name, "").strip()]
+        if missing:
+            raise RuntimeError(
+                "the live environment needs every limit set explicitly; missing: "
+                + ", ".join(missing)
+            )
+    loaded = LoadedLimits(
+        config=_load_limits_config(env), position_limits=_load_position_limits(env)
+    )
+    if environment == "live":
+        allowlist = loaded.config.symbol_allowlist or frozenset()
+        roots = loaded.position_limits
+        uncapped = sorted(s for s in allowlist if roots is None or roots.root_of(s) is None)
+        if uncapped:
+            raise RuntimeError(
+                "the live environment caps every allowlisted symbol; no root of "
+                f"{POSITION_LIMITS_ENV_VAR} covers {', '.join(uncapped)}"
+            )
+    return loaded
+
+
+def refuse_live_hedging(environment: str, accounting: PositionAccounting) -> None:
+    """A ``live`` bridge runs only on a NETTING account. The per-side
+    position cap and the close rules have been tested only on the fake's
+    hedging mode, never on a real hedging account (plan §107, fail closed);
+    the boot check of the terminal's mode then keeps the account NETTING."""
+    if environment == "live" and accounting is PositionAccounting.HEDGING:
+        raise RuntimeError(
+            "the live environment runs only on a NETTING account; "
+            "MT5_BRIDGE_POSITION_ACCOUNTING is HEDGING"
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -393,6 +489,10 @@ def boot(
     the first boot, and the account can be switched through the API.
     """
     settings = BridgeSettings.from_env(env)
+    # Before anything starts: a malformed limit stops the boot, never a later order.
+    limits = load_limits(env, environment=settings.environment)
+    refuse_live_hedging(settings.environment, settings.expected_position_accounting)
+    position_limits = limits.position_limits
     trading_day_policy = TradingDayPolicy(settings.trading_day_time_zone)
     reader = secrets if secrets is not None else EnvironmentSecretReader(env)
     clock: Clock = SystemClock()
@@ -486,7 +586,16 @@ def boot(
     journal = OrderJournal(db)
     sequence_log = SequenceLog(db)
     kill_switch = KillSwitch(db, now=clock.now_utc(), metrics=metrics)
-    dead_man_switch = DeadManSwitch(timeout_seconds=settings.dead_man_timeout_seconds)
+    dead_man_switch = DeadManSwitch(
+        timeout_seconds=settings.dead_man_timeout_seconds, store=DeadManLeaseStore(db)
+    )
+    if dead_man_switch.expires_at_ms is not None:
+        # A lease from before the restart: its client must keep heartbeating,
+        # or the first sweep after its deadline cancels the open orders.
+        logger.warning(
+            "dead-man lease kept across the restart; it expires at %s",
+            datetime.fromtimestamp(dead_man_switch.expires_at_ms / 1000, UTC).isoformat(),
+        )
     worker = BridgeWorker(client, max_market_poll_backlog=settings.market_poll_backlog_limit)
     worker.start()
 
@@ -520,6 +629,8 @@ def boot(
     else:
         equity_tracker.record(baseline.baseline_equity, now=boot_time)
     equity_tracker.record(account.equity, now=boot_time)  # current reading either way
+    equity_tracker.trading_day = trading_day_policy.trading_day(boot_time)
+    limits_config = limits.config
 
     terminal_watchdog_state = TerminalWatchdogState(connected=True)
     terminal_reconnect = (
@@ -532,7 +643,7 @@ def boot(
         journal=journal,
         replace_operations=ReplaceOperationStore(db),
         sequence_log=sequence_log,
-        limits_guard=LimitsGuard(_load_limits_config(env)),
+        limits_guard=LimitsGuard(limits_config),
         kill_switch=kill_switch,
         worker=worker,
         clock=clock,
@@ -543,6 +654,7 @@ def boot(
             clock=clock,
             equity_max_age_seconds=settings.equity_max_age_seconds,
             excluding=client_order_id,
+            account=active_account.account_id,
         ),
         clock_drift_state=clock_drift_state,
         clock_drift_threshold_seconds=settings.clock_drift_threshold_seconds,
@@ -550,7 +662,11 @@ def boot(
         reconciliation_window=timedelta(hours=settings.reconciliation_window_hours),
         quote_max_age_seconds=settings.quote_max_age_seconds,
         terminal_watchdog_state=terminal_watchdog_state,
+        position_limits=position_limits,
         position_accounting=settings.expected_position_accounting,
+        trading_day_policy=trading_day_policy,
+        required_lease=dead_man_switch if settings.require_lease else None,
+        active_account=active_account,
     )
     secret_registry.add(
         collect_bridge_secrets(terminal_password=_resolve_terminal_password(env, reader))
@@ -594,6 +710,13 @@ def boot(
         auction_window=timedelta(seconds=settings.auction_window_seconds),
         terminal_reconnect=terminal_reconnect,
         book_subscriptions=BookSubscriptions(idle_seconds=settings.book_idle_seconds),
+        daily_loss_latch=DailyLossLatch(
+            baselines=DailyLossBaseline(db),
+            trading_day_policy=trading_day_policy,
+            kill_switch=kill_switch,
+            max_daily_loss=limits_config.max_daily_loss,
+            new_account_allowed=catalogue is not None,
+        ),
         health=health,
         metrics_registry=observability.registry,
         metrics=metrics,

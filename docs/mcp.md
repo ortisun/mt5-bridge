@@ -125,6 +125,7 @@ fails when this table and the tools differ.
 | `get_health` | `read` | state of the bridge, the terminal and the broker connection; call it first |
 | `get_terminal` | `read` | terminal build, broker, server, whether algo trading is enabled |
 | `get_account` | `read` | balance, equity, margin, currency, position accounting, and which catalogue account is active |
+| `get_limits` | `read` | the limits every new order is checked against: allowlist, volume per order, rate, open notional, daily loss, position per root |
 | `list_accounts` | `read` | the accounts of the operator's catalogue (OpenBao), never a password |
 | `list_symbols` | `read` | the symbols the terminal offers |
 | `get_symbol` | `read` | one symbol's rules: tick size, volume step and limits, filling modes, trading phase |
@@ -146,10 +147,12 @@ fails when this table and the tools differ.
 | `cancel_order` | `trade` | cancels an open order |
 | `replace_order` | `trade` | cancels an order and sends its replacement, once per `operation_id` |
 | `activate_kill_switch` | `trade` | stops trading: halt new orders, cancel all, or flatten |
-| `heartbeat` | `trade` | arms and feeds the dead-man switch |
+| `heartbeat` | `all` | arms and feeds the dead-man switch |
 | `amend_position` | `trade` | sets or removes a position's stop loss and take profit |
 | `close_position_by` | `trade` | closes a position against an opposite one (hedging accounts), once per `client_order_id` |
-| `rearm_kill_switch` | `all` | returns the kill switch to normal |
+| `rearm_kill_switch` | `all` | returns the kill switch to normal, with a reason; refused while an order is UNKNOWN |
+| `release_heartbeat` | `all` | ends the dead-man lease, so silence no longer cancels open orders |
+| `resolve_order` | `all` | settles an `UNKNOWN` order by hand once its outcome is known, with a reason |
 | `reconcile_order` | `all` | settles an order stuck in `UNKNOWN` from the terminal's history |
 | `activate_account` | `all` | logs the terminal in to another account of the operator's catalogue |
 
@@ -196,9 +199,9 @@ the one before:
 
 | Value | Tools |
 | --- | --- |
-| `read` | every GET operation and `check_order`: market data, the account, the journal, the history. Nothing reaches the market. |
-| `trade` | adds `submit_order`, `amend_order`, `cancel_order`, `replace_order`, `amend_position`, `close_position_by`, `activate_kill_switch` and `heartbeat` |
-| `all` (default) | adds the operator's tools, `rearm_kill_switch`, `reconcile_order` and `activate_account` |
+| `read` (default) | every GET operation and `check_order`: market data, the account, the journal, the history. Nothing reaches the market. |
+| `trade` | adds `submit_order`, `amend_order`, `cancel_order`, `replace_order`, `amend_position`, `close_position_by` and `activate_kill_switch` |
+| `all` | adds the operator's tools, `rearm_kill_switch`, `heartbeat`, `release_heartbeat`, `reconcile_order`, `resolve_order` and `activate_account` |
 
 A tool outside the set is not listed, and a call to it is answered as an
 unknown tool without reaching the bridge. The server instructions tell the
@@ -219,7 +222,7 @@ Settings come from the environment the host gives the adapter's process:
 | `MT5_BRIDGE_MCP_URL` | `http://127.0.0.1:8765` | address of the bridge; `https://` when the bridge uses TLS |
 | `MT5_BRIDGE_MCP_CA_FILE` | | CA certificate, when the bridge uses TLS with a private CA |
 | `MT5_BRIDGE_MCP_TIMEOUT_SECONDS` | `30` | timeout of one call to the bridge |
-| `MT5_BRIDGE_MCP_TOOLS` | `all` | the tools offered: `read`, `trade` or `all` ([Tool sets](#tool-sets)) |
+| `MT5_BRIDGE_MCP_TOOLS` | `read` | the tools offered: `read`, `trade` or `all` ([Tool sets](#tool-sets)) |
 
 An invalid value stops the adapter at start with a message that names the
 variable; a host reports it as a server that failed to connect.
@@ -293,16 +296,19 @@ it: bind it only to an address on a network you control.
 
 ## Letting an agent trade
 
-With the default tool set an agent can trade: the order tools send real
-orders, held back only by the bridge's limits and its kill switch. To let an
-agent look without trading, start its adapter with `MT5_BRIDGE_MCP_TOOLS=read`.
-`trade` keeps rearming the kill switch and reconciling an order out of the
-agent's reach; the operator does those ([runbook.md](runbook.md)).
+The default tool set is `read`: an agent can look but not trade. To let it
+trade, start its adapter with `MT5_BRIDGE_MCP_TOOLS=trade`; the order tools
+then send real orders, held back only by the bridge's limits and its kill
+switch.
+`trade` keeps rearming the kill switch, the dead-man lease and
+reconciling an order out of the agent's reach; the operator does those ([runbook.md](runbook.md)).
 
 Start on a demo account. An agent cannot keep a heartbeat going between its
-turns, so do not rely on the dead-man switch to protect orders an agent
-leaves open: once an agent calls `heartbeat`, its open orders are canceled
-when the calls stop.
+turns, so `heartbeat` is an operator's tool: an agent with `trade` cannot arm
+a lease that would cancel its own orders between turns, and the dead-man
+switch does not protect the orders it leaves open. A bridge started with
+`MT5_BRIDGE_REQUIRE_LEASE=true` refuses every order that adds exposure
+without a live lease, so an agent with `trade` can then only reduce.
 
 ## When something fails
 

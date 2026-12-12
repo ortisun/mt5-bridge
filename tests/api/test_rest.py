@@ -71,7 +71,7 @@ class TestKillSwitch:
         del fake_client
         with TypedTestClient(app) as http:
             halted = http.post("/v1/kill-switch", json={"action": "HALT_NEW_ORDERS"})
-            rearmed = http.delete("/v1/kill-switch")
+            rearmed = http.delete("/v1/kill-switch", params={"reason": "test"})
 
         assert halted.json()["state"] == "HALTED"
         assert rearmed.status_code == 200
@@ -94,7 +94,7 @@ class TestAuditLog:
         del fake_client
         with TypedTestClient(app) as http:
             http.post("/v1/orders", json=submit_body())
-            http.delete("/v1/kill-switch")
+            http.delete("/v1/kill-switch", params={"reason": "test"})
 
         submitted, rearmed = state.audit.list_no_transaction()
         assert (submitted.method, submitted.path) == ("POST", "/v1/orders")

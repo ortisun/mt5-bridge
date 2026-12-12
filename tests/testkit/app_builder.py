@@ -12,7 +12,8 @@ from mt5_bridge.api.app import create_app
 from mt5_bridge.api.app_state import AppState, HealthState
 from mt5_bridge.api.audit import AuditLog
 from mt5_bridge.core.clock_drift import ClockDriftState
-from mt5_bridge.core.daily_loss_baseline import TradingDayPolicy
+from mt5_bridge.core.daily_loss_baseline import DailyLossBaseline, TradingDayPolicy
+from mt5_bridge.core.daily_loss_latch import DailyLossLatch
 from mt5_bridge.core.database import BridgeDatabase
 from mt5_bridge.core.dead_man_switch import DeadManSwitch
 from mt5_bridge.core.kill_switch import KillSwitch
@@ -22,6 +23,7 @@ from mt5_bridge.core.metrics import configure_metrics, register_state_gauges
 from mt5_bridge.core.order_journal import OrderJournal
 from mt5_bridge.core.order_service import OrderService
 from mt5_bridge.core.pollers import ExecutionPoller
+from mt5_bridge.core.position_limits import PositionLimits
 from mt5_bridge.core.replace_operations import ReplaceOperationStore
 from mt5_bridge.core.sequence_log import SequenceLog
 from mt5_bridge.core.terminal_watchdog import TerminalWatchdogState
@@ -58,6 +60,8 @@ def build_test_app_state(
     auction_window_seconds: float = 300,
     terminal_watchdog_state: TerminalWatchdogState | None = None,
     position_accounting: PositionAccounting = PositionAccounting.NETTING,
+    position_limits: PositionLimits | None = None,
+    require_lease: bool = False,
 ) -> tuple[AppState, FakeMt5Client]:
     """``terminal_wrapper`` lets a test wire a decorator (e.g.
     ``ServerWallClockTerminal``) between the worker and the fake terminal —
@@ -81,6 +85,8 @@ def build_test_app_state(
     limits_guard = LimitsGuard(limits_config or permissive_limits_config())
     equity_tracker = AccountEquityTracker()
     equity_tracker.record(account.equity)
+    trading_day_policy = TradingDayPolicy(BridgeSettings.from_env({}).trading_day_time_zone)
+    equity_tracker.trading_day = trading_day_policy.trading_day(clock.now_utc())
     clock_drift_state = ClockDriftState()
     watchdog_state = terminal_watchdog_state or TerminalWatchdogState()
     health = HealthState()
@@ -93,6 +99,7 @@ def build_test_app_state(
         health=health,
         clock=clock,
     )
+    active_account = ActiveAccount(login=account.login, server=account.server)
     order_service = OrderService(
         db=db,
         journal=journal,
@@ -104,13 +111,21 @@ def build_test_app_state(
         clock=clock,
         magic=555,
         limits_state_provider=lambda client_order_id: compute_limits_state(
-            journal=journal, equity_tracker=equity_tracker, clock=clock, excluding=client_order_id
+            journal=journal,
+            equity_tracker=equity_tracker,
+            clock=clock,
+            excluding=client_order_id,
+            account=active_account.account_id,
         ),
         clock_drift_state=clock_drift_state,
         clock_drift_threshold_seconds=2.0,
         metrics=metrics,
         terminal_watchdog_state=watchdog_state,
         position_accounting=position_accounting,
+        position_limits=position_limits,
+        trading_day_policy=trading_day_policy,
+        required_lease=dead_man_switch if require_lease else None,
+        active_account=active_account,
     )
     settings = BridgeSettings.from_env(
         {
@@ -133,8 +148,14 @@ def build_test_app_state(
         execution_poller=ExecutionPoller(db=db, journal=journal, sequence_log=sequence_log),
         clock_drift_state=clock_drift_state,
         equity_tracker=equity_tracker,
-        active_account=ActiveAccount(login=account.login, server=account.server),
-        trading_day_policy=TradingDayPolicy(settings.trading_day_time_zone),
+        active_account=active_account,
+        trading_day_policy=trading_day_policy,
+        daily_loss_latch=DailyLossLatch(
+            baselines=DailyLossBaseline(db),
+            trading_day_policy=trading_day_policy,
+            kill_switch=kill_switch,
+            max_daily_loss=limits_guard.config.max_daily_loss,
+        ),
         terminal_watchdog_state=watchdog_state,
         auction_participation_supported=settings.auction_participation_supported,
         auction_window=timedelta(seconds=settings.auction_window_seconds),
@@ -157,6 +178,8 @@ def build_test_app(
     auction_window_seconds: float = 300,
     terminal_watchdog_state: TerminalWatchdogState | None = None,
     position_accounting: PositionAccounting = PositionAccounting.NETTING,
+    position_limits: PositionLimits | None = None,
+    require_lease: bool = False,
 ) -> tuple[FastAPI, FakeMt5Client, AppState]:
     state, client = build_test_app_state(
         clock=clock,
@@ -168,5 +191,7 @@ def build_test_app(
         auction_window_seconds=auction_window_seconds,
         terminal_watchdog_state=terminal_watchdog_state,
         position_accounting=position_accounting,
+        position_limits=position_limits,
+        require_lease=require_lease,
     )
     return create_app(state), client, state

@@ -20,10 +20,12 @@ from mt5_bridge.api.grpc_api.generated import mt5_bridge_pb2_grpc as pb_grpc
 from mt5_bridge.api.grpc_api.telemetry import Context
 from mt5_bridge.api.routes_accounts import switcher_of
 from mt5_bridge.api.run_on_worker import run_on_worker
+from mt5_bridge.core.dead_man_switch import lease_audit_outcome
 from mt5_bridge.core.history_filter import history_filter
-from mt5_bridge.core.kill_switch import KillSwitchAction
-from mt5_bridge.core.order_service import ReplaceOrderSpec, select_filling_mode
+from mt5_bridge.core.kill_switch_effects import apply_kill_switch_action
+from mt5_bridge.core.order_service import RESOLVED_STATES, ReplaceOrderSpec, select_filling_mode
 from mt5_bridge.core.order_shape import InvalidOrderShape, order_shape_faults
+from mt5_bridge.core.rearm import REASON_MAX_LENGTH, rearm
 from mt5_bridge.core.worker import CommandPriority
 from mt5_bridge.mt5.models import NewOrderIntent
 
@@ -196,6 +198,57 @@ class TradingService(Service, pb_grpc.TradingServicer):
         return pb.HeartbeatResponse()
 
     @rpc
+    async def ReleaseHeartbeat(
+        self, request: pb.ReleaseHeartbeatRequest, context: Context
+    ) -> pb.HeartbeatRelease:
+        """Ends a live dead-man lease; an expired one is kept for the sweep."""
+        state = self.state
+        outcome = state.dead_man_switch.release(now_ms=state.clock.now_ms())
+        self._audit(context, "ReleaseHeartbeat", None, lease_audit_outcome(outcome))
+        return pb.HeartbeatRelease(lease=convert.LEASE_RELEASE.to_pb(outcome))
+
+    @rpc
+    async def GetLimits(self, request: pb.GetLimitsRequest, context: Context) -> pb.Limits:
+        """The limits loaded at boot (plan §107)."""
+        state = self.state
+        config = state.order_service.limits_config
+        roots = state.order_service.position_limits
+        allowlist = config.symbol_allowlist
+        return pb.Limits(
+            environment=state.settings.environment,
+            symbol_allowlist=(
+                None if allowlist is None else pb.SymbolAllowlist(symbols=sorted(allowlist))
+            ),
+            max_volume_per_order=str(config.max_volume_per_order),
+            max_orders_per_minute=config.max_orders_per_minute,
+            max_open_notional=str(config.max_open_notional),
+            max_daily_loss=str(config.max_daily_loss),
+            max_margin_ratio=(
+                None if config.max_margin_ratio is None else str(config.max_margin_ratio)
+            ),
+            position_limits=(
+                None
+                if roots is None
+                else pb.RootPositionLimits(
+                    roots=[
+                        pb.RootPositionLimit(
+                            root=root,
+                            max_position=int(limit.max_position),
+                            max_order=None if limit.max_order is None else int(limit.max_order),
+                            max_traded_per_day=(
+                                None
+                                if limit.max_traded_per_day is None
+                                else int(limit.max_traded_per_day)
+                            ),
+                            window=None if limit.window is None else str(limit.window),
+                        )
+                        for root, limit in sorted(roots.roots.items())
+                    ]
+                )
+            ),
+        )
+
+    @rpc
     async def CheckOrder(self, request: pb.OrderRequest, context: Context) -> pb.OrderCheck:
         state = self.state
         symbol = request.symbol
@@ -344,20 +397,23 @@ class TradingService(Service, pb_grpc.TradingServicer):
         # Activating the switch only flips its persisted state; the reduction
         # (plan §107 EmergencyReductionPolicy) is a deliberate, separate step so
         # the two effects are independently observable in the audit trail.
-        if action is KillSwitchAction.CANCEL_ALL:
-            await state.order_service.cancel_all()
-        elif action is KillSwitchAction.FLATTEN:
-            await state.order_service.flatten()
+        effects = await apply_kill_switch_action(state.order_service, action)
         self._audit(context, "ActivateKillSwitch", request, status.state.value)
-        return convert.kill_switch_status(status)
+        return convert.kill_switch_status(status, effects)
 
     @rpc
     async def RearmKillSwitch(
         self, request: pb.RearmKillSwitchRequest, context: Context
     ) -> pb.KillSwitchStatus:
         state = self.state
-        status = state.kill_switch.rearm(now=state.clock.now_utc())
-        self._audit(context, "RearmKillSwitch", None, status.state.value)
+        if not request.reason.strip() or len(request.reason) > REASON_MAX_LENGTH:
+            raise invalid_value(
+                "reason", f"a reason of 1 to {REASON_MAX_LENGTH} characters is required"
+            )
+        status = rearm(
+            state.kill_switch, state.journal, reason=request.reason, now=state.clock.now_utc()
+        )
+        self._audit(context, "RearmKillSwitch", request, status.state.value)
         return convert.kill_switch_status(status)
 
     @rpc
@@ -403,6 +459,22 @@ class TradingService(Service, pb_grpc.TradingServicer):
             ),
             switched=result.switched,
         )
+
+    @rpc
+    async def ResolveOrder(self, request: pb.ResolveOrderRequest, context: Context) -> pb.Order:
+        """The operator settles an UNKNOWN order by hand (plan §56)."""
+        target = convert.ORDER_STATE.from_pb(request.state, field="state")
+        if target not in RESOLVED_STATES:
+            raise invalid_value("state", "must be FILLED, CANCELED, REJECTED or EXPIRED")
+        if not request.reason.strip() or len(request.reason) > REASON_MAX_LENGTH:
+            raise invalid_value(
+                "reason", f"a reason of 1 to {REASON_MAX_LENGTH} characters is required"
+            )
+        entry = self.state.order_service.resolve_order(
+            request.client_order_id, state=target, reason=request.reason
+        )
+        self._audit(context, "ResolveOrder", request, entry.state.value)
+        return convert.order(entry)
 
     @rpc
     async def ReconcileOrder(self, request: pb.ReconcileOrderRequest, context: Context) -> pb.Order:

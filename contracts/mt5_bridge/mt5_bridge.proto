@@ -17,7 +17,8 @@
 //   NOT_FOUND           symbol-not-found, order-not-found, position-not-found,
 //                       account-not-found
 //   ALREADY_EXISTS      idempotency-conflict
-//   FAILED_PRECONDITION order-state-conflict, position-state-conflict,
+//   FAILED_PRECONDITION order-state-conflict, amend-refused, rearm-refused,
+//                       position-state-conflict,
 //                       trade-request-rejected, accounts-unavailable,
 //                       account-switch-blocked, account-switch-refused,
 //                       unsupported-venue-capability
@@ -71,11 +72,17 @@ service Trading {
   rpc AmendPosition(AmendPositionRequest) returns (Position);
   // Hedging accounts: closes a position against an opposite one, journaled
   // as a CLOSE_BY order and idempotent on client_order_id like SubmitOrder.
+  // Allowed in every kill-switch state: it only lowers exposure.
   rpc ClosePositionBy(ClosePositionByRequest) returns (SubmitOrderResponse);
   rpc ListHistoryOrders(HistoryRequest) returns (ListHistoryOrdersResponse);
   rpc ListHistoryDeals(HistoryRequest) returns (ListHistoryDealsResponse);
   // Every heartbeat renews the dead-man lease.
   rpc Heartbeat(HeartbeatRequest) returns (HeartbeatResponse);
+  // Ends a live lease, so the client's silence afterwards cancels nothing.
+  // An expired lease is kept (EXPIRED): the bridge still acts on it.
+  rpc ReleaseHeartbeat(ReleaseHeartbeatRequest) returns (HeartbeatRelease);
+  // The limits loaded at boot; they change only with a restart.
+  rpc GetLimits(GetLimitsRequest) returns (Limits);
 
   rpc CheckOrder(OrderRequest) returns (OrderCheck);
   // Idempotent on client_order_id: a repeat with the same payload returns the
@@ -89,6 +96,9 @@ service Trading {
   rpc RearmKillSwitch(RearmKillSwitchRequest) returns (KillSwitchStatus);
   // Re-examines one order in state UNKNOWN against the terminal.
   rpc ReconcileOrder(ReconcileOrderRequest) returns (Order);
+  // The operator settles an UNKNOWN order by hand, once its outcome is known
+  // outside the bridge: FILLED, CANCELED, REJECTED or EXPIRED, with a reason.
+  rpc ResolveOrder(ResolveOrderRequest) returns (Order);
 
   // The accounts of the operator's catalogue (OpenBao); never a password.
   rpc ListAccounts(ListAccountsRequest) returns (ListAccountsResponse);
@@ -213,6 +223,14 @@ enum KillSwitchState {
   KILL_SWITCH_STATE_HALTED = 2;
   KILL_SWITCH_STATE_CANCELED_ALL = 3;
   KILL_SWITCH_STATE_FLATTENED = 4;
+}
+
+// What releasing the dead-man lease found.
+enum LeaseRelease {
+  LEASE_RELEASE_UNSPECIFIED = 0;
+  LEASE_RELEASE_RELEASED = 1;
+  LEASE_RELEASE_NONE = 2;
+  LEASE_RELEASE_EXPIRED = 3;
 }
 
 enum Timeframe {
@@ -688,7 +706,8 @@ message OrderRequest {
   // MARKET only: the largest distance from the requested price, in points.
   optional int64 deviation = 12;
   // The position this order closes or reduces: same symbol, opposite side,
-  // at most its volume, or the order is REJECTED with the reason.
+  // at most its volume, or the order is REJECTED with the reason. A MARKET
+  // order that fits passes the kill switch in every state.
   optional int64 position_ticket = 13;
 }
 
@@ -751,21 +770,86 @@ message ReconcileOrderRequest {
   string client_order_id = 1;
 }
 
+message ResolveOrderRequest {
+  string client_order_id = 1;
+  // FILLED, CANCELED, REJECTED or EXPIRED.
+  OrderState state = 2;
+  // How the outcome was established, 1 to 500 characters.
+  string reason = 3;
+}
+
 message ActivateKillSwitchRequest {
   KillSwitchAction action = 1;
 }
 
-message RearmKillSwitchRequest {}
+message RearmKillSwitchRequest {
+  // Why the operator rearms, 1 to 500 characters; kept as the state's reason.
+  string reason = 1;
+}
 
 message KillSwitchStatus {
   KillSwitchState state = 1;
   optional string reason = 2;
   google.protobuf.Timestamp updated_at = 3;
+  // ActivateKillSwitch only; empty for a rearm. The tickets of the working
+  // orders the terminal canceled (CANCEL_ALL, FLATTEN) and of those it did not.
+  repeated int64 canceled = 4;
+  repeated int64 cancel_failed = 5;
+  // FLATTEN: one closing order per open position, as journaled.
+  repeated Order closing_orders = 6;
+  // FLATTEN: the terminal reported no open position afterwards; absent when
+  // it could not tell, and for the other actions.
+  optional bool flat = 7;
 }
 
 message HeartbeatRequest {}
 
 message HeartbeatResponse {}
+
+message ReleaseHeartbeatRequest {}
+
+message HeartbeatRelease {
+  LeaseRelease lease = 1;
+}
+
+message GetLimitsRequest {}
+
+message SymbolAllowlist {
+  repeated string symbols = 1;
+}
+
+message RootPositionLimit {
+  string root = 1;
+  int64 max_position = 2;
+  // Contracts in one order; absent caps only by max_volume_per_order.
+  optional int64 max_order = 3;
+  // Contracts traded in the trading day, both sides; absent is no cap.
+  optional int64 max_traded_per_day = 4;
+  // "HH:MM-HH:MM", local times in the trading-day zone, Monday to Friday, in
+  // which an order may add exposure; absent is any time.
+  optional string window = 5;
+}
+
+message RootPositionLimits {
+  repeated RootPositionLimit roots = 1;
+}
+
+message Limits {
+  // demo, paper or live.
+  string environment = 1;
+  // Absent: every symbol the terminal exposes is permitted.
+  optional SymbolAllowlist symbol_allowlist = 2;
+  string max_volume_per_order = 3;
+  int64 max_orders_per_minute = 4;
+  string max_open_notional = 5;
+  // A loss at this amount latches the kill switch.
+  string max_daily_loss = 6;
+  // Absent: no root is capped.
+  optional RootPositionLimits position_limits = 7;
+  // The most of the equity the margin in use may reach with a new order;
+  // absent is no cap.
+  optional string max_margin_ratio = 8;
+}
 
 // --------------------------------------------------------------- streaming
 

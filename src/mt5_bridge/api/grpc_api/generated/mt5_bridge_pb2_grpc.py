@@ -601,6 +601,16 @@ class TradingStub:
                 request_serializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.HeartbeatRequest.SerializeToString,
                 response_deserializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.HeartbeatResponse.FromString,
                 _registered_method=True)
+        self.ReleaseHeartbeat = channel.unary_unary(
+                '/mt5_bridge.v1.Trading/ReleaseHeartbeat',
+                request_serializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.ReleaseHeartbeatRequest.SerializeToString,
+                response_deserializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.HeartbeatRelease.FromString,
+                _registered_method=True)
+        self.GetLimits = channel.unary_unary(
+                '/mt5_bridge.v1.Trading/GetLimits',
+                request_serializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.GetLimitsRequest.SerializeToString,
+                response_deserializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.Limits.FromString,
+                _registered_method=True)
         self.CheckOrder = channel.unary_unary(
                 '/mt5_bridge.v1.Trading/CheckOrder',
                 request_serializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.OrderRequest.SerializeToString,
@@ -639,6 +649,11 @@ class TradingStub:
         self.ReconcileOrder = channel.unary_unary(
                 '/mt5_bridge.v1.Trading/ReconcileOrder',
                 request_serializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.ReconcileOrderRequest.SerializeToString,
+                response_deserializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.Order.FromString,
+                _registered_method=True)
+        self.ResolveOrder = channel.unary_unary(
+                '/mt5_bridge.v1.Trading/ResolveOrder',
+                request_serializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.ResolveOrderRequest.SerializeToString,
                 response_deserializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.Order.FromString,
                 _registered_method=True)
         self.ListAccounts = channel.unary_unary(
@@ -692,6 +707,7 @@ class TradingServicer:
     def ClosePositionBy(self, request, context):
         """Hedging accounts: closes a position against an opposite one, journaled
         as a CLOSE_BY order and idempotent on client_order_id like SubmitOrder.
+        Allowed in every kill-switch state: it only lowers exposure.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -711,6 +727,21 @@ class TradingServicer:
 
     def Heartbeat(self, request, context):
         """Every heartbeat renews the dead-man lease.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ReleaseHeartbeat(self, request, context):
+        """Ends a live lease, so the client's silence afterwards cancels nothing.
+        An expired lease is kept (EXPIRED): the bridge still acts on it.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def GetLimits(self, request, context):
+        """The limits loaded at boot; they change only with a restart.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -762,6 +793,14 @@ class TradingServicer:
 
     def ReconcileOrder(self, request, context):
         """Re-examines one order in state UNKNOWN against the terminal.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ResolveOrder(self, request, context):
+        """The operator settles an UNKNOWN order by hand, once its outcome is known
+        outside the bridge: FILLED, CANCELED, REJECTED or EXPIRED, with a reason.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -830,6 +869,16 @@ def add_TradingServicer_to_server(servicer, server):
                     request_deserializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.HeartbeatRequest.FromString,
                     response_serializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.HeartbeatResponse.SerializeToString,
             ),
+            'ReleaseHeartbeat': grpc.unary_unary_rpc_method_handler(
+                    servicer.ReleaseHeartbeat,
+                    request_deserializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.ReleaseHeartbeatRequest.FromString,
+                    response_serializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.HeartbeatRelease.SerializeToString,
+            ),
+            'GetLimits': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetLimits,
+                    request_deserializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.GetLimitsRequest.FromString,
+                    response_serializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.Limits.SerializeToString,
+            ),
             'CheckOrder': grpc.unary_unary_rpc_method_handler(
                     servicer.CheckOrder,
                     request_deserializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.OrderRequest.FromString,
@@ -868,6 +917,11 @@ def add_TradingServicer_to_server(servicer, server):
             'ReconcileOrder': grpc.unary_unary_rpc_method_handler(
                     servicer.ReconcileOrder,
                     request_deserializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.ReconcileOrderRequest.FromString,
+                    response_serializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.Order.SerializeToString,
+            ),
+            'ResolveOrder': grpc.unary_unary_rpc_method_handler(
+                    servicer.ResolveOrder,
+                    request_deserializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.ResolveOrderRequest.FromString,
                     response_serializer=mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.Order.SerializeToString,
             ),
             'ListAccounts': grpc.unary_unary_rpc_method_handler(
@@ -1136,6 +1190,60 @@ class Trading:
             _registered_method=True)
 
     @staticmethod
+    def ReleaseHeartbeat(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/mt5_bridge.v1.Trading/ReleaseHeartbeat',
+            mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.ReleaseHeartbeatRequest.SerializeToString,
+            mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.HeartbeatRelease.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetLimits(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/mt5_bridge.v1.Trading/GetLimits',
+            mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.GetLimitsRequest.SerializeToString,
+            mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.Limits.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
     def CheckOrder(request,
             target,
             options=(),
@@ -1340,6 +1448,33 @@ class Trading:
             target,
             '/mt5_bridge.v1.Trading/ReconcileOrder',
             mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.ReconcileOrderRequest.SerializeToString,
+            mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.Order.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ResolveOrder(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/mt5_bridge.v1.Trading/ResolveOrder',
+            mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.ResolveOrderRequest.SerializeToString,
             mt5__bridge_dot_api_dot_grpc__api_dot_generated_dot_mt5__bridge__pb2.Order.FromString,
             options,
             channel_credentials,

@@ -17,6 +17,7 @@ from mt5_bridge.api.grpc_api import convert
 from mt5_bridge.api.grpc_api.calls import Failure, problem_message
 from mt5_bridge.api.grpc_api.generated import mt5_bridge_pb2 as pb
 from mt5_bridge.core import ocsf
+from mt5_bridge.core.dead_man_switch import LeaseRelease
 from mt5_bridge.core.kill_switch import KillSwitchAction, KillSwitchState
 from mt5_bridge.core.oms_state import BridgeOrderState, ReplaceOutcome
 from mt5_bridge.mt5 import models
@@ -101,6 +102,7 @@ def test_every_stream_channel_is_a_proto_channel() -> None:
         (convert.REPLACE_OUTCOME, ReplaceOutcome, pb.ReplaceOutcome),
         (convert.KILL_SWITCH_ACTION, KillSwitchAction, pb.KillSwitchAction),
         (convert.KILL_SWITCH_STATE, KillSwitchState, pb.KillSwitchState),
+        (convert.LEASE_RELEASE, LeaseRelease, pb.LeaseRelease),
         (convert.TIMEFRAME, models.Timeframe, pb.Timeframe),
         (convert.BOOK_SIDE, models.BookSide, pb.BookSide),
         (convert.SOURCE_TIME_UNIT, models.SourceTimeUnit, pb.SourceTimeUnit),
@@ -177,5 +179,5 @@ def test_an_rpc_has_the_audit_activity_of_the_rest_operation_it_mirrors() -> Non
         != ocsf.api_activity_for_method(method)
     }
 
-    assert len(rest) == 10
+    assert len(rest) == 12
     assert differing == {}

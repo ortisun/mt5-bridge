@@ -95,7 +95,9 @@ registered with IANA: the string is an identifier private to this API.
 | `urn:mt5-bridge:problem:position-not-found` | 404 | `PositionNotFound` | `NOT_FOUND` | no | The terminal has no open position with this ticket. |
 | `urn:mt5-bridge:problem:account-not-found` | 404 | `AccountNotFound` | `NOT_FOUND` | no | The account catalogue has no account with this alias. |
 | `urn:mt5-bridge:problem:idempotency-conflict` | 409 | `IdempotencyConflict` | `ALREADY_EXISTS` | no | A `client_order_id` or `operation_id` was reused with a different payload. |
-| `urn:mt5-bridge:problem:order-state-conflict` | 409 | `OrderStateConflict` | `FAILED_PRECONDITION` | no | The order's state does not allow an amend or a reconcile. |
+| `urn:mt5-bridge:problem:order-state-conflict` | 409 | `OrderStateConflict` | `FAILED_PRECONDITION` | no | The order's state does not allow an amend, a reconcile or a resolution, or another amend of the same order is still in flight. |
+| `urn:mt5-bridge:problem:amend-refused` | 409 | `AmendRefused` | `FAILED_PRECONDITION` | no | A control of a new order refused an amend: the kill switch, an account switch, an UNKNOWN order of the symbol, a limit the new price breaks, an order with no price to move, or a symbol whose point value the terminal has not reported. `detail` says which. The order is unchanged. |
+| `urn:mt5-bridge:problem:rearm-refused` | 409 | `RearmRefused` | `FAILED_PRECONDITION` | no | A rearm of the kill switch while an order is UNKNOWN; `detail` lists them. Reconcile them first. The switch is unchanged. |
 | `urn:mt5-bridge:problem:position-state-conflict` | 409 | `PositionStateConflict` | `FAILED_PRECONDITION` | no | A close-by names two positions that are not opposite positions of one symbol. |
 | `urn:mt5-bridge:problem:trade-request-rejected` | 409 | `TradeRequestRejected` | `FAILED_PRECONDITION` | no | The trade server refused a request that has no order of its own, such as a position's protections. `mt5_retcode` says why. |
 | `urn:mt5-bridge:problem:accounts-unavailable` | 409 | `AccountsUnavailable` | `FAILED_PRECONDITION` | no | No account catalogue is configured, the bridge was not bound through it, or an account's secret lacks a field. |
@@ -108,7 +110,7 @@ registered with IANA: the string is an identifier private to this API.
 | `urn:mt5-bridge:problem:worker-unavailable` | 503 | `WorkerUnavailable` | `UNAVAILABLE` | yes, after 1 s | The worker queue is saturated or the worker stopped. The terminal never saw the command. |
 | `urn:mt5-bridge:problem:terminal-unavailable` | 503 | `TerminalUnavailable` | `UNAVAILABLE` | yes, after 5 s | The terminal is not connected. |
 | `urn:mt5-bridge:problem:secret-store-unavailable` | 503 | `SecretStoreUnavailable` | `UNAVAILABLE` | yes, after 5 s | The account catalogue (OpenBao) could not be read. |
-| `urn:mt5-bridge:problem:clock-drift-exceeded` | 503 | `ClockDriftExceeded` | `UNAVAILABLE` | yes, after 60 s | A cancel-replace was refused because the clock drift is over its threshold. Nothing was journaled. |
+| `urn:mt5-bridge:problem:clock-drift-exceeded` | 503 | `ClockDriftExceeded` | `UNAVAILABLE` | yes, after 60 s | A cancel-replace or an amend was refused because the clock drift is over its threshold. Nothing was journaled or changed. |
 
 A status raised by the HTTP layer with nothing to add (an unknown path, a
 method the path does not allow) has the type `about:blank`, the status

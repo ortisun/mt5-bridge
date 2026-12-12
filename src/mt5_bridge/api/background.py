@@ -28,7 +28,7 @@ from dataclasses import dataclass
 
 from mt5_bridge.api.app_state import AppState
 from mt5_bridge.api.run_on_worker import run_on_worker
-from mt5_bridge.core.clock_drift import ClockDriftProbe, measure_drift_into
+from mt5_bridge.core.clock_drift import ClockDriftProbe, measure_drift_into, within_threshold
 from mt5_bridge.core.kill_switch import KillSwitchAction
 from mt5_bridge.core.terminal_watchdog import WatchdogBackoffPolicy, watchdog_tick
 from mt5_bridge.core.worker import CommandPriority
@@ -104,11 +104,37 @@ async def watch_terminal_once(state: AppState, *, backoff: WatchdogBackoffPolicy
 async def snapshot_equity_once(state: AppState) -> None:
     """Feeds ``AccountEquityTracker`` so ``LimitsGuard``'s daily-loss rule has
     a real, moving account equity to compare against instead of a fixed
-    zero."""
+    zero, and runs the daily-loss latch on each reading
+    (``core.daily_loss_latch``): the baseline rolls over at the trading
+    day's end, and a loss at the limit halts new orders until an operator
+    rearms. A reading of another account than the bound one (mid-switch) is
+    dropped."""
     account = await run_on_worker(
         state.worker, CommandPriority.MARKET_POLL, lambda client: client.account_info()
     )
-    state.equity_tracker.record(account.equity, now=state.clock.now_utc())
+    now = state.clock.now_utc()
+    latch = state.daily_loss_latch
+    if latch is None:
+        state.equity_tracker.record(account.equity, now=now)
+        return
+    if str(account.login) != state.expected_account_id:
+        return
+    seen = latch.observe(
+        state.equity_tracker,
+        account_id=state.expected_account_id,
+        equity=account.equity,
+        now=now,
+        clock_trusted=within_threshold(
+            state.clock_drift_state.drift_seconds, state.settings.clock_drift_threshold_seconds
+        ),
+    )
+    if seen.rolled_to is not None:
+        logger.info("daily-loss baseline rolled over to trading day %s", seen.rolled_to)
+    if seen.latched:
+        logger.warning(
+            "daily loss %s reached max_daily_loss; kill switch halted new orders",
+            seen.daily_loss,
+        )
 
 
 async def release_idle_books_once(state: AppState) -> tuple[str, ...]:

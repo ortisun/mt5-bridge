@@ -18,7 +18,7 @@ trading day, not UTC's.
 """
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime, time
 from decimal import Decimal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -37,6 +37,12 @@ class TradingDayPolicy:
 
     def trading_day(self, instant: datetime) -> str:
         return instant.astimezone(self._zone).date().isoformat()
+
+    def day_start(self, instant: datetime) -> datetime:
+        """The first instant of ``instant``'s trading day, in UTC."""
+        local = instant.astimezone(self._zone)
+        midnight = datetime.combine(local.date(), time(0), tzinfo=self._zone)
+        return midnight.astimezone(UTC)
 
     def localize(self, instant: datetime) -> datetime:
         """``instant`` expressed in this policy's configured zone -- the
@@ -109,12 +115,14 @@ class DailyLossBaseline:
             )
             return BaselineResolution(baseline_equity=current_equity, stale=False, reason=None)
 
-        if str(row["trading_day"]) != today:
+        if str(row["trading_day"]) < today:
             self._store(
                 account_id=account_id, trading_day=today, baseline_equity=current_equity, now=now
             )
             return BaselineResolution(baseline_equity=current_equity, stale=False, reason=None)
 
+        # Today's row, or a later day's when the clock reads a day already
+        # past (a clock stepped back): never replaced by an earlier day.
         return BaselineResolution(
             baseline_equity=Decimal(str(row["baseline_equity"])), stale=False, reason=None
         )

@@ -55,6 +55,9 @@ AGENT_NOTES: dict[str, str] = {
         "the stored outcome. Read the outcome field: both orders can end open, or neither."
     ),
     "reconcileOrder": "For an operator resolving an order stuck in UNKNOWN.",
+    "resolveOrder": (
+        "For an operator, once the outcome of an UNKNOWN order is known outside the bridge."
+    ),
     "listHistoryOrders": "from_epoch and to_epoch bound the search window.",
     "listHistoryDeals": "from_epoch and to_epoch bound the search window.",
     "activateKillSwitch": (
@@ -71,6 +74,10 @@ AGENT_NOTES: dict[str, str] = {
         "canceled when heartbeats stop for longer than the bridge's timeout. Do not call "
         "it unless you will keep calling it."
     ),
+    "releaseHeartbeat": (
+        "Ends the dead-man lease, so open orders are no longer canceled when heartbeats "
+        "stop. An operator's decision: do not call it unless the user asked for exactly this."
+    ),
 }
 
 
@@ -82,8 +89,9 @@ class Access(StrEnum):
     TRADE = "trade"
     """Sends, changes or cancels orders, or stops trading."""
     OPERATOR = "operator"
-    """Undoes a safety control, settles an order by hand, or moves the bridge to
-    another account: the operator's call."""
+    """Holds or undoes a safety control (the dead-man lease, the kill switch),
+    settles an order by hand, or moves the bridge to another account: the
+    operator's call."""
 
 
 # The access of every operation that is not a GET; a GET is always READ. An
@@ -98,9 +106,12 @@ TOOL_ACCESS: dict[str, Access] = {
     "activateKillSwitch": Access.TRADE,
     "amendPosition": Access.TRADE,
     "closePositionBy": Access.TRADE,
-    "heartbeat": Access.TRADE,
+    "heartbeat": Access.OPERATOR,
     "rearmKillSwitch": Access.OPERATOR,
+    # Ends the protection the dead-man switch gives to the open orders.
+    "releaseHeartbeat": Access.OPERATOR,
     "reconcileOrder": Access.OPERATOR,
+    "resolveOrder": Access.OPERATOR,
     # Every later order goes to the account it activates: the operator's call.
     "activateAccount": Access.OPERATOR,
 }

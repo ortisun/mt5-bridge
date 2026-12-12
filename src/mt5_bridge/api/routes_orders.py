@@ -20,21 +20,30 @@ from mt5_bridge.api.schemas import (
     AmendPositionRequest,
     ClosePositionByRequest,
     DealResponse,
+    HeartbeatReleaseResponse,
     HistoryOrderResponse,
+    KillSwitchActivationResponse,
     KillSwitchRequest,
     KillSwitchResponse,
+    LimitsResponse,
     OrderCheckResponse,
     OrderResponse,
     PositionResponse,
     ReplaceOrderRequest,
     ReplaceOrderResponse,
+    ResolveOrderRequest,
+    RootPositionLimitResponse,
     SubmitOrderRequest,
 )
+from mt5_bridge.core.dead_man_switch import lease_audit_outcome
 from mt5_bridge.core.history_filter import history_filter
 from mt5_bridge.core.kill_switch import KillSwitchAction
+from mt5_bridge.core.kill_switch_effects import apply_kill_switch_action
+from mt5_bridge.core.oms_state import BridgeOrderState
 from mt5_bridge.core.order_journal import JournalEntry
 from mt5_bridge.core.order_service import ReplaceOrderSpec, select_filling_mode
 from mt5_bridge.core.order_shape import InvalidOrderShape, order_shape_faults
+from mt5_bridge.core.rearm import REASON_MAX_LENGTH, rearm
 from mt5_bridge.core.worker import CommandPriority
 from mt5_bridge.mt5.models import Mt5Position, NewOrderIntent
 
@@ -349,6 +358,28 @@ async def reconcile_order(client_order_id: str, *, request: Request) -> OrderRes
     return _entry_to_response(entry)
 
 
+@router.post("/orders/{client_order_id}/resolve", response_model=OrderResponse)
+async def resolve_order(
+    client_order_id: str, body: ResolveOrderRequest, *, request: Request
+) -> OrderResponse:
+    """The operator settles an UNKNOWN order by hand (plan §56)."""
+    state = get_state(request)
+    entry = state.order_service.resolve_order(
+        client_order_id, state=BridgeOrderState(body.state), reason=body.reason
+    )
+    state.audit.record(
+        now=state.clock.now_utc(),
+        account_id=state.expected_account_id,
+        method="POST",
+        path=f"/v1/orders/{client_order_id}/resolve",
+        payload_hash=None,
+        outcome=entry.state.value,
+        detail=entry.reason,
+        client=request.client,
+    )
+    return _entry_to_response(entry)
+
+
 @router.patch("/orders/{client_order_id}", response_model=OrderResponse)
 async def amend_order(
     client_order_id: str,
@@ -440,12 +471,12 @@ async def cancel_order(
     return _entry_to_response(entry)
 
 
-@router.post("/kill-switch", response_model=KillSwitchResponse)
+@router.post("/kill-switch", response_model=KillSwitchActivationResponse)
 async def activate_kill_switch(
     body: KillSwitchRequest,
     *,
     request: Request,
-) -> KillSwitchResponse:
+) -> KillSwitchActivationResponse:
     state = get_state(request)
     try:
         action = KillSwitchAction(body.action)
@@ -461,10 +492,7 @@ async def activate_kill_switch(
     # reduction (plan §107 EmergencyReductionPolicy) is a deliberate,
     # separate step so the two effects are independently observable in the
     # audit trail.
-    if action is KillSwitchAction.CANCEL_ALL:
-        await state.order_service.cancel_all()
-    elif action is KillSwitchAction.FLATTEN:
-        await state.order_service.flatten()
+    effects = await apply_kill_switch_action(state.order_service, action)
     state.audit.record(
         now=state.clock.now_utc(),
         account_id=state.expected_account_id,
@@ -474,15 +502,30 @@ async def activate_kill_switch(
         outcome=status.state.value,
         client=request.client,
     )
-    return KillSwitchResponse(
-        state=status.state.value, reason=status.reason, updated_at=status.updated_at.isoformat()
+    return KillSwitchActivationResponse(
+        state=status.state.value,
+        reason=status.reason,
+        updated_at=status.updated_at.isoformat(),
+        canceled=list(effects.canceled),
+        cancel_failed=list(effects.cancel_failed),
+        closing_orders=[_entry_to_response(entry) for entry in effects.closing_orders],
+        flat=effects.flat,
     )
 
 
 @router.delete("/kill-switch", response_model=KillSwitchResponse)
-async def rearm_kill_switch(*, request: Request) -> KillSwitchResponse:
+async def rearm_kill_switch(*, request: Request, reason: str = "") -> KillSwitchResponse:
+    """The operator's rearm, with a reason; refused while an order is
+    UNKNOWN (plan §107)."""
     state = get_state(request)
-    status = state.kill_switch.rearm(now=state.clock.now_utc())
+    if not reason.strip() or len(reason) > REASON_MAX_LENGTH:
+        detail = f"a reason of 1 to {REASON_MAX_LENGTH} characters is required"
+        raise ProblemError(
+            VALIDATION_ERROR,
+            f"reason: {detail}",
+            errors=[{"in": "query", "parameter": "reason", "detail": detail}],
+        )
+    status = rearm(state.kill_switch, state.journal, reason=reason, now=state.clock.now_utc())
     state.audit.record(
         now=state.clock.now_utc(),
         account_id=state.expected_account_id,
@@ -490,10 +533,48 @@ async def rearm_kill_switch(*, request: Request) -> KillSwitchResponse:
         path="/v1/kill-switch",
         payload_hash=None,
         outcome=status.state.value,
+        detail=status.reason,
         client=request.client,
     )
     return KillSwitchResponse(
         state=status.state.value, reason=status.reason, updated_at=status.updated_at.isoformat()
+    )
+
+
+def _whole(value: Decimal | None) -> int | None:
+    return None if value is None else int(value)
+
+
+@router.get("/limits", response_model=LimitsResponse)
+async def limits(*, request: Request) -> LimitsResponse:
+    """The limits loaded at boot, which every new order is checked against
+    (plan §107); they change only with a restart."""
+    state = get_state(request)
+    config = state.order_service.limits_config
+    roots = state.order_service.position_limits
+    allowlist = config.symbol_allowlist
+    return LimitsResponse(
+        environment=state.settings.environment,
+        symbol_allowlist=None if allowlist is None else sorted(allowlist),
+        max_volume_per_order=config.max_volume_per_order,
+        max_orders_per_minute=config.max_orders_per_minute,
+        max_open_notional=config.max_open_notional,
+        max_daily_loss=config.max_daily_loss,
+        max_margin_ratio=config.max_margin_ratio,
+        position_limits=(
+            None
+            if roots is None
+            else [
+                RootPositionLimitResponse(
+                    root=root,
+                    max_position=int(limit.max_position),
+                    max_order=_whole(limit.max_order),
+                    max_traded_per_day=_whole(limit.max_traded_per_day),
+                    window=None if limit.window is None else str(limit.window),
+                )
+                for root, limit in sorted(roots.roots.items())
+            ]
+        ),
     )
 
 
@@ -503,3 +584,22 @@ async def heartbeat(*, request: Request) -> None:
     state = get_state(request)
     state.dead_man_switch.heartbeat(now_ms=state.clock.now_ms())
     return None
+
+
+@router.delete("/heartbeat", response_model=HeartbeatReleaseResponse)
+async def release_heartbeat(*, request: Request) -> HeartbeatReleaseResponse:
+    """A client that ends its work releases the dead-man lease, so its
+    silence afterwards cancels nothing (plan §107). An expired lease is kept
+    for the sweep."""
+    state = get_state(request)
+    outcome = state.dead_man_switch.release(now_ms=state.clock.now_ms())
+    state.audit.record(
+        now=state.clock.now_utc(),
+        account_id=state.expected_account_id,
+        method="DELETE",
+        path="/v1/heartbeat",
+        payload_hash=None,
+        outcome=lease_audit_outcome(outcome),
+        client=request.client,
+    )
+    return HeartbeatReleaseResponse(lease=outcome.value)

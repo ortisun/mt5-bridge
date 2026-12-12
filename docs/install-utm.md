@@ -174,7 +174,10 @@ Copy `app\deploy\bridge.env.example` to
 No broker password goes in this file (step 6). Limits
 (`MT5_BRIDGE_SYMBOL_ALLOWLIST`, `MT5_BRIDGE_MAX_VOLUME_PER_ORDER`,
 `MT5_BRIDGE_MAX_ORDERS_PER_MINUTE`, `MT5_BRIDGE_MAX_OPEN_NOTIONAL`,
-`MT5_BRIDGE_MAX_DAILY_LOSS`) are set here too.
+`MT5_BRIDGE_MAX_DAILY_LOSS`, `MT5_BRIDGE_MAX_MARGIN_RATIO`,
+`MT5_BRIDGE_POSITION_LIMITS`) are set here too; a
+`live` bridge refuses to start without all seven ([runbook](runbook.md), "Limits
+and the live environment").
 
 ### 8. Install
 

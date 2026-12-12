@@ -7,7 +7,7 @@ round a price through ``float`` (plan rule 33).
 """
 
 from decimal import Decimal, InvalidOperation
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, PlainSerializer
 
@@ -245,6 +245,11 @@ class AmendOrderRequest(ApiModel):
     stop_limit_price: DecimalStr | None = None
 
 
+class ResolveOrderRequest(ApiModel):
+    state: Literal["FILLED", "CANCELED", "REJECTED", "EXPIRED"]
+    reason: str = Field(min_length=1, max_length=500, pattern=r"\S")
+
+
 class ReplaceOrderRequest(ApiModel):
     operation_id: str
     new_client_order_id: str
@@ -276,6 +281,36 @@ class KillSwitchResponse(ApiModel):
     state: str
     reason: str | None
     updated_at: str
+
+
+class KillSwitchActivationResponse(KillSwitchResponse):
+    canceled: list[int]
+    cancel_failed: list[int]
+    closing_orders: list[OrderResponse]
+    flat: bool | None
+
+
+class HeartbeatReleaseResponse(ApiModel):
+    lease: str
+
+
+class RootPositionLimitResponse(ApiModel):
+    root: str
+    max_position: int
+    max_order: int | None
+    max_traded_per_day: int | None
+    window: str | None
+
+
+class LimitsResponse(ApiModel):
+    environment: str
+    symbol_allowlist: list[str] | None
+    max_volume_per_order: DecimalStr
+    max_orders_per_minute: int
+    max_open_notional: DecimalStr
+    max_daily_loss: DecimalStr
+    max_margin_ratio: DecimalStr | None
+    position_limits: list[RootPositionLimitResponse] | None
 
 
 class OrderCheckResponse(ApiModel):

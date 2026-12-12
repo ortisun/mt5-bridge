@@ -11,7 +11,7 @@ from mt5_bridge.api.grpc_api.generated import mt5_bridge_pb2 as pb
 from mt5_bridge.api.grpc_api.generated import mt5_bridge_pb2_grpc as pb_grpc
 from mt5_bridge.api.grpc_api.telemetry import Context
 from mt5_bridge.core import ocsf
-from mt5_bridge.core.kill_switch import KillSwitchState
+from mt5_bridge.core.kill_switch import KillSwitchAction, KillSwitchState
 from mt5_bridge.mt5.fake_client import FakeMt5Client
 from mt5_bridge.mt5.models import BookLevel, BookSide
 
@@ -97,6 +97,30 @@ class TestProblems:
 
         assert failed.value.code() is grpc.StatusCode.FAILED_PRECONDITION
         assert problem_of(failed.value).code == "OrderStateConflict"
+
+    async def test_an_amend_under_the_kill_switch_is_refused(self) -> None:
+        state, _fake = build_test_app_state()
+        async with serve_grpc(state) as channel:
+            stub = pb_grpc.TradingStub(channel)
+            await stub.SubmitOrder(
+                pb.OrderRequest(
+                    client_order_id="lim-1",
+                    symbol=WINZ25,
+                    side=pb.ORDER_SIDE_BUY,
+                    type=pb.ORDER_TYPE_LIMIT,
+                    price="100",
+                    volume="1",
+                    time_in_force=pb.TIME_IN_FORCE_DAY,
+                )
+            )
+            state.kill_switch.activate(
+                KillSwitchAction.HALT_NEW_ORDERS, reason="test", now=state.clock.now_utc()
+            )
+            with pytest.raises(grpc.aio.AioRpcError) as failed:
+                await stub.AmendOrder(pb.AmendOrderRequest(client_order_id="lim-1", price="95"))
+
+        assert failed.value.code() is grpc.StatusCode.FAILED_PRECONDITION
+        assert problem_of(failed.value).code == "AmendRefused"
 
     async def test_an_unhandled_exception_is_internal_and_quotes_nothing(
         self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
@@ -381,13 +405,46 @@ class TestTrading:
                 pb.ActivateKillSwitchRequest(action=pb.KILL_SWITCH_ACTION_HALT_NEW_ORDERS),
             )
             state_while_halted = state.kill_switch.status().state
-            rearmed = await stub.RearmKillSwitch(pb.RearmKillSwitchRequest())
+            rearmed = await stub.RearmKillSwitch(pb.RearmKillSwitchRequest(reason="test"))
 
         assert halted.state == pb.KILL_SWITCH_STATE_HALTED
         assert state_while_halted is KillSwitchState.HALTED
         assert halted.updated_at.ToDatetime() == state.clock.now_utc().replace(tzinfo=None)
         assert rearmed.state == pb.KILL_SWITCH_STATE_NORMAL
         assert state.kill_switch.status().state is KillSwitchState.NORMAL
+
+    async def test_a_rearm_without_a_reason_is_invalid_and_changes_nothing(self) -> None:
+        state, _fake = build_test_app_state()
+        async with serve_grpc(state) as channel:
+            stub = pb_grpc.TradingStub(channel)
+            await stub.ActivateKillSwitch(
+                pb.ActivateKillSwitchRequest(action=pb.KILL_SWITCH_ACTION_HALT_NEW_ORDERS),
+            )
+            with pytest.raises(grpc.aio.AioRpcError) as failed:
+                await stub.RearmKillSwitch(pb.RearmKillSwitchRequest(reason=" "))
+
+        assert failed.value.code() is grpc.StatusCode.INVALID_ARGUMENT
+        assert state.kill_switch.status().state is KillSwitchState.HALTED
+
+    async def test_resolve_order_takes_only_a_final_state_and_a_known_order(self) -> None:
+        state, _fake = build_test_app_state()
+        async with serve_grpc(state) as channel:
+            stub = pb_grpc.TradingStub(channel)
+            with pytest.raises(grpc.aio.AioRpcError) as not_final:
+                await stub.ResolveOrder(
+                    pb.ResolveOrderRequest(
+                        client_order_id="x", state=pb.ORDER_STATE_UNKNOWN, reason="r"
+                    )
+                )
+            with pytest.raises(grpc.aio.AioRpcError) as missing:
+                await stub.ResolveOrder(
+                    pb.ResolveOrderRequest(
+                        client_order_id="x", state=pb.ORDER_STATE_REJECTED, reason="r"
+                    )
+                )
+
+        assert not_final.value.code() is grpc.StatusCode.INVALID_ARGUMENT
+        assert missing.value.code() is grpc.StatusCode.NOT_FOUND
 
     async def test_a_kill_switch_request_without_an_action_changes_nothing(self) -> None:
         state, fake = build_test_app_state()
@@ -410,6 +467,37 @@ class TestTrading:
 
         # Without a heartbeat there is no lease to expire; with one there is.
         assert (before, state.dead_man_switch.is_expired(later_ms)) == (False, True)
+
+    async def test_a_release_ends_the_lease_and_is_audited(self) -> None:
+        state, _fake = build_test_app_state(dead_man_timeout_seconds=30)
+        later_ms = state.clock.now_ms() + 31_000
+        async with serve_grpc(state) as channel:
+            stub = pb_grpc.TradingStub(channel)
+            await stub.Heartbeat(pb.HeartbeatRequest())
+            released = await stub.ReleaseHeartbeat(pb.ReleaseHeartbeatRequest())
+
+        (record,) = state.audit.list_no_transaction()
+        assert released.lease == pb.LEASE_RELEASE_RELEASED
+        assert state.dead_man_switch.is_expired(later_ms) is False
+        assert record.outcome == "LEASE_RELEASED"
+
+
+class TestKillSwitchEffects:
+    async def test_flatten_reports_what_it_canceled_and_closed(self) -> None:
+        state, fake = build_test_app_state()
+        quote(fake)
+        async with serve_grpc(state) as channel:
+            stub = pb_grpc.TradingStub(channel)
+            await stub.SubmitOrder(order_request())
+            status = await stub.ActivateKillSwitch(
+                pb.ActivateKillSwitchRequest(action=pb.KILL_SWITCH_ACTION_FLATTEN)
+            )
+            rearmed = await stub.RearmKillSwitch(pb.RearmKillSwitchRequest(reason="test"))
+
+        assert status.state == pb.KILL_SWITCH_STATE_FLATTENED
+        assert [o.state for o in status.closing_orders] == [pb.ORDER_STATE_FILLED]
+        assert (status.HasField("flat"), status.flat) == (True, True)
+        assert (list(rearmed.closing_orders), rearmed.HasField("flat")) == ([], False)
 
 
 class TestAudit:
@@ -451,7 +539,7 @@ class TestAudit:
             await stub.ActivateKillSwitch(
                 pb.ActivateKillSwitchRequest(action=pb.KILL_SWITCH_ACTION_HALT_NEW_ORDERS)
             )
-            await stub.RearmKillSwitch(pb.RearmKillSwitchRequest())
+            await stub.RearmKillSwitch(pb.RearmKillSwitchRequest(reason="test"))
             await stub.GetOrder(pb.GetOrderRequest(client_order_id="co-1"))
 
         records = state.audit.list_no_transaction()
@@ -462,7 +550,7 @@ class TestAudit:
             ("ActivateKillSwitch", ocsf.ApiActivity.CREATE),
             ("RearmKillSwitch", ocsf.ApiActivity.DELETE),
         ]
-        assert records[-1].payload_hash is None
+        assert records[-1].payload_hash is not None  # the reason is part of the request
         assert records[-1].outcome == "NORMAL"
 
     async def test_a_refused_write_is_not_recorded(self) -> None:

@@ -249,13 +249,18 @@ class FakeMt5Client:
                 # As the real terminal client: close-by orders are left out
                 # of the order lists; their OUT_BY deals stay in the history.
                 continue
-            end_time = self._closed_at.get(ticket, order.time_setup)
+            if ticket not in self._closed_at:
+                continue  # as the real terminal: only finished orders are history
+            end_time = self._closed_at[ticket]
             if order.time_setup > date_to_epoch or end_time < date_from_epoch:
                 continue
             result.append(order)
         return tuple(result)
 
-    def history_deals(self, date_from_epoch: int, date_to_epoch: int) -> tuple[Mt5Deal, ...]:
+    def history_deals(
+        self, date_from_epoch: int, date_to_epoch: int, *, strict: bool = False
+    ) -> tuple[Mt5Deal, ...]:
+        del strict  # the fake raises whenever it is disconnected
         self._ensure_connected()
         lo, hi = date_from_epoch * 1000, date_to_epoch * 1000
         return tuple(d for d in self._deals.values() if lo <= d.time_msc <= hi)
@@ -483,6 +488,14 @@ class FakeMt5Client:
     # Test-control surface
     # ------------------------------------------------------------------
 
+    def set_equity(self, equity: Decimal) -> None:
+        """Move the account's equity, as profit and loss would."""
+        self._account = dataclasses.replace(self._account, equity=equity)
+
+    def set_margin(self, margin: Decimal) -> None:
+        """The margin the broker holds for the open positions and orders."""
+        self._account = dataclasses.replace(self._account, margin=margin)
+
     def simulate_disconnect(self) -> None:
         """Model the terminal dropping out from under the bridge."""
         self._connected = False
@@ -588,6 +601,13 @@ class FakeMt5Client:
         )
         self._orders[ticket] = updated
         self._fill(updated, fill_price, filled_volume)
+
+    def finish_as_reported(self, ticket: int) -> None:
+        """Move an order to the history keeping the state it has, as a
+        terminal that reports a finished, partly filled IOC order with
+        ``ORDER_STATE_PARTIAL`` would (not yet seen on the Rico demo
+        terminal; the bridge reads such an order as over either way)."""
+        self._closed_at[ticket] = self._clock.now_ms() // 1000
 
     def force_fill(self, ticket: int, price: Decimal | None = None) -> None:
         """Fill a resting order out of band, modeling a concurrent fill that

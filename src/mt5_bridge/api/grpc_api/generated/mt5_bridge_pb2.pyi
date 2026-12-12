@@ -20,7 +20,8 @@ are the ones of the REST API (docs/errors.md), each with one status:
   NOT_FOUND           symbol-not-found, order-not-found, position-not-found,
                       account-not-found
   ALREADY_EXISTS      idempotency-conflict
-  FAILED_PRECONDITION order-state-conflict, position-state-conflict,
+  FAILED_PRECONDITION order-state-conflict, amend-refused, rearm-refused,
+                      position-state-conflict,
                       trade-request-rejected, accounts-unavailable,
                       account-switch-blocked, account-switch-refused,
                       unsupported-venue-capability
@@ -316,6 +317,26 @@ KILL_SWITCH_STATE_HALTED: KillSwitchState.ValueType  # 2
 KILL_SWITCH_STATE_CANCELED_ALL: KillSwitchState.ValueType  # 3
 KILL_SWITCH_STATE_FLATTENED: KillSwitchState.ValueType  # 4
 Global___KillSwitchState: _TypeAlias = KillSwitchState  # noqa: Y015
+
+class _LeaseRelease:
+    ValueType = _typing.NewType("ValueType", _builtins.int)
+    V: _TypeAlias = ValueType  # noqa: Y015
+
+class _LeaseReleaseEnumTypeWrapper(_enum_type_wrapper._EnumTypeWrapper[_LeaseRelease.ValueType], _builtins.type):
+    DESCRIPTOR: _descriptor.EnumDescriptor
+    LEASE_RELEASE_UNSPECIFIED: _LeaseRelease.ValueType  # 0
+    LEASE_RELEASE_RELEASED: _LeaseRelease.ValueType  # 1
+    LEASE_RELEASE_NONE: _LeaseRelease.ValueType  # 2
+    LEASE_RELEASE_EXPIRED: _LeaseRelease.ValueType  # 3
+
+class LeaseRelease(_LeaseRelease, metaclass=_LeaseReleaseEnumTypeWrapper):
+    """What releasing the dead-man lease found."""
+
+LEASE_RELEASE_UNSPECIFIED: LeaseRelease.ValueType  # 0
+LEASE_RELEASE_RELEASED: LeaseRelease.ValueType  # 1
+LEASE_RELEASE_NONE: LeaseRelease.ValueType  # 2
+LEASE_RELEASE_EXPIRED: LeaseRelease.ValueType  # 3
+Global___LeaseRelease: _TypeAlias = LeaseRelease  # noqa: Y015
 
 class _Timeframe:
     ValueType = _typing.NewType("ValueType", _builtins.int)
@@ -2010,7 +2031,8 @@ class OrderRequest(_message.Message):
     """MARKET only: the largest distance from the requested price, in points."""
     position_ticket: _builtins.int
     """The position this order closes or reduces: same symbol, opposite side,
-    at most its volume, or the order is REJECTED with the reason.
+    at most its volume, or the order is REJECTED with the reason. A MARKET
+    order that fits passes the kill switch in every state.
     """
     def __init__(
         self,
@@ -2335,6 +2357,33 @@ class ReconcileOrderRequest(_message.Message):
 Global___ReconcileOrderRequest: _TypeAlias = ReconcileOrderRequest  # noqa: Y015
 
 @_typing.final
+class ResolveOrderRequest(_message.Message):
+    DESCRIPTOR: _descriptor.Descriptor
+
+    CLIENT_ORDER_ID_FIELD_NUMBER: _builtins.int
+    STATE_FIELD_NUMBER: _builtins.int
+    REASON_FIELD_NUMBER: _builtins.int
+    client_order_id: _builtins.str
+    state: Global___OrderState.ValueType
+    """FILLED, CANCELED, REJECTED or EXPIRED."""
+    reason: _builtins.str
+    """How the outcome was established, 1 to 500 characters."""
+    def __init__(
+        self,
+        *,
+        client_order_id: _builtins.str = ...,
+        state: Global___OrderState.ValueType = ...,
+        reason: _builtins.str = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["client_order_id", b"client_order_id", "reason", b"reason", "state", b"state"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___ResolveOrderRequest: _TypeAlias = ResolveOrderRequest  # noqa: Y015
+
+@_typing.final
 class ActivateKillSwitchRequest(_message.Message):
     DESCRIPTOR: _descriptor.Descriptor
 
@@ -2357,12 +2406,17 @@ Global___ActivateKillSwitchRequest: _TypeAlias = ActivateKillSwitchRequest  # no
 class RearmKillSwitchRequest(_message.Message):
     DESCRIPTOR: _descriptor.Descriptor
 
+    REASON_FIELD_NUMBER: _builtins.int
+    reason: _builtins.str
+    """Why the operator rearms, 1 to 500 characters; kept as the state's reason."""
     def __init__(
         self,
+        *,
+        reason: _builtins.str = ...,
     ) -> None: ...
     _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["reason", b"reason"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
     def WhichOneof(self, oneof_group: _Never) -> None: ...
 
@@ -2375,23 +2429,52 @@ class KillSwitchStatus(_message.Message):
     STATE_FIELD_NUMBER: _builtins.int
     REASON_FIELD_NUMBER: _builtins.int
     UPDATED_AT_FIELD_NUMBER: _builtins.int
+    CANCELED_FIELD_NUMBER: _builtins.int
+    CANCEL_FAILED_FIELD_NUMBER: _builtins.int
+    CLOSING_ORDERS_FIELD_NUMBER: _builtins.int
+    FLAT_FIELD_NUMBER: _builtins.int
     state: Global___KillSwitchState.ValueType
     reason: _builtins.str
+    flat: _builtins.bool
+    """FLATTEN: the terminal reported no open position afterwards; absent when
+    it could not tell, and for the other actions.
+    """
     @_builtins.property
     def updated_at(self) -> _timestamp_pb2.Timestamp: ...
+    @_builtins.property
+    def canceled(self) -> _containers.RepeatedScalarFieldContainer[_builtins.int]:
+        """ActivateKillSwitch only; empty for a rearm. The tickets of the working
+        orders the terminal canceled (CANCEL_ALL, FLATTEN) and of those it did not.
+        """
+
+    @_builtins.property
+    def cancel_failed(self) -> _containers.RepeatedScalarFieldContainer[_builtins.int]: ...
+    @_builtins.property
+    def closing_orders(self) -> _containers.RepeatedCompositeFieldContainer[Global___Order]:
+        """FLATTEN: one closing order per open position, as journaled."""
+
     def __init__(
         self,
         *,
         state: Global___KillSwitchState.ValueType = ...,
         reason: _builtins.str | None = ...,
         updated_at: _timestamp_pb2.Timestamp | None = ...,
+        canceled: _abc.Iterable[_builtins.int] | None = ...,
+        cancel_failed: _abc.Iterable[_builtins.int] | None = ...,
+        closing_orders: _abc.Iterable[Global___Order] | None = ...,
+        flat: _builtins.bool | None = ...,
     ) -> None: ...
-    _HasFieldArgType: _TypeAlias = _typing.Literal["_reason", b"_reason", "reason", b"reason", "updated_at", b"updated_at"]  # noqa: Y015
+    _HasFieldArgType: _TypeAlias = _typing.Literal["_flat", b"_flat", "_reason", b"_reason", "flat", b"flat", "reason", b"reason", "updated_at", b"updated_at"]  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["_reason", b"_reason", "reason", b"reason", "state", b"state", "updated_at", b"updated_at"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["_flat", b"_flat", "_reason", b"_reason", "cancel_failed", b"cancel_failed", "canceled", b"canceled", "closing_orders", b"closing_orders", "flat", b"flat", "reason", b"reason", "state", b"state", "updated_at", b"updated_at"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    _WhichOneofReturnType__flat: _TypeAlias = _typing.Literal["flat"]  # noqa: Y015
+    _WhichOneofArgType__flat: _TypeAlias = _typing.Literal["_flat", b"_flat"]  # noqa: Y015
     _WhichOneofReturnType__reason: _TypeAlias = _typing.Literal["reason"]  # noqa: Y015
     _WhichOneofArgType__reason: _TypeAlias = _typing.Literal["_reason", b"_reason"]  # noqa: Y015
+    @_typing.overload
+    def WhichOneof(self, oneof_group: _WhichOneofArgType__flat) -> _WhichOneofReturnType__flat | None: ...
+    @_typing.overload
     def WhichOneof(self, oneof_group: _WhichOneofArgType__reason) -> _WhichOneofReturnType__reason | None: ...
 
 Global___KillSwitchStatus: _TypeAlias = KillSwitchStatus  # noqa: Y015
@@ -2425,6 +2508,204 @@ class HeartbeatResponse(_message.Message):
     def WhichOneof(self, oneof_group: _Never) -> None: ...
 
 Global___HeartbeatResponse: _TypeAlias = HeartbeatResponse  # noqa: Y015
+
+@_typing.final
+class ReleaseHeartbeatRequest(_message.Message):
+    DESCRIPTOR: _descriptor.Descriptor
+
+    def __init__(
+        self,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___ReleaseHeartbeatRequest: _TypeAlias = ReleaseHeartbeatRequest  # noqa: Y015
+
+@_typing.final
+class HeartbeatRelease(_message.Message):
+    DESCRIPTOR: _descriptor.Descriptor
+
+    LEASE_FIELD_NUMBER: _builtins.int
+    lease: Global___LeaseRelease.ValueType
+    def __init__(
+        self,
+        *,
+        lease: Global___LeaseRelease.ValueType = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["lease", b"lease"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___HeartbeatRelease: _TypeAlias = HeartbeatRelease  # noqa: Y015
+
+@_typing.final
+class GetLimitsRequest(_message.Message):
+    DESCRIPTOR: _descriptor.Descriptor
+
+    def __init__(
+        self,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___GetLimitsRequest: _TypeAlias = GetLimitsRequest  # noqa: Y015
+
+@_typing.final
+class SymbolAllowlist(_message.Message):
+    DESCRIPTOR: _descriptor.Descriptor
+
+    SYMBOLS_FIELD_NUMBER: _builtins.int
+    @_builtins.property
+    def symbols(self) -> _containers.RepeatedScalarFieldContainer[_builtins.str]: ...
+    def __init__(
+        self,
+        *,
+        symbols: _abc.Iterable[_builtins.str] | None = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["symbols", b"symbols"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___SymbolAllowlist: _TypeAlias = SymbolAllowlist  # noqa: Y015
+
+@_typing.final
+class RootPositionLimit(_message.Message):
+    DESCRIPTOR: _descriptor.Descriptor
+
+    ROOT_FIELD_NUMBER: _builtins.int
+    MAX_POSITION_FIELD_NUMBER: _builtins.int
+    MAX_ORDER_FIELD_NUMBER: _builtins.int
+    MAX_TRADED_PER_DAY_FIELD_NUMBER: _builtins.int
+    WINDOW_FIELD_NUMBER: _builtins.int
+    root: _builtins.str
+    max_position: _builtins.int
+    max_order: _builtins.int
+    """Contracts in one order; absent caps only by max_volume_per_order."""
+    max_traded_per_day: _builtins.int
+    """Contracts traded in the trading day, both sides; absent is no cap."""
+    window: _builtins.str
+    """"HH:MM-HH:MM", local times in the trading-day zone, Monday to Friday, in
+    which an order may add exposure; absent is any time.
+    """
+    def __init__(
+        self,
+        *,
+        root: _builtins.str = ...,
+        max_position: _builtins.int = ...,
+        max_order: _builtins.int | None = ...,
+        max_traded_per_day: _builtins.int | None = ...,
+        window: _builtins.str | None = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _typing.Literal["_max_order", b"_max_order", "_max_traded_per_day", b"_max_traded_per_day", "_window", b"_window", "max_order", b"max_order", "max_traded_per_day", b"max_traded_per_day", "window", b"window"]  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["_max_order", b"_max_order", "_max_traded_per_day", b"_max_traded_per_day", "_window", b"_window", "max_order", b"max_order", "max_position", b"max_position", "max_traded_per_day", b"max_traded_per_day", "root", b"root", "window", b"window"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    _WhichOneofReturnType__max_order: _TypeAlias = _typing.Literal["max_order"]  # noqa: Y015
+    _WhichOneofArgType__max_order: _TypeAlias = _typing.Literal["_max_order", b"_max_order"]  # noqa: Y015
+    _WhichOneofReturnType__max_traded_per_day: _TypeAlias = _typing.Literal["max_traded_per_day"]  # noqa: Y015
+    _WhichOneofArgType__max_traded_per_day: _TypeAlias = _typing.Literal["_max_traded_per_day", b"_max_traded_per_day"]  # noqa: Y015
+    _WhichOneofReturnType__window: _TypeAlias = _typing.Literal["window"]  # noqa: Y015
+    _WhichOneofArgType__window: _TypeAlias = _typing.Literal["_window", b"_window"]  # noqa: Y015
+    @_typing.overload
+    def WhichOneof(self, oneof_group: _WhichOneofArgType__max_order) -> _WhichOneofReturnType__max_order | None: ...
+    @_typing.overload
+    def WhichOneof(self, oneof_group: _WhichOneofArgType__max_traded_per_day) -> _WhichOneofReturnType__max_traded_per_day | None: ...
+    @_typing.overload
+    def WhichOneof(self, oneof_group: _WhichOneofArgType__window) -> _WhichOneofReturnType__window | None: ...
+
+Global___RootPositionLimit: _TypeAlias = RootPositionLimit  # noqa: Y015
+
+@_typing.final
+class RootPositionLimits(_message.Message):
+    DESCRIPTOR: _descriptor.Descriptor
+
+    ROOTS_FIELD_NUMBER: _builtins.int
+    @_builtins.property
+    def roots(self) -> _containers.RepeatedCompositeFieldContainer[Global___RootPositionLimit]: ...
+    def __init__(
+        self,
+        *,
+        roots: _abc.Iterable[Global___RootPositionLimit] | None = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["roots", b"roots"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___RootPositionLimits: _TypeAlias = RootPositionLimits  # noqa: Y015
+
+@_typing.final
+class Limits(_message.Message):
+    DESCRIPTOR: _descriptor.Descriptor
+
+    ENVIRONMENT_FIELD_NUMBER: _builtins.int
+    SYMBOL_ALLOWLIST_FIELD_NUMBER: _builtins.int
+    MAX_VOLUME_PER_ORDER_FIELD_NUMBER: _builtins.int
+    MAX_ORDERS_PER_MINUTE_FIELD_NUMBER: _builtins.int
+    MAX_OPEN_NOTIONAL_FIELD_NUMBER: _builtins.int
+    MAX_DAILY_LOSS_FIELD_NUMBER: _builtins.int
+    POSITION_LIMITS_FIELD_NUMBER: _builtins.int
+    MAX_MARGIN_RATIO_FIELD_NUMBER: _builtins.int
+    environment: _builtins.str
+    """demo, paper or live."""
+    max_volume_per_order: _builtins.str
+    max_orders_per_minute: _builtins.int
+    max_open_notional: _builtins.str
+    max_daily_loss: _builtins.str
+    """A loss at this amount latches the kill switch."""
+    max_margin_ratio: _builtins.str
+    """The most of the equity the margin in use may reach with a new order;
+    absent is no cap.
+    """
+    @_builtins.property
+    def symbol_allowlist(self) -> Global___SymbolAllowlist:
+        """Absent: every symbol the terminal exposes is permitted."""
+
+    @_builtins.property
+    def position_limits(self) -> Global___RootPositionLimits:
+        """Absent: no root is capped."""
+
+    def __init__(
+        self,
+        *,
+        environment: _builtins.str = ...,
+        symbol_allowlist: Global___SymbolAllowlist | None = ...,
+        max_volume_per_order: _builtins.str = ...,
+        max_orders_per_minute: _builtins.int = ...,
+        max_open_notional: _builtins.str = ...,
+        max_daily_loss: _builtins.str = ...,
+        position_limits: Global___RootPositionLimits | None = ...,
+        max_margin_ratio: _builtins.str | None = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _typing.Literal["_max_margin_ratio", b"_max_margin_ratio", "_position_limits", b"_position_limits", "_symbol_allowlist", b"_symbol_allowlist", "max_margin_ratio", b"max_margin_ratio", "position_limits", b"position_limits", "symbol_allowlist", b"symbol_allowlist"]  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["_max_margin_ratio", b"_max_margin_ratio", "_position_limits", b"_position_limits", "_symbol_allowlist", b"_symbol_allowlist", "environment", b"environment", "max_daily_loss", b"max_daily_loss", "max_margin_ratio", b"max_margin_ratio", "max_open_notional", b"max_open_notional", "max_orders_per_minute", b"max_orders_per_minute", "max_volume_per_order", b"max_volume_per_order", "position_limits", b"position_limits", "symbol_allowlist", b"symbol_allowlist"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    _WhichOneofReturnType__max_margin_ratio: _TypeAlias = _typing.Literal["max_margin_ratio"]  # noqa: Y015
+    _WhichOneofArgType__max_margin_ratio: _TypeAlias = _typing.Literal["_max_margin_ratio", b"_max_margin_ratio"]  # noqa: Y015
+    _WhichOneofReturnType__position_limits: _TypeAlias = _typing.Literal["position_limits"]  # noqa: Y015
+    _WhichOneofArgType__position_limits: _TypeAlias = _typing.Literal["_position_limits", b"_position_limits"]  # noqa: Y015
+    _WhichOneofReturnType__symbol_allowlist: _TypeAlias = _typing.Literal["symbol_allowlist"]  # noqa: Y015
+    _WhichOneofArgType__symbol_allowlist: _TypeAlias = _typing.Literal["_symbol_allowlist", b"_symbol_allowlist"]  # noqa: Y015
+    @_typing.overload
+    def WhichOneof(self, oneof_group: _WhichOneofArgType__max_margin_ratio) -> _WhichOneofReturnType__max_margin_ratio | None: ...
+    @_typing.overload
+    def WhichOneof(self, oneof_group: _WhichOneofArgType__position_limits) -> _WhichOneofReturnType__position_limits | None: ...
+    @_typing.overload
+    def WhichOneof(self, oneof_group: _WhichOneofArgType__symbol_allowlist) -> _WhichOneofReturnType__symbol_allowlist | None: ...
+
+Global___Limits: _TypeAlias = Limits  # noqa: Y015
 
 @_typing.final
 class StreamRequest(_message.Message):

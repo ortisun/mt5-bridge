@@ -26,6 +26,7 @@ REQUIRED_REST_ROUTES = {
     ("post", "/v1/kill-switch"),
     ("delete", "/v1/kill-switch"),
     ("post", "/v1/heartbeat"),
+    ("delete", "/v1/heartbeat"),
 }
 
 

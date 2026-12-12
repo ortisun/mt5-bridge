@@ -13,10 +13,12 @@ from mt5_bridge.clock import SystemClock
 from mt5_bridge.core.kill_switch import KillSwitchState
 from mt5_bridge.core.supervisor import AccountBindingMismatch
 from mt5_bridge.main import (
+    LIMIT_ENV_VARS,
     ServeOptions,
     boot,
     build_mt5_client,
     grpc_serve_options,
+    load_limits,
     resolve_terminal_connection,
     serve_options,
 )
@@ -70,6 +72,51 @@ def test_boot_rejects_a_mismatched_position_accounting_expectation(tmp_path: Pat
         )
 
 
+def test_boot_reads_the_position_limits(tmp_path: Path) -> None:
+    result = boot(
+        env(tmp_path, MT5_BRIDGE_POSITION_LIMITS='{"WIN": {"max_position": 2}}'), NO_SECRETS
+    )
+    try:
+        limits = result.state.order_service.position_limits
+        assert limits is not None
+        assert limits.root_of("WINZ26") == "WIN"
+    finally:
+        result.state.worker.stop()
+
+
+def test_boot_wires_the_daily_loss_latch(tmp_path: Path) -> None:
+    result = boot(env(tmp_path, MT5_BRIDGE_MAX_DAILY_LOSS="1234"), NO_SECRETS)
+    try:
+        state = result.state
+        assert state.daily_loss_latch is not None
+        assert state.daily_loss_latch.max_daily_loss == Decimal(1234)
+        assert state.equity_tracker.trading_day == state.trading_day_policy.trading_day(
+            state.clock.now_utc()
+        )
+    finally:
+        result.state.worker.stop()
+
+
+def test_a_dead_man_lease_survives_a_restart(tmp_path: Path) -> None:
+    first = boot(env(tmp_path), NO_SECRETS)
+    try:
+        with TypedTestClient(create_app(first.state)) as http:
+            assert http.post("/v1/heartbeat").status_code == 204
+    finally:
+        first.state.worker.stop()
+
+    second = boot(env(tmp_path), NO_SECRETS)
+    try:
+        assert second.state.dead_man_switch.armed
+    finally:
+        second.state.worker.stop()
+
+
+def test_boot_refuses_malformed_position_limits(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="MT5_BRIDGE_POSITION_LIMITS"):
+        boot(env(tmp_path, MT5_BRIDGE_POSITION_LIMITS='{"WIN": 2}'), NO_SECRETS)
+
+
 def test_boot_rejects_an_unknown_client_backend(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="unknown MT5_BRIDGE_CLIENT_BACKEND"):
         boot(env(tmp_path, MT5_BRIDGE_CLIENT_BACKEND="quantum"), NO_SECRETS)
@@ -86,9 +133,94 @@ def test_boot_refuses_an_account_other_than_the_expected_login(tmp_path: Path) -
         boot(env(tmp_path, MT5_BRIDGE_EXPECTED_LOGIN="42"), NO_SECRETS)
 
 
+LIVE_LIMITS = {
+    "MT5_BRIDGE_ENVIRONMENT": "live",
+    "MT5_BRIDGE_SYMBOL_ALLOWLIST": "WINZ26,WDOF27",
+    "MT5_BRIDGE_MAX_VOLUME_PER_ORDER": "2",
+    "MT5_BRIDGE_MAX_ORDERS_PER_MINUTE": "10",
+    "MT5_BRIDGE_MAX_OPEN_NOTIONAL": "300000",
+    "MT5_BRIDGE_MAX_DAILY_LOSS": "2000",
+    "MT5_BRIDGE_MAX_MARGIN_RATIO": "0.5",
+    "MT5_BRIDGE_POSITION_LIMITS": '{"WIN": {"max_position": 2}, "WDO": {"max_position": 1}}',
+}
+
+
 def test_boot_refuses_a_demo_account_for_the_live_environment(tmp_path: Path) -> None:
     with pytest.raises(AccountBindingMismatch, match="trade mode"):
-        boot(env(tmp_path, MT5_BRIDGE_ENVIRONMENT="live"), NO_SECRETS)
+        boot(env(tmp_path, **LIVE_LIMITS), NO_SECRETS)
+
+
+class TestLiveLimits:
+    """A live bridge starts only with every limit set and every allowlisted
+    symbol capped; the check runs before the terminal is reached."""
+
+    @pytest.mark.parametrize("name", sorted(LIMIT_ENV_VARS))
+    def test_a_limit_left_to_its_default_refuses_to_boot(self, tmp_path: Path, name: str) -> None:
+        overrides = {key: value for key, value in LIVE_LIMITS.items() if key != name}
+        with pytest.raises(RuntimeError, match=f"missing: {name}$"):
+            boot(env(tmp_path, **overrides), NO_SECRETS)
+
+    def test_a_blank_limit_counts_as_missing(self, tmp_path: Path) -> None:
+        with pytest.raises(RuntimeError, match="MT5_BRIDGE_MAX_DAILY_LOSS"):
+            boot(env(tmp_path, **{**LIVE_LIMITS, "MT5_BRIDGE_MAX_DAILY_LOSS": "  "}), NO_SECRETS)
+
+    def test_an_allowlisted_symbol_of_no_capped_root_refuses_to_boot(self, tmp_path: Path) -> None:
+        overrides = {**LIVE_LIMITS, "MT5_BRIDGE_SYMBOL_ALLOWLIST": "WINZ26,DI1F28,WDOF27"}
+        with pytest.raises(RuntimeError, match="covers DI1F28$"):
+            boot(env(tmp_path, **overrides), NO_SECRETS)
+
+    def test_a_hedging_account_refuses_to_boot(self, tmp_path: Path) -> None:
+        overrides = {**LIVE_LIMITS, "MT5_BRIDGE_POSITION_ACCOUNTING": "HEDGING"}
+        with pytest.raises(RuntimeError, match="only on a NETTING account"):
+            boot(env(tmp_path, **overrides), NO_SECRETS)
+
+    def test_demo_keeps_its_defaults(self, tmp_path: Path) -> None:
+        loaded = load_limits(env(tmp_path), environment="demo")
+
+        assert loaded.config.max_daily_loss == Decimal(50000)
+        assert (loaded.config.symbol_allowlist, loaded.position_limits) == (None, None)
+
+    def test_every_limit_set_passes(self, tmp_path: Path) -> None:
+        loaded = load_limits(env(tmp_path, **LIVE_LIMITS), environment="live")
+
+        assert loaded.config.symbol_allowlist == frozenset({"WINZ26", "WDOF27"})
+        assert loaded.config.max_orders_per_minute == 10
+        assert loaded.position_limits is not None
+
+
+class TestLimitValues:
+    @pytest.mark.parametrize("raw", ["0", "-1", "abc", "NaN", "Infinity"])
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "MT5_BRIDGE_MAX_VOLUME_PER_ORDER",
+            "MT5_BRIDGE_MAX_ORDERS_PER_MINUTE",
+            "MT5_BRIDGE_MAX_OPEN_NOTIONAL",
+            "MT5_BRIDGE_MAX_DAILY_LOSS",
+        ],
+    )
+    def test_a_limit_not_above_zero_refuses_to_boot(
+        self, tmp_path: Path, name: str, raw: str
+    ) -> None:
+        with pytest.raises(ValueError, match=f"{name} must be a number above zero"):
+            boot(env(tmp_path, **{name: raw}), NO_SECRETS)
+
+    @pytest.mark.parametrize("raw", ["0", "-0.1", "1.5", "abc"])
+    def test_a_margin_ratio_outside_zero_to_one_refuses_to_boot(
+        self, tmp_path: Path, raw: str
+    ) -> None:
+        with pytest.raises(ValueError, match="MT5_BRIDGE_MAX_MARGIN_RATIO"):
+            boot(env(tmp_path, MT5_BRIDGE_MAX_MARGIN_RATIO=raw), NO_SECRETS)
+
+    def test_an_unset_margin_ratio_is_no_cap_outside_live(self, tmp_path: Path) -> None:
+        assert load_limits(env(tmp_path), environment="demo").config.max_margin_ratio is None
+        assert load_limits(
+            env(tmp_path, MT5_BRIDGE_MAX_MARGIN_RATIO="1"), environment="demo"
+        ).config.max_margin_ratio == Decimal(1)
+
+    def test_a_fractional_order_rate_refuses_to_boot(self, tmp_path: Path) -> None:
+        with pytest.raises(ValueError, match="whole number"):
+            boot(env(tmp_path, MT5_BRIDGE_MAX_ORDERS_PER_MINUTE="2.5"), NO_SECRETS)
 
 
 def test_without_a_terminal_secret_the_bridge_attaches_to_the_logged_in_terminal() -> None:

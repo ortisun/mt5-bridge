@@ -41,7 +41,14 @@ class AccountEquityTracker:
     bound to a different account — audit F1). Once set, the evidence stays
     unavailable for the rest of this process's life: an account-identity
     mismatch is a deployment error a human must fix, not something a later
-    ``record`` call can resolve at runtime."""
+    ``record`` call can resolve at runtime; the day's rollover
+    (``core.daily_loss_latch``) keeps it too."""
+
+    trading_day: str | None = None
+    """The trading day ``session_start_equity`` belongs to
+    (``TradingDayPolicy``); ``core.daily_loss_latch`` rolls the baseline
+    over when a reading falls on another day. ``None`` until the first
+    reading of a process that does not track it."""
 
     def record(self, equity: Decimal, *, now: datetime | None = None) -> None:
         if self.session_start_equity is None:
@@ -60,6 +67,7 @@ class AccountEquityTracker:
         current_equity: Decimal,
         now: datetime,
         unavailable_reason: str | None = None,
+        trading_day: str | None = None,
     ) -> None:
         """Start over on another account (``core.account_switch``): its own
         persisted baseline, its own equity. The evidence of the account left
@@ -70,6 +78,7 @@ class AccountEquityTracker:
         self.current_equity = current_equity
         self.last_recorded_at = now
         self.evidence_unavailable_reason = unavailable_reason
+        self.trading_day = trading_day
         if baseline_equity is None:
             self.session_start_equity = current_equity
 
@@ -109,6 +118,7 @@ def compute_limits_state(
     window_seconds: int = _DEFAULT_WINDOW_SECONDS,
     equity_max_age_seconds: float | None = None,
     excluding: str | None = None,
+    account: str | None = None,
 ) -> LimitsState:
     """``excluding`` is the client_order_id of the order LimitsGuard is
     deciding. ``OrderService`` journals it as RECEIVED before the check (so a
@@ -122,11 +132,14 @@ def compute_limits_state(
     tracker that never recorded anything at all (``session_start_equity`` or
     ``current_equity`` still ``None``) is always stale, with or without an
     age bound, because there is then no baseline to trust regardless of age.
+
+    ``account`` is the active login: the orders of the last minute are that
+    account's, so the rate restarts with an account switch.
     """
     now = clock.now_utc()
     since = now - timedelta(seconds=window_seconds)
     orders_in_last_minute = journal.count_created_since_no_transaction(
-        since=since, excluding=excluding
+        since=since, excluding=excluding, account=account
     )
     open_notional = sum(
         (
