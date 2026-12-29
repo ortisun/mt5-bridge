@@ -449,6 +449,7 @@ class RealMt5Client:
     def copy_bars(
         self, symbol: str, timeframe: Timeframe, start_pos: int, count: int
     ) -> tuple[Bar, ...]:
+        self._select(symbol)
         raw = MetaTrader5.copy_rates_from_pos(
             symbol, _TIMEFRAME_TO_MT5[timeframe], start_pos, count
         )
@@ -459,6 +460,7 @@ class RealMt5Client:
     def copy_bars_range(
         self, symbol: str, timeframe: Timeframe, date_from_epoch: int, date_to_epoch: int
     ) -> tuple[Bar, ...]:
+        self._select(symbol)
         # copy_rates_range includes both bounds (open time <= date_to); the
         # port excludes the upper one.
         raw = MetaTrader5.copy_rates_range(

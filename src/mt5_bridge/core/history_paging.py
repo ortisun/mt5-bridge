@@ -100,6 +100,43 @@ def read_bar_page(
     )
 
 
+@dataclass(frozen=True, slots=True)
+class MinuteGap:
+    """A short live page. A trade and a later tick can prove a closed bar is missing."""
+
+    traded_open: int | None = None
+
+
+def live_minute_gap(
+    client: Mt5Client, symbol: str, bars: tuple[Bar, ...], start: int, end: int, now: int
+) -> MinuteGap | None:
+    """Probe only the live edge. Old bars can legitimately predate chart history.
+
+    A single trade after the returned bars suffices. Rule 28 still requires the
+    terminal's own clock to have passed the close before we expect that minute.
+    """
+    current = now // _MINUTE * _MINUTE
+    if end < current - _MINUTE:
+        return None
+    first = bars[-1].time + _MINUTE if bars else -(-start // _MINUTE) * _MINUTE
+    if first >= min(end, current):
+        return None
+    trades = client.copy_ticks(symbol, first * 1000, 1, TickKind.TRADE)
+    if trades:
+        minute = trades[0].time_msc // 1000 // _MINUTE * _MINUTE
+        if first <= minute < min(end, current):
+            latest = client.symbol_tick(symbol)
+            close_ms = (minute + _MINUTE) * 1000
+            if latest is not None and latest.time_msc >= close_ms:
+                return MinuteGap(minute)
+            # Market Watch may itself still be catching up. A subsequent
+            # trade also proves the terminal has passed this close.
+            later = client.copy_ticks(symbol, close_ms, 1, TickKind.TRADE)
+            if later and later[0].time_msc >= close_ms:
+                return MinuteGap(minute)
+    return MinuteGap()
+
+
 _CURSOR_PATTERN = re.compile(r"(\d{1,16})\.(\d{1,9})")
 
 

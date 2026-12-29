@@ -37,6 +37,28 @@ net stop w32time; net start w32time; w32tm /resync /force
 After a pause, run `w32tm /resync /force` and wait for
 `clock_drift_within_threshold` to be true.
 
+## A lagging M1 history
+
+On December 29, 2026, the 13:28 São Paulo read of WDOF27 and WDO$N ended
+at the 12:49 bar. A second read recovered all 38 missing minutes and
+revised the 12:49 close and volume. Compare the last few bars as well as
+the end time when refreshing a local copy.
+
+The bridge selects the symbol in Market Watch before reading bars.
+For an M1 page ending at or after the previous minute boundary,
+`GET /v1/bars` and gRPC `ListBars` check a short trailing range against
+trade ticks. The bridge reads the whole page again after 100 ms, even if
+the tick history has yet to load. A trade in a missing minute and a tick
+at or after its close establish that the bar is due. If that bar or a
+previously seen bar is still missing, the bridge repeats the read after
+300 ms and 600 ms. The worker is available between attempts.
+
+A persistent discrepancy returns `TerminalUnavailable`. Retry the same
+page after five seconds. Check the symbol's latest tick and its trade
+history if the discrepancy persists. A quiet interval can still be empty.
+If both histories stop together, this check alone cannot prove a gap.
+It does not check interior gaps or reconstruct prices from trades.
+
 ## Limits and the live environment
 
 The limits come from the environment at boot and change only with a restart.

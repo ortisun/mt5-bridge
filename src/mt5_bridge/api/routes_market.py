@@ -9,6 +9,7 @@ in pages (``core/history_paging.py``). ``/symbols/{symbol}/margin`` and
 from fastapi import APIRouter, Request
 
 from mt5_bridge.api.app_state import get_state
+from mt5_bridge.api.bar_history import load_bar_page
 from mt5_bridge.api.errors import SYMBOL_NOT_FOUND, VALIDATION_ERROR, ProblemError
 from mt5_bridge.api.estimates import InvalidAmount, estimate_margin, estimate_profit
 from mt5_bridge.api.run_on_worker import run_on_worker
@@ -31,7 +32,6 @@ from mt5_bridge.core.clock_drift import within_threshold
 from mt5_bridge.core.history_paging import (
     InvalidRangeError,
     plan_bar_pages,
-    read_bar_page,
     read_tick_page,
     start_tick_page,
 )
@@ -269,11 +269,7 @@ async def bars(
         plan.window(page)
     except InvalidRangeError as error:
         raise _invalid_query(error) from error
-    page_bars = await run_on_worker(
-        state.worker,
-        CommandPriority.MARKET_POLL,
-        lambda c: read_bar_page(c, symbol, timeframe, plan, page),
-    )
+    page_bars = await load_bar_page(state, symbol, timeframe, plan, page)
     return BarsPageResponse(
         symbol=symbol,
         timeframe=timeframe.value,
