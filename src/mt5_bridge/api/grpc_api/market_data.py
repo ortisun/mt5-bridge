@@ -1,5 +1,6 @@
 """The MarketData service: the gRPC form of ``api.routes_market``."""
 
+from mt5_bridge.api.bar_history import load_bar_page
 from mt5_bridge.api.errors import SYMBOL_NOT_FOUND, ProblemError
 from mt5_bridge.api.estimates import InvalidAmount, estimate_margin, estimate_profit
 from mt5_bridge.api.grpc_api import convert
@@ -12,7 +13,6 @@ from mt5_bridge.core.clock_drift import within_threshold
 from mt5_bridge.core.history_paging import (
     InvalidRangeError,
     plan_bar_pages,
-    read_bar_page,
     read_tick_page,
     start_tick_page,
 )
@@ -165,11 +165,7 @@ class MarketDataService(Service, pb_grpc.MarketDataServicer):
             plan.window(page)
         except InvalidRangeError as error:
             raise invalid_value(error.field, error.detail) from error
-        bars = await run_on_worker(
-            state.worker,
-            CommandPriority.MARKET_POLL,
-            lambda c: read_bar_page(c, symbol, timeframe, plan, page),
-        )
+        bars = await load_bar_page(state, symbol, timeframe, plan, page)
         return pb.ListBarsResponse(
             symbol=symbol,
             timeframe=request.timeframe,

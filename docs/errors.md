@@ -108,7 +108,7 @@ registered with IANA: the string is an identifier private to this API.
 | `urn:mt5-bridge:problem:validation-error` | 422 | `ValidationError` | `INVALID_ARGUMENT` | no | A body, query or path value is invalid. Carries `errors`. |
 | `urn:mt5-bridge:problem:internal-error` | 500 | `InternalError` | `INTERNAL` | no | The bridge failed. The body never quotes the cause; it is in the bridge log. |
 | `urn:mt5-bridge:problem:worker-unavailable` | 503 | `WorkerUnavailable` | `UNAVAILABLE` | yes, after 1 s | The worker queue is saturated or the worker stopped. The terminal never saw the command. |
-| `urn:mt5-bridge:problem:terminal-unavailable` | 503 | `TerminalUnavailable` | `UNAVAILABLE` | yes, after 5 s | The terminal is not connected. |
+| `urn:mt5-bridge:problem:terminal-unavailable` | 503 | `TerminalUnavailable` | `UNAVAILABLE` | yes, after 5 s | The terminal is disconnected or cannot supply a consistent recent M1 page. |
 | `urn:mt5-bridge:problem:secret-store-unavailable` | 503 | `SecretStoreUnavailable` | `UNAVAILABLE` | yes, after 5 s | The account catalogue (OpenBao) could not be read. |
 | `urn:mt5-bridge:problem:clock-drift-exceeded` | 503 | `ClockDriftExceeded` | `UNAVAILABLE` | yes, after 60 s | A cancel-replace or an amend was refused because the clock drift is over its threshold. Nothing was journaled or changed. |
 
