@@ -1,6 +1,7 @@
 """GET /v1/bars and /v1/ticks, and their RPCs: a date range read in pages
 over the fake terminal. Neither takes a quantity."""
 
+from dataclasses import replace
 from decimal import Decimal
 from typing import Any
 
@@ -10,7 +11,7 @@ import pytest
 from mt5_bridge.api.grpc_api.generated import mt5_bridge_pb2 as pb
 from mt5_bridge.api.grpc_api.generated import mt5_bridge_pb2_grpc as pb_grpc
 from mt5_bridge.mt5.fake_client import FakeMt5Client
-from mt5_bridge.mt5.models import Timeframe
+from mt5_bridge.mt5.models import Bar, Tick, Timeframe
 
 from testkit.app_builder import build_test_app
 from testkit.clock import FixedClock
@@ -194,6 +195,103 @@ class TestBars:
 
         assert failed.value.code() is grpc.StatusCode.INVALID_ARGUMENT
         assert problem_of(failed.value).code == "ValidationError"
+
+
+class TestMinuteHistory:
+    # 12:49 was the last bar returned for a request through 13:28.
+    start = NOW - NOW % MINUTE
+    end = start + 39 * MINUTE
+
+    def _trade(self, fake: FakeMt5Client, clock: FixedClock, at: int) -> None:
+        clock.set_ms(at * 1000)
+        fake.set_tick(WINZ25, bid=Decimal(1), ask=Decimal(2), last=Decimal(1), volume=Decimal(1))
+
+    @pytest.mark.parametrize("ticks_ready", [True, False])
+    def test_resynchronization_replaces_the_partial_bar_and_recovers_all_minutes(
+        self, monkeypatch: pytest.MonkeyPatch, ticks_ready: bool
+    ) -> None:
+        clock = FixedClock(NOW_MS)
+        app, fake, _state = build_test_app(clock=clock)
+        if ticks_ready:
+            self._trade(fake, clock, self.start + MINUTE)
+        self._trade(fake, clock, self.end + 1)
+        for time in range(self.start, self.end + 1, MINUTE):
+            fake.push_bar(WINZ25, Timeframe.M1, time=time, o=1, h=2, low=1, c=2, volume=127)
+        read = fake.copy_bars_range
+        calls = 0
+
+        def syncing(symbol: str, frame: Timeframe, start: int, end: int) -> tuple[Bar, ...]:
+            nonlocal calls
+            calls += 1
+            rows = read(symbol, frame, start, end)
+            if calls == 1:
+                return (replace(rows[0], volume=Decimal(12)),)
+            return rows
+
+        monkeypatch.setattr(fake, "copy_bars_range", syncing)
+        with TypedTestClient(app) as http:
+            query = bars_query(from_epoch=self.start, to_epoch=self.end + 1)
+            rows = http.get("/v1/bars", params=query).json()["bars"]
+        assert [row["time"] for row in rows] == list(range(self.start, self.end, MINUTE))
+        assert rows[0]["volume"] == "127"
+        assert calls == 2
+
+    @pytest.mark.asyncio
+    async def test_trades_missing_from_the_closed_history_are_retryable_on_both_apis(self) -> None:
+        clock = FixedClock(NOW_MS)
+        app, fake, state = build_test_app(clock=clock)
+        self._trade(fake, clock, self.end - 1)
+        self._trade(fake, clock, self.end)
+        with TypedTestClient(app) as http:
+            query = bars_query(from_epoch=self.start, to_epoch=self.end)
+            response = http.get("/v1/bars", params=query)
+        assert response.status_code == 503
+        assert response.json()["retryable"] is True
+        assert response.json()["code"] == "TerminalUnavailable"
+        async with serve_grpc(state) as channel:
+            with pytest.raises(grpc.aio.AioRpcError) as failed:
+                await pb_grpc.MarketDataStub(channel).ListBars(
+                    bars_request(from_epoch=self.start, to_epoch=self.end)
+                )
+        assert failed.value.code() is grpc.StatusCode.UNAVAILABLE
+
+    def test_stale_market_watch_does_not_hide_a_later_trade(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        clock = FixedClock(NOW_MS)
+        app, fake, _state = build_test_app(clock=clock)
+        self._trade(fake, clock, self.end - 1)
+        stale = fake.symbol_tick(WINZ25)
+        self._trade(fake, clock, self.end)
+
+        def stale_tick(_symbol: str) -> Tick | None:
+            return stale
+
+        monkeypatch.setattr(fake, "symbol_tick", stale_tick)
+        with TypedTestClient(app) as http:
+            query = bars_query(from_epoch=self.start, to_epoch=self.end)
+            assert http.get("/v1/bars", params=query).status_code == 503
+
+    def test_old_chart_history_can_be_shorter_than_tick_history(self) -> None:
+        clock = FixedClock(NOW_MS)
+        app, fake, _state = build_test_app(clock=clock)
+        self._trade(fake, clock, self.start + MINUTE)
+        self._trade(fake, clock, self.end + 86_400)
+        with TypedTestClient(app) as http:
+            query = bars_query(from_epoch=self.start, to_epoch=self.end)
+            response = http.get("/v1/bars", params=query)
+        assert response.status_code == 200
+        assert response.json()["bars"] == []
+
+    def test_quiet_minutes_and_a_trade_in_the_forming_minute_are_not_a_gap(self) -> None:
+        clock = FixedClock(NOW_MS)
+        app, fake, _state = build_test_app(clock=clock)
+        self._trade(fake, clock, self.end + 1)
+        with TypedTestClient(app) as http:
+            query = bars_query(from_epoch=self.start, to_epoch=self.end + 2)
+            response = http.get("/v1/bars", params=query)
+        assert response.status_code == 200
+        assert response.json()["bars"] == []
 
 
 class TestTicks:

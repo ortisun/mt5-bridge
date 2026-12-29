@@ -187,6 +187,22 @@ def test_listing_a_group_passes_the_group_on(
     assert scripted.symbols_calls == [("WIN*",)]
 
 
+def test_bar_reads_subscribe_before_requesting_history(
+    terminal: tuple[ScriptedMt5, Callable[[], Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scripted, make_client = terminal
+
+    def rates(symbol: str, *_args: int) -> list[dict[str, float]]:
+        assert symbol in scripted.selected
+        return [_bar(1_000)]
+
+    monkeypatch.setattr(scripted, "copy_rates_range", rates)
+    monkeypatch.setattr(scripted, "copy_rates_from_pos", rates, raising=False)
+    client = make_client()
+    client.copy_bars_range("WDO$N", Timeframe.M1, 1_000, 2_000)
+    client.copy_bars("WDOF27", Timeframe.M1, 1, 5)
+
+
 def test_bars_the_terminal_returns_from_outside_the_range_are_left_out(
     terminal: tuple[ScriptedMt5, Callable[[], Any]],
 ) -> None:
