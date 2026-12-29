@@ -4,6 +4,12 @@ One section per release, newest first, written by `make bump` from the commit
 messages (docs/release.md). An entry with the scope **contract** changes the
 REST, WebSocket or gRPC contract.
 
+## v1.7.1 (2026-12-29)
+
+### Fix
+
+- **mt5**: refresh stale M1 history when trades reveal missing bars (#38)
+
 ## v1.7.0 (2026-12-12)
 
 ### Feat
